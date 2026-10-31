@@ -58,23 +58,19 @@ export default function AppHeader() {
             </span>
           </div>
 
-          {/* Profile & Wallet Button */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setWalletOpen(true)}
-              className="relative flex items-center justify-center w-9 h-9 rounded-full bg-[#171b26] border border-[#1e293b] hover:border-primary/40 active:scale-95 transition-all text-[#94a3b8] hover:text-primary"
-              title="Identity & Web3 Wallet"
-              type="button"
-            >
-              {user?.walletAddress ? (
-                <Wallet className="w-4 h-4 text-primary" />
-              ) : (
-                <UserIcon className="w-4 h-4 text-[#94a3b8]" />
-              )}
-              {/* Online Pulse Indicator */}
-              <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(78,222,163,0.8)] border border-[#0f131d]" />
-            </button>
-          </div>
+          {/* Profile Icon */}
+          <Link
+            href={user && user.id !== "user-1" ? "/user" : "/login"}
+            className="relative flex items-center justify-center w-9 h-9 rounded-full bg-[#171b26] border border-[#1e293b] hover:border-primary/40 active:scale-95 transition-all text-[#94a3b8] hover:text-primary"
+            title="Profile"
+          >
+            {user?.walletAddress ? (
+              <Wallet className="w-4 h-4 text-primary" />
+            ) : (
+              <UserIcon className="w-4 h-4 text-[#94a3b8]" />
+            )}
+            <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(78,222,163,0.8)] border border-[#0f131d]" />
+          </Link>
         </div>
       </header>
 
