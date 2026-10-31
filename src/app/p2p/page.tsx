@@ -498,7 +498,7 @@ export default function P2P() {
 
         {tab !== "market" && tab !== "orders" && tab !== "wallet" && tab !== "merchant" && tab !== "profile" && (
           <div className="py-20 text-center text-[#bbcabf]">
-            {tab.charAt(0).toUpperCase() + tab.slice(1)} section — coming soon.
+            Section — coming soon.
           </div>
         )}
       </div>
