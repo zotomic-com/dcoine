@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Store, Receipt, Wallet, BadgeCheck, Shield, Search, Lock, Bolt, Home, ArrowLeftRight } from "lucide-react";
+import { Store, Receipt, Wallet, BadgeCheck, Shield, Search, Lock, Bolt, Home, ArrowLeftRight, Menu, X } from "lucide-react";
 
 type Tab = "market" | "orders" | "wallet" | "merchant" | "profile";
 
@@ -9,6 +9,7 @@ export default function P2P() {
   const [tab, setTab] = useState<Tab>("market");
   const [mode, setMode] = useState<"buy" | "sell">("buy");
   const [orderView, setOrderView] = useState<"open" | "history">("open");
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const tabs: { key: Tab; label: string; icon: any }[] = [
     { key: "market", label: "Market", icon: ArrowLeftRight },
@@ -36,9 +37,9 @@ export default function P2P() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/" className="p-2 rounded-full bg-[#1c1f2a] hover:bg-[#262a35]">
-              <Home className="w-5 h-5 text-[#4edea3]" />
-            </Link>
+            <button onClick={() => setDrawerOpen(true)} className="p-2 rounded-lg bg-[#1c1f2a] border border-[#1e293b] hover:border-[#4edea3]/40" aria-label="Menu">
+              <Menu className="w-5 h-5 text-[#94a3b8]" />
+            </button>
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#171b26] shadow-[0_0_16px_-4px_rgba(16,185,129,0.35)]">
               <span className="text-xs text-[#bbcabf] font-medium">$DC</span>
               <span className="text-sm font-bold text-[#4edea3] tracking-tight">2,480.50</span>
@@ -46,6 +47,35 @@ export default function P2P() {
           </div>
         </div>
       </header>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawerOpen(false)} />
+          <div className="relative w-72 max-w-[80vw] bg-[#0f131d] border-r border-[#1e293b] p-4 flex flex-col gap-2">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-[#dfe2f1]">Menu</span>
+              <button onClick={() => setDrawerOpen(false)} className="p-2 rounded-lg bg-[#1c1f2a]"><X className="w-4 h-4" /></button>
+            </div>
+            {[
+              { label: "Home", href: "/" },
+              { label: "P2P Marketplace", href: "/p2p" },
+              { label: "News", href: "/news" },
+              { label: "Wallet", href: "/wallet" },
+              { label: "User Profile", href: "/user" },
+              { label: "Merchant", href: "/merchant" },
+              { label: "Admin", href: "/admin" },
+            ].map((l) => (
+              <Link key={l.href} href={l.href} onClick={() => setDrawerOpen(false)} className="px-3 py-2 rounded-lg bg-[#171b26] hover:bg-[#1c1f2a] text-sm font-semibold">
+                {l.label}
+              </Link>
+            ))}
+            <div className="mt-2 border-t border-[#1e293b] pt-2 space-y-2">
+              <Link href="/login" onClick={() => setDrawerOpen(false)} className="block px-3 py-2 rounded-lg bg-[#171b26] text-sm font-semibold">Login</Link>
+              <Link href="/register" onClick={() => setDrawerOpen(false)} className="block px-3 py-2 rounded-lg bg-[#171b26] text-sm font-semibold">Sign Up</Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="pt-16 px-4 space-y-4">
         {tab === "market" && (
