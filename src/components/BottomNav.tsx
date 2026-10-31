@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Pickaxe, Users, Newspaper, Wallet, Store } from "lucide-react";
+import { Pickaxe, Newspaper, Wallet, Store } from "lucide-react";
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -13,12 +13,6 @@ export default function BottomNav() {
       href: "/",
       icon: Pickaxe,
       isActive: pathname === "/",
-    },
-    {
-      label: "Referrals",
-      href: "/user",
-      icon: Users,
-      isActive: pathname === "/user",
     },
     {
       label: "News",

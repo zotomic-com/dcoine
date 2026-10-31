@@ -15,6 +15,7 @@ import {
   Share2,
   Wallet,
   ArrowRight,
+  LogOut,
 } from "lucide-react";
 
 export default function UserDashboard() {
@@ -375,6 +376,12 @@ export default function UserDashboard() {
           </Link>
         </section>
       </main>
+
+      <div className="px-4">
+        <button onClick={() => { store.setCurrentUserId("user-1"); window.location.href = "/login"; }} className="w-full h-11 rounded-xl bg-[#93000a]/30 text-[#ffb4ab] font-bold flex items-center justify-center gap-2">
+          <LogOut className="w-4 h-4" /> Logout
+        </button>
+      </div>
 
       <BottomNav />
     </div>

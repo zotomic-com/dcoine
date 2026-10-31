@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Store, Receipt, Wallet, BadgeCheck, Shield, Search, Lock, Bolt } from "lucide-react";
+import { Store, Receipt, Wallet, BadgeCheck, Shield, Search, Lock, Bolt, Home, ArrowLeftRight } from "lucide-react";
 
 type Tab = "market" | "orders" | "wallet" | "merchant" | "profile";
 
@@ -11,7 +11,7 @@ export default function P2P() {
   const [orderView, setOrderView] = useState<"open" | "history">("open");
 
   const tabs: { key: Tab; label: string; icon: any }[] = [
-    { key: "market", label: "Market", icon: Store },
+    { key: "market", label: "Market", icon: ArrowLeftRight },
     { key: "orders", label: "Orders", icon: Receipt },
     { key: "wallet", label: "Wallet", icon: Wallet },
     { key: "merchant", label: "Merchant", icon: BadgeCheck },
@@ -36,6 +36,9 @@ export default function P2P() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Link href="/" className="p-2 rounded-full bg-[#1c1f2a] hover:bg-[#262a35]">
+              <Home className="w-5 h-5 text-[#4edea3]" />
+            </Link>
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#171b26] shadow-[0_0_16px_-4px_rgba(16,185,129,0.35)]">
               <span className="text-xs text-[#bbcabf] font-medium">$DC</span>
               <span className="text-sm font-bold text-[#4edea3] tracking-tight">2,480.50</span>
