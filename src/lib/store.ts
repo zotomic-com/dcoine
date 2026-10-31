@@ -7,6 +7,7 @@ export interface User {
   id: string;
   email: string;
   role: Role;
+  password?: string;
   referralCode: string;
   referredBy?: string;
   walletAddress?: string;
@@ -97,7 +98,8 @@ export interface NonCustodialWallet {
 const DEFAULT_USERS: User[] = [
   {
     id: "admin-1",
-    email: "admin@dcoine.app",
+    email: "dcoiner.com@gmail.com",
+    password: "Admin@dcoiner.com",
     role: "admin",
     referralCode: "DCOIN-ADMIN",
     balance: 14800.5,
@@ -294,6 +296,11 @@ class DcoinStore {
 
   public updateUser(id: string, updates: Partial<User>) {
     const users = this.getUsers().map((u) => (u.id === id ? { ...u, ...updates } : u));
+    this.setItem("dcoin_users", users);
+  }
+
+  public deleteUser(id: string) {
+    const users = this.getUsers().filter((u) => u.id !== id);
     this.setItem("dcoin_users", users);
   }
 
