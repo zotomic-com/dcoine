@@ -24,6 +24,9 @@ export default function P2P() {
       <header className="fixed top-0 inset-x-0 z-50 bg-[#0f131d]/85 backdrop-blur-xl pt-safe shadow-[0_1px_16px_rgba(0,0,0,0.45)]">
         <div className="h-16 px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <button onClick={() => setDrawerOpen(true)} className="p-2 rounded-lg bg-[#1c1f2a] border border-[#1e293b] hover:border-[#4edea3]/40" aria-label="Menu">
+              <Menu className="w-5 h-5 text-[#94a3b8]" />
+            </button>
             <Link href="/" className="flex items-center gap-2">
             <img alt="D Coin Logo" className="h-7 w-auto object-contain" src="/logo.png" />
           </Link>
@@ -37,9 +40,6 @@ export default function P2P() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={() => setDrawerOpen(true)} className="p-2 rounded-lg bg-[#1c1f2a] border border-[#1e293b] hover:border-[#4edea3]/40" aria-label="Menu">
-              <Menu className="w-5 h-5 text-[#94a3b8]" />
-            </button>
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#171b26] shadow-[0_0_16px_-4px_rgba(16,185,129,0.35)]">
               <span className="text-xs text-[#bbcabf] font-medium">$DC</span>
               <span className="text-sm font-bold text-[#4edea3] tracking-tight">2,480.50</span>
