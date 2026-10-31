@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#0f131d;color:#dfe2f1;}body{overscroll-behavior:none;min-height:max(884px,100dvh);}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"on-primary-fixed":"#002113","surface-container-high":"#262a35","on-tertiary-fixed":"#002114","background":"#0f131d","on-background":"#dfe2f1","surface-container":"#1c1f2a","on-tertiary":"#003825","surface-variant":"#313540","tertiary-fixed":"#85f8c4","on-secondary":"#003640","on-primary-container":"#00422b","secondary-fixed-dim":"#4cd7f6","surface-container-lowest":"#0a0e18","on-tertiary-container":"#00422c","inverse-on-surface":"#2c303b","secondary-container":"#03b5d3","secondary":"#4cd7f6","on-surface":"#dfe2f1","on-error":"#690005","error":"#ffb4ab","on-secondary-fixed-variant":"#004e5c","on-secondary-container":"#00424e","inverse-surface":"#dfe2f1","on-secondary-fixed":"#001f26","surface-bright":"#353944","surface-dim":"#0f131d","primary-container":"#10b981","tertiary-container":"#3eb686","inverse-primary":"#006c49","tertiary-fixed-dim":"#68dba9","secondary-fixed":"#acedff","on-error-container":"#ffdad6","primary":"#4edea3","surface-container-highest":"#313540","on-tertiary-fixed-variant":"#005137","outline":"#86948a","surface-tint":"#4edea3","surface":"#0f131d","surface-container-low":"#171b26","on-surface-variant":"#bbcabf","outline-variant":"#3c4a42","on-primary":"#003824","on-primary-fixed-variant":"#005236","primary-fixed":"#6ffbbe","error-container":"#93000a","tertiary":"#68dba9","primary-fixed-dim":"#4edea3"},borderRadius:{DEFAULT:"0.25rem",lg:"0.5rem",xl:"0.75rem",full:"9999px"},spacing:{"space-xl":"2rem","gutter-mobile":"0.75rem","space-sm":"0.5rem","space-xs":"0.25rem","space-lg":"1.5rem","margin-mobile":"1rem","margin":"1.25rem","space-md":"1rem","gutter":"1rem"},fontFamily:{"body-md":["Plus Jakarta Sans"],"headline-sm":["Plus Jakarta Sans"],"body-lg":["Plus Jakarta Sans"],"body-sm":["Plus Jakarta Sans"],"label-sm":["Plus Jakarta Sans"],"headline-lg":["Plus Jakarta Sans"],"label-lg":["Plus Jakarta Sans"],"label-md":["Plus Jakarta Sans"],"headline-xl-mobile":["Plus Jakarta Sans"],"headline-md":["Plus Jakarta Sans"],"headline-xl":["Plus Jakarta Sans"]},fontSize:{"body-md":["14px",{lineHeight:"20px",fontWeight:"400"}],"headline-sm":["18px",{lineHeight:"24px",fontWeight:"600"}],"body-lg":["16px",{lineHeight:"24px",fontWeight:"400"}],"body-sm":["12px",{lineHeight:"16px",fontWeight:"400"}],"label-sm":["10px",{lineHeight:"14px",fontWeight:"600"}],"headline-lg":["28px",{lineHeight:"36px",fontWeight:"600"}],"label-lg":["14px",{lineHeight:"20px",fontWeight:"600"}],"label-md":["12px",{lineHeight:"16px",fontWeight:"500"}],"headline-xl-mobile":["32px",{lineHeight:"40px",fontWeight:"700"}],"headline-md":["22px",{lineHeight:"30px",fontWeight:"600"}],"headline-xl":["40px",{lineHeight:"48px",fontWeight:"700"}]}}}};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-on-surface antialiased flex flex-col min-h-screen selection:bg-primary-container selection:text-on-primary-container"><header class="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl pt-safe shadow-[0_1px_16px_rgba(0,0,0,0.45)]"><div class="h-16 px-margin-mobile flex items-center justify-between gap-space-xs"><div class="flex items-center gap-space-xs"><img alt="D Coin Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBnP8Kj7FCPRvLjPxGjraoco5Brro_MB2XGV3j_mNvGJkT-jfR7-DbZXUOh-8Y6JF0oDXrANvsE0TPkXlHXRZBiP8aTz9muhzdwkqN0WEnqJzlk0HCqtC7N5TAOxDPIPePvI74tXo7zgakHYJdtKEyxMFlg6OLtJ1VT7lG9xtKM4ETyLWwIN4xPIBbaug42MBGMli1do9NzA_ZHdTJUUSF6ECqDEhJ8p9R4b-tSbM0V"/><div class="flex flex-col"><div class="flex items-center gap-1.5"><span class="font-label-lg text-label-lg tracking-tight text-on-surface font-bold">D Coin</span><span class="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-surface-container text-label-sm font-label-sm text-primary"><span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>P2P</span></div></div></div><div class="flex items-center gap-space-xs"><div class="flex items-center gap-1.5 px-space-sm py-1 rounded-full bg-surface-container-low shadow-[0_0_16px_-4px_rgba(16,185,129,0.35)]"><span class="font-label-sm text-label-sm text-on-surface-variant font-medium">$DC</span><span class="font-label-md text-label-md text-primary font-bold tracking-tight">2,480.50</span></div><button class="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container active:scale-95 transition-all relative"><span class="material-symbols-outlined text-[22px]">notifications</span><span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-primary shadow-[0_0_6px_rgba(78,222,163,0.9)]"></span></button></div></div></header><main class="flex flex-col relative w-full pt-16 pb-28 px-margin-mobile bg-surface"><div class="flex flex-col w-full gap-space-md">
+<!-- P2P Orders Navigation Controls -->
+<section class="flex flex-col gap-space-sm pt-space-xs">
+<!-- Primary Segmented Switcher -->
+<div class="flex p-1 bg-surface-container-lowest rounded-xl">
+<button class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-surface-container text-primary font-label-lg text-label-lg shadow-sm transition-all" id="tab-open" onclick="switchMainTab('open')">
+<span>Open Orders</span>
+<span class="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary font-label-sm text-label-sm font-bold">2</span>
+</button>
+<button class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all" id="tab-history" onclick="switchMainTab('history')">
+<span>Order History</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">28</span>
+</button>
+</div>
+<!-- Secondary Filter Scroll Chips -->
+<div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-nowrap">
+<button class="filter-chip px-3 py-1.5 rounded-full bg-surface-container-high text-primary font-label-md text-label-md flex items-center gap-1 active:scale-95 transition-all">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+        All Orders
+      </button>
+<button class="filter-chip px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all">
+        Buying <span class="text-primary font-semibold">1</span>
+</button>
+<button class="filter-chip px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all">
+        Selling <span class="text-secondary font-semibold">1</span>
+</button>
+<button class="filter-chip px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all">
+        In Escrow
+      </button>
+<button class="filter-chip px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all">
+        Disputed
+      </button>
+</div>
+</section>
+<!-- Security Protocol Notice Banner -->
+<section class="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low shadow-sm">
+<div class="p-2 rounded-lg bg-surface-container text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px]">verified_user</span>
+</div>
+<div class="flex flex-col gap-0.5 min-w-0">
+<span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1">
+        Escrow Smart Guarantee
+        <span class="material-symbols-outlined text-[14px] text-primary">lock</span>
+</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+        Verify funds in your banking app before release. D Coin never asks for passwords or OTP verification codes via chat.
+      </p>
+</div>
+</section>
+<!-- OPEN ORDERS CONTAINER -->
+<div class="flex flex-col gap-space-md" id="open-orders-view">
+<!-- CARD 1: ACTIVE BUY ORDER #DC-9412 -->
+<article class="flex flex-col rounded-xl bg-surface-container-low overflow-hidden shadow-md">
+<!-- Card Top Meta -->
+<div class="p-4 flex flex-col gap-3">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-label-sm text-label-sm font-bold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
+              BUY DC
+            </span>
+<span class="font-label-md text-label-md text-on-surface font-bold">#DC-9412</span>
+</div>
+<!-- Live Countdown Timer -->
+<div class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-highest text-primary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px] text-primary animate-pulse">timer</span>
+<span class="font-mono font-bold tracking-tight">14:28</span>
+<span class="text-on-surface-variant font-normal">left</span>
+</div>
+</div>
+<!-- Counterparty Persona Profile -->
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="relative shrink-0">
+<img class="w-9 h-9 rounded-full object-cover" data-alt="Cyberpunk high-tech avatar portrait of SatoshiNode crypto merchant on neon dark background with emerald accents and cryptographic badges" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDSaYHA6SdRpyWdrTshMWF9v2XVUGGFS-ZMuC0-BaPH-gY9-vvHc1flwMjs44fZnb4KqR4uKU81hjdC4sjGdHTvaAsQc3uk5NH-Jn_ItqpqYmZLKaO3clPX_J0qW3Dd1S7si-LgucKZhLKaJGejlV_lK9jY8ta2BMVgDxNwck83ctAyEVklEq0v76INLKK1sxuGgIqnJd1oNpeGlN_T0gwGk8UoRvqQv0V_Nfh-MoUA"/>
+<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-primary flex items-center justify-center text-[8px] text-on-primary font-bold">✓</span>
+</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1">
+<span class="font-label-md text-label-md text-on-surface font-semibold truncate">SatoshiNode_Pro</span>
+<span class="material-symbols-outlined text-[16px] text-secondary">verified</span>
+</div>
+<div class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
+<span>Super Merchant L3</span>
+<span>•</span>
+<span class="text-primary font-medium">99.8% (3,410 trades)</span>
+</div>
+</div>
+</div>
+<button class="relative flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-high text-on-surface hover:text-primary active:scale-95 transition-all">
+<span class="material-symbols-outlined text-[18px]">chat</span>
+<span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-primary text-on-primary font-label-sm text-[9px] font-bold flex items-center justify-center shadow-sm">1</span>
+</button>
+</div>
+<!-- Order Economics -->
+<div class="grid grid-cols-2 gap-2 pt-1">
+<div class="flex flex-col p-2.5 rounded-lg bg-surface-container-lowest">
+<span class="font-label-sm text-label-sm text-on-surface-variant">To Pay</span>
+<span class="font-headline-sm text-headline-sm text-on-surface font-bold tracking-tight">$200.00 <span class="font-label-sm text-label-sm font-normal text-on-surface-variant">USD</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Rate: $0.0815 / DC</span>
+</div>
+<div class="flex flex-col p-2.5 rounded-lg bg-surface-container-lowest">
+<span class="font-label-sm text-label-sm text-on-surface-variant">You Receive</span>
+<span class="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">2,453.98 <span class="font-label-sm text-label-sm font-normal text-primary">DC</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5 flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span> Smart Locked
+            </span>
+</div>
+</div>
+<!-- Payment Instructions Breakdown -->
+<div class="flex flex-col gap-2 p-3 rounded-lg bg-surface-container">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[18px] text-secondary">payments</span>
+<span class="font-label-md text-label-md text-on-surface font-semibold">Wise Transfer</span>
+</div>
+<span class="font-label-sm text-label-sm text-secondary bg-secondary/10 px-2 py-0.5 rounded-full font-medium">Instant Peer</span>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm pt-1">
+<span class="text-on-surface-variant">Recipient Tag:</span>
+<button class="flex items-center gap-1 text-on-surface font-mono font-medium hover:text-primary active:scale-95 transition-all" onclick="copyToClipboard('@satoshitrade', this)">
+<span>@satoshitrade</span>
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant">content_copy</span>
+</button>
+</div>
+<div class="flex items-center justify-between text-body-sm font-body-sm">
+<span class="text-on-surface-variant">Required Ref Code:</span>
+<button class="flex items-center gap-1 text-primary font-mono font-bold hover:underline active:scale-95 transition-all" onclick="copyToClipboard('DC-9412', this)">
+<span>DC-9412</span>
+<span class="material-symbols-outlined text-[14px]">content_copy</span>
+</button>
+</div>
+</div>
+<!-- Lock Guarantee Assurance Tag -->
+<div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-container-lowest">
+<span class="material-symbols-outlined text-[18px] text-primary">enhanced_encryption</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">
+<strong class="text-on-surface font-semibold">2,453.98 DC</strong> secured in smart contract escrow vault.
+          </span>
+</div>
+</div>
+<!-- Action Footer for Order #1 -->
+<div class="p-3 bg-surface-container flex items-center gap-2">
+<button class="flex-1 h-12 rounded-xl bg-surface-container-high text-on-surface font-label-lg text-label-lg font-semibold hover:bg-surface-bright active:scale-95 transition-all flex items-center justify-center gap-1.5">
+<span class="material-symbols-outlined text-[18px]">cancel</span>
+          Cancel
+        </button>
+<button class="flex-[2] h-12 rounded-xl bg-primary-container text-on-primary-container font-label-lg text-label-lg font-bold hover:brightness-110 active:scale-95 shadow-[0_0_16px_rgba(16,185,129,0.35)] transition-all flex items-center justify-center gap-1.5">
+<span class="material-symbols-outlined text-[20px]">check_circle</span>
+          I Have Paid
+        </button>
+</div>
+</article>
+<!-- CARD 2: ACTIVE SELL ORDER #DC-9390 -->
+<article class="flex flex-col rounded-xl bg-surface-container-low overflow-hidden shadow-md">
+<div class="p-4 flex flex-col gap-3">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-label-sm text-label-sm font-bold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+              SELL DC
+            </span>
+<span class="font-label-md text-label-md text-on-surface font-bold">#DC-9390</span>
+</div>
+<!-- Alert Payment Notice -->
+<div class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/20 text-secondary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px] text-secondary">notifications_active</span>
+<span class="font-semibold">Buyer Marked Paid</span>
+</div>
+</div>
+<!-- Buyer Meta Details -->
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="relative shrink-0">
+<img class="w-9 h-9 rounded-full object-cover" data-alt="High-detail futuristic holographic avatar of ApexTrader crypto user in dark tactical clothing with cyan neon lighting accents" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCIj_-kmE4q9LqoWkS4xKvdaygFdlpwxxTIArYSzM84ypQvzbtzA3eQ0VRc4k_pyE8NeTAanQ10ocs7Ishn4e6q_iUxCddnXVhGeMHeYLY3wHEZGTzHQWlxwbPPIpiPuSvt6SsFQDMb94WFHdcZJjFqy-iQWM3q5ADZGBrFReYJnRu3yCf_cBX-CeXuylueKWi3Lru7v0Z9-ljVqTfhQNWh0OI-FXsQAS0TJNkE0H1Y"/>
+<span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-secondary flex items-center justify-center text-[8px] text-on-secondary font-bold">✓</span>
+</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1">
+<span class="font-label-md text-label-md text-on-surface font-semibold truncate">ApexTrader_UK</span>
+<span class="material-symbols-outlined text-[16px] text-secondary">verified</span>
+</div>
+<div class="flex items-center gap-1.5 font-label-sm text-label-sm text-on-surface-variant">
+<span>Verified Buyer</span>
+<span>•</span>
+<span class="text-on-surface font-medium">99.1% (842 trades)</span>
+</div>
+</div>
+</div>
+<button class="flex items-center justify-center w-8 h-8 rounded-full bg-surface-container-high text-on-surface hover:text-primary active:scale-95 transition-all">
+<span class="material-symbols-outlined text-[18px]">chat</span>
+</button>
+</div>
+<!-- Numerical Values -->
+<div class="grid grid-cols-2 gap-2 pt-1">
+<div class="flex flex-col p-2.5 rounded-lg bg-surface-container-lowest">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Receiving Fiat</span>
+<span class="font-headline-sm text-headline-sm text-on-surface font-bold tracking-tight">€150.00 <span class="font-label-sm text-label-sm font-normal text-on-surface-variant">EUR</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">SEPA Bank Wire</span>
+</div>
+<div class="flex flex-col p-2.5 rounded-lg bg-surface-container-lowest">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Releasing DC</span>
+<span class="font-headline-sm text-headline-sm text-secondary font-bold tracking-tight">1,980.00 <span class="font-label-sm text-label-sm font-normal text-secondary">DC</span></span>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Escrow Reserved</span>
+</div>
+</div>
+<!-- Verification Checklist Reminder Box -->
+<div class="flex flex-col gap-2 p-3 rounded-lg bg-secondary/5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-secondary">account_balance</span>
+<span class="font-label-md text-label-md text-on-surface font-semibold">Direct Deposit Check Needed</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Buyer uploaded payment reference <strong>REF-UK-90218</strong>. Please confirm €150.00 arrived in your linked Barclays account prior to unlocking DC.
+          </p>
+</div>
+<!-- Interactive Safety Confirmation Check -->
+<label class="flex items-center gap-2.5 p-2 rounded-lg bg-surface-container cursor-pointer select-none">
+<input class="w-4 h-4 rounded bg-surface-container-lowest accent-primary focus:ring-0 cursor-pointer" id="confirm-checkbox" onchange="toggleReleaseButton(this)" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface">I verified receipt of funds in my own banking app</span>
+</label>
+</div>
+<!-- Action Footer for Order #2 -->
+<div class="p-3 bg-surface-container flex items-center gap-2">
+<button class="h-12 px-3 rounded-xl bg-surface-container-high text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-bright active:scale-95 transition-all flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[18px]">gavel</span>
+          Appeal
+        </button>
+<button class="flex-1 h-12 rounded-xl bg-surface-container-highest text-on-surface-variant font-label-lg text-label-lg font-bold transition-all flex items-center justify-center gap-1.5 cursor-not-allowed opacity-60" disabled="" id="btn-release">
+<span class="material-symbols-outlined text-[20px]">lock_open</span>
+          Release DC
+        </button>
+</div>
+</article>
+</div>
+<!-- ORDER HISTORY CONTAINER (Tab toggleable) -->
+<div class="flex flex-col gap-space-md hidden" id="history-orders-view">
+<!-- Completed Buy Item -->
+<article class="flex flex-col p-4 rounded-xl bg-surface-container-low shadow-sm gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">arrow_downward</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-bold">Buy DC</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">#DC-9102</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Yesterday, 18:24 via Revolut</span>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-label-lg text-label-lg text-primary font-bold">+1,225.00 DC</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">$100.00 USD</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container/50 p-2.5 rounded-lg">
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-primary">check_circle</span>
+<span class="font-label-sm text-label-sm text-on-surface">Settled On-Chain</span>
+</div>
+<button class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline">
+<span>TX: 0x9f3a...c81d</span>
+<span class="material-symbols-outlined text-[14px]">open_in_new</span>
+</button>
+</div>
+</article>
+<!-- Completed Sell Item -->
+<article class="flex flex-col p-4 rounded-xl bg-surface-container-low shadow-sm gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[20px]">arrow_upward</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-bold">Sell DC</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">#DC-8994</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">3 days ago via SEPA Wire</span>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">-3,680.00 DC</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">€300.00 EUR</span>
+</div>
+</div>
+<div class="flex items-center justify-between pt-2 bg-surface-container/50 p-2.5 rounded-lg">
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-primary">done_all</span>
+<span class="font-label-sm text-label-sm text-on-surface">Payment Confirmed</span>
+</div>
+<button class="flex items-center gap-1 font-label-sm text-label-sm text-secondary hover:underline">
+<span>Receipt PDF</span>
+<span class="material-symbols-outlined text-[14px]">download</span>
+</button>
+</div>
+</article>
+<!-- Cancelled Order Item -->
+<article class="flex flex-col p-4 rounded-xl bg-surface-container-low shadow-sm gap-3 opacity-80">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-lg bg-error/10 flex items-center justify-center text-error">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-bold">Cancelled Buy</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">#DC-8812</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">5 days ago</span>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<span class="font-label-lg text-label-lg text-on-surface-variant line-through font-bold">612.00 DC</span>
+<span class="font-label-sm text-label-sm text-error font-medium">Timeout Refunded</span>
+</div>
+</div>
+<div class="p-2.5 rounded-lg bg-surface-container-lowest text-body-sm font-body-sm text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">info</span>
+<span>Escrow funds automatically returned to merchant vault after 15m window.</span>
+</div>
+</article>
+<!-- Load More Indicator -->
+<div class="flex justify-center pt-2">
+<button class="px-4 py-2 rounded-full bg-surface-container text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 active:scale-95 transition-all">
+<span class="material-symbols-outlined text-[16px]">history</span>
+        Load older transactions (25 more)
+      </button>
+</div>
+</div>
+<!-- Sticky Safety Bottom Advisory Ribbon -->
+<aside class="flex items-center gap-3 p-3 rounded-xl bg-surface-container-lowest">
+<div class="w-6 h-6 rounded-full bg-error-container text-on-error-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[14px]">shield</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+<strong class="text-on-surface font-medium">Crucial Rule:</strong> Never release crypto before checking your own bank or payment app balance directly. Do not trust SMS screenshots.
+    </p>
+</aside>
+</div>
+<!-- Dynamic Interaction Logic -->
+<script>
+  function switchMainTab(type) {
+    const openView = document.getElementById('open-orders-view');
+    const historyView = document.getElementById('history-orders-view');
+    const tabOpen = document.getElementById('tab-open');
+    const tabHistory = document.getElementById('tab-history');
+
+    if (type === 'open') {
+      openView.classList.remove('hidden');
+      historyView.classList.add('hidden');
+
+      tabOpen.className = 'flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-surface-container text-primary font-label-lg text-label-lg shadow-sm transition-all';
+      tabHistory.className = 'flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all';
+    } else {
+      openView.classList.add('hidden');
+      historyView.classList.remove('hidden');
+
+      tabHistory.className = 'flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-surface-container text-primary font-label-lg text-label-lg shadow-sm transition-all';
+      tabOpen.className = 'flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-on-surface-variant font-label-lg text-label-lg hover:text-on-surface transition-all';
+    }
+  }
+
+  function toggleReleaseButton(checkbox) {
+    const btn = document.getElementById('btn-release');
+    if (checkbox.checked) {
+      btn.disabled = false;
+      btn.className = 'flex-1 h-12 rounded-xl bg-primary text-on-primary font-label-lg text-label-lg font-bold hover:brightness-110 active:scale-95 shadow-[0_0_16px_rgba(78,222,163,0.4)] transition-all flex items-center justify-center gap-1.5 cursor-pointer opacity-100';
+    } else {
+      btn.disabled = true;
+      btn.className = 'flex-1 h-12 rounded-xl bg-surface-container-highest text-on-surface-variant font-label-lg text-label-lg font-bold transition-all flex items-center justify-center gap-1.5 cursor-not-allowed opacity-60';
+    }
+  }
+
+  function copyToClipboard(text, triggerEl) {
+    navigator.clipboard?.writeText(text);
+    const icon = triggerEl.querySelector('.material-symbols-outlined');
+    if (icon) {
+      const originalText = icon.textContent;
+      icon.textContent = 'done';
+      icon.style.color = '#4edea3';
+      setTimeout(() => {
+        icon.textContent = originalText;
+        icon.style.color = '';
+      }, 1500);
+    }
+  }
+</script></main><nav class="fixed bottom-0 inset-x-0 z-50 pb-safe bg-surface-container-lowest/90 backdrop-blur-2xl shadow-[0_-4px_24px_rgba(0,0,0,0.5)]" data-active-classes="text-primary"><div class="flex justify-around items-center h-20 px-space-xs max-w-md mx-auto"><a class="flex flex-col items-center justify-center gap-space-xs w-16 h-14 text-on-surface-variant transition-all hover:text-on-surface" data-path="market" href="#"><span class="material-symbols-outlined text-[24px]">storefront</span><span class="font-label-sm text-label-sm tracking-wide">Market</span></a><a aria-current="page" class="flex flex-col items-center justify-center gap-space-xs w-16 h-14 transition-all relative text-primary" data-path="orders" href="#"><div class="relative"><span class="material-symbols-outlined text-[24px]">receipt_long</span><span class="absolute -top-1 -right-2 px-1 min-w-[14px] h-3.5 flex items-center justify-center rounded-full bg-primary text-on-primary font-label-sm text-[9px] font-bold shadow-[0_0_8px_rgba(78,222,163,0.6)]">2</span></div><span class="font-label-sm text-label-sm tracking-wide">Orders</span></a><a class="flex flex-col items-center justify-center gap-space-xs w-16 h-14 text-on-surface-variant transition-all hover:text-on-surface" data-path="wallet" href="#"><span class="material-symbols-outlined text-[24px]">account_balance_wallet</span><span class="font-label-sm text-label-sm tracking-wide">Wallet</span></a><a class="flex flex-col items-center justify-center gap-space-xs w-16 h-14 text-on-surface-variant transition-all hover:text-on-surface" data-path="merchant" href="#"><span class="material-symbols-outlined text-[24px]">verified</span><span class="font-label-sm text-label-sm tracking-wide">Merchant</span></a><a class="flex flex-col items-center justify-center gap-space-xs w-16 h-14 text-on-surface-variant transition-all hover:text-on-surface" data-path="profile" href="#"><span class="material-symbols-outlined text-[24px]">shield_person</span><span class="font-label-sm text-label-sm tracking-wide">Profile</span></a></div></nav></body></html>
