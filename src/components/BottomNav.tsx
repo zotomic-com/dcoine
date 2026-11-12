@@ -1,62 +1,135 @@
-"use client";
+import React from 'react';
+import {
+  LayoutDashboard,
+  Pickaxe,
+  WalletCards,
+  ArrowLeftRight,
+  Repeat2,
+  Compass,
+  Newspaper,
+  ShieldCheck,
+} from 'lucide-react';
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Pickaxe, Newspaper, Wallet, Store } from "lucide-react";
+export type NavTab = 'dashboard' | 'mining' | 'wallet' | 'p2p' | 'swap' | 'news' | 'explorer' | 'admin';
 
-export default function BottomNav() {
-  const pathname = usePathname();
+interface BottomNavProps {
+  currentTab: NavTab;
+  onChangeTab: (tab: NavTab) => void;
+  isMiningActive: boolean;
+  isAdminMode: boolean;
+}
 
-  const navItems = [
+interface TabItem {
+  id: NavTab;
+  label: string;
+  icon: any;
+  hasPulse?: boolean;
+  badgeText?: string;
+}
+
+export const BottomNav: React.FC<BottomNavProps> = ({
+  currentTab,
+  onChangeTab,
+  isMiningActive,
+  isAdminMode,
+}) => {
+  const baseTabs: TabItem[] = [
     {
-      label: "Mine",
-      href: "/",
+      id: 'dashboard' as NavTab,
+      label: 'Home',
+      icon: LayoutDashboard,
+    },
+    {
+      id: 'mining' as NavTab,
+      label: 'Mining',
       icon: Pickaxe,
-      isActive: pathname === "/",
+      hasPulse: isMiningActive,
+      badgeText: isMiningActive ? '24H' : undefined,
     },
     {
-      label: "News",
-      href: "/news",
+      id: 'wallet' as NavTab,
+      label: 'Wallet',
+      icon: WalletCards,
+    },
+    {
+      id: 'p2p' as NavTab,
+      label: 'P2P',
+      icon: ArrowLeftRight,
+    },
+    {
+      id: 'swap' as NavTab,
+      label: 'Swap',
+      icon: Repeat2,
+    },
+    {
+      id: 'news' as NavTab,
+      label: 'News',
       icon: Newspaper,
-      isActive: pathname === "/news",
     },
     {
-      label: "Wallet",
-      href: "/wallet",
-      icon: Wallet,
-      isActive: pathname === "/wallet",
-    },
-    {
-      label: "P2P",
-      href: "/p2p",
-      icon: Store,
-      isActive: pathname === "/p2p",
+      id: 'explorer' as NavTab,
+      label: 'Explorer',
+      icon: Compass,
     },
   ];
 
+  // Admin tab is STRICTLY disclosed only if user is logged in as Admin
+  const tabs = isAdminMode
+    ? [
+        ...baseTabs,
+        {
+          id: 'admin' as NavTab,
+          label: 'Admin',
+          icon: ShieldCheck,
+          badgeText: 'PANEL',
+        },
+      ]
+    : baseTabs;
+
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-50 pb-safe bg-[#0a0e18]/95 backdrop-blur-2xl border-t border-[#1e293b] shadow-[0_-4px_24px_rgba(0,0,0,0.6)]">
-      <div className="flex justify-around items-center h-16 max-w-md mx-auto px-2">
-        {navItems.map((item) => {
-          const IconComponent = item.icon;
+    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/90 backdrop-blur-lg border-t border-slate-800/80 px-1 py-1 pb-[calc(env(safe-area-inset-bottom,0px)+4px)] transition-all">
+      <div className="max-w-md mx-auto grid grid-flow-col auto-cols-fr items-center justify-around gap-0.5">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = currentTab === tab.id;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex flex-col items-center justify-center gap-1 w-16 h-12 rounded-xl transition-all ${
-                item.isActive
-                  ? "text-primary font-bold drop-shadow-[0_0_8px_rgba(78,222,163,0.5)]"
-                  : "text-[#94a3b8] hover:text-[#dfe2f1]"
+            <button
+              key={tab.id}
+              onClick={() => onChangeTab(tab.id)}
+              className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all duration-200 cursor-pointer ${
+                isActive
+                  ? 'text-amber-400 font-semibold scale-105'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
               }`}
             >
-              <IconComponent className="w-5 h-5 transition-transform group-hover:scale-110" />
-              <span className="text-[11px] font-semibold tracking-wide">
-                {item.label}
+              <div className="relative">
+                <Icon
+                  className={`w-5 h-5 transition-transform duration-200 ${
+                    isActive ? 'stroke-[2.5px]' : 'stroke-[1.8px]'
+                  }`}
+                />
+                {tab.hasPulse && (
+                  <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+                  </span>
+                )}
+                {tab.badgeText && !tab.hasPulse && (
+                  <span className="absolute -top-1.5 -right-2 px-1 py-0.2 rounded-full text-[9px] font-bold bg-amber-500 text-slate-950 leading-none">
+                    {tab.badgeText}
+                  </span>
+                )}
+              </div>
+              <span className={`text-[10px] tracking-tight mt-0.5 truncate ${isActive ? 'text-amber-400' : 'text-slate-400'}`}>
+                {tab.label}
               </span>
-            </Link>
+              {isActive && (
+                <span className="w-1 h-1 bg-amber-400 rounded-full mt-0.5 shadow-[0_0_6px_rgba(245,158,11,0.8)]" />
+              )}
+            </button>
           );
         })}
       </div>
     </nav>
   );
-}
+};
