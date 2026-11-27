@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
   Coins,
   Bell,
+  MousePointerClick,
 } from 'lucide-react';
 import { TokenItem, P2POrder, TransactionRecord, UserProfile, RevenueRecord } from '../types';
 import { StorageService } from '../services/storage';
@@ -38,6 +39,7 @@ import { AdminIntegrationsTab } from './admin/AdminIntegrationsTab';
 import { AdminProfileTab } from './admin/AdminProfileTab';
 import { AdminCMSTab } from './admin/AdminCMSTab';
 import { AdminStaffTab } from './admin/AdminStaffTab';
+import { AdminAdsTab } from './admin/AdminAdsTab';
 
 // Modals
 import { P2PAdDetailModal } from './admin/P2PAdDetailModal';
@@ -57,13 +59,14 @@ export const ADMIN_SECTIONS = [
   { id: 'users', label: '2. Users', icon: Users, badge: 'Manage' },
   { id: 'earnings', label: '3. Earnings/Revenue', icon: DollarSign, badge: 'USD' },
   { id: 'p2pads', label: '4. P2P Ads', icon: Megaphone, badge: 'P2P' },
-  { id: 'transactions', label: '5. Transactions', icon: Receipt, badge: 'Chains' },
-  { id: 'coin', label: '6. Coin (DC Native)', icon: Coins, badge: 'Native' },
-  { id: 'cms', label: '7. CMS Management', icon: FileText, badge: 'Live' },
-  { id: 'staff', label: '8. Staff & Team', icon: Users2, badge: 'Roles' },
-  { id: 'settings', label: '9. Settings', icon: Settings, badge: 'Full' },
-  { id: 'integrations', label: '10. Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '11. Profile', icon: User, badge: '2FA' },
+  { id: 'ads', label: '5. Ads Management', icon: MousePointerClick, badge: 'Mining' },
+  { id: 'transactions', label: '6. Transactions', icon: Receipt, badge: 'Chains' },
+  { id: 'coin', label: '7. Coin (DC Native)', icon: Coins, badge: 'Native' },
+  { id: 'cms', label: '8. CMS Management', icon: FileText, badge: 'Live' },
+  { id: 'staff', label: '9. Staff & Team', icon: Users2, badge: 'Roles' },
+  { id: 'settings', label: '10. Settings', icon: Settings, badge: 'Full' },
+  { id: 'integrations', label: '11. Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '12. Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -827,7 +830,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           />
         )}
 
-        {/* Section 5: Transactions */}
+        {/* Section 5: Ads Management */}
+        {activeSection === 'ads' && <AdminAdsTab />}
+
+        {/* Section 6: Transactions */}
         {activeSection === 'transactions' && (
           <AdminTransactionsTab
             transactions={transactions}
@@ -835,22 +841,22 @@ export const AdminView: React.FC<AdminViewProps> = ({
           />
         )}
 
-        {/* Section 6: Native Coin Management */}
+        {/* Section 7: Native Coin Management */}
         {activeSection === 'coin' && <AdminCoinTab />}
 
-        {/* Section 7: CMS */}
+        {/* Section 8: CMS */}
         {activeSection === 'cms' && <AdminCMSTab />}
 
-        {/* Section 8: Staff */}
+        {/* Section 9: Staff */}
         {activeSection === 'staff' && <AdminStaffTab />}
 
-        {/* Section 9: Settings */}
+        {/* Section 10: Settings */}
         {activeSection === 'settings' && <AdminSettingsTab />}
 
-        {/* Section 10: Integrations */}
+        {/* Section 11: Integrations */}
         {activeSection === 'integrations' && <AdminIntegrationsTab />}
 
-        {/* Section 11: Profile */}
+        {/* Section 12: Profile */}
         {activeSection === 'profile' && <AdminProfileTab />}
       </main>
 

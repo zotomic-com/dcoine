@@ -147,6 +147,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Calculate total fiat balance
   const totalBalanceUsd = tokens.reduce((sum, token) => sum + token.balance * token.priceUsd, 0);
   const dcoinToken = tokens.find((t) => t.id === 'dcoin') || tokens[0];
+  // DCOIN balance is displayed in DC only (no USD conversion until listing)
+  const dcoinBalance = dcoinToken?.balance || 0;
+  // Real (non-DC) coin holdings with live market prices
+  const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && t.balance > 0);
+  const nonDcUsdValue = nonDcTokens.reduce((sum, t) => sum + t.balance * t.priceUsd, 0);
 
   const transactions = StorageService.getTransactions().slice(0, 5);
 
@@ -157,7 +162,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [copiedAuditHash, setCopiedAuditHash] = useState(false);
 
   // Real-time production dataset grounded in live token prices, wallet balances, and ledger volume
-  const livePrice = Number((dcoinToken?.priceUsd || 1.85).toFixed(4));
+  const livePrice = Number((dcoinToken?.priceUsd || 0).toFixed(4));
   const livePortfolio = Number((totalBalanceUsd || 0).toFixed(2));
   const liveMined = Number((user.lockedMinedBalance || 0).toFixed(2));
   const allTxs = StorageService.getTransactions();
@@ -828,32 +833,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Portfolio Balance */}
+        {/* Portfolio Balance — DC only, no USD conversion before minting/listing */}
         <div className="mt-5 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
-          <div>
-            <span className="text-xs text-slate-400 font-medium block">Total Net Worth</span>
-            <div className="flex items-center gap-2.5 mt-1 flex-wrap">
-              <span className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-tight">
-                ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <div className="w-full sm:w-auto">
+            <span className="text-xs text-slate-400 font-medium block">DCOIN Balance</span>
+            <div className="flex items-baseline gap-2.5 mt-1 flex-wrap">
+              <span className="text-3xl sm:text-4xl font-extrabold text-amber-300 font-mono tracking-tight">
+                {dcoinBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              <span className="inline-flex items-center justify-center text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20 whitespace-nowrap leading-none tracking-normal">
-                +14.8% This Month
-              </span>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-slate-400 mt-1 font-mono flex-wrap">
-              <span>≈ {(totalBalanceUsd / (dcoinToken.priceUsd || 1.48)).toFixed(2)} DCOIN</span>
-              <span>•</span>
-              <span className="text-amber-400">1 DCOIN = ${dcoinToken.priceUsd.toFixed(2)}</span>
+              <span className="text-sm font-bold text-amber-400/80">DC</span>
               {dcoinToken.lockedBalance && dcoinToken.lockedBalance > 0 && (
-                <>
-                  <span>•</span>
-                  <span className="text-amber-300 font-semibold inline-flex items-center gap-1" title="Mined DC locked in native platform wallet">
-                    <Lock className="w-3 h-3 text-amber-400 inline" />
-                    {dcoinToken.lockedBalance.toFixed(2)} Mined Locked
-                  </span>
-                </>
+                <span
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20 whitespace-nowrap"
+                  title="Mined DC locked in native platform wallet"
+                >
+                  <Lock className="w-3 h-3" />
+                  {dcoinToken.lockedBalance.toFixed(2)} Mined Locked
+                </span>
               )}
             </div>
+            <p className="text-[11px] text-slate-500 mt-1 max-w-md">
+              DCOIN is pre-launch and not listed — no USD rate is shown until coin minting &amp; public launch.
+            </p>
+
+            {/* Real non-DC coin balances with live market prices */}
+            {nonDcTokens.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {nonDcTokens.map((t) => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono"
+                  >
+                    <span className="text-slate-200 font-bold">{t.symbol}</span>
+                    <span className="text-slate-400">
+                      {t.balance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
+                    </span>
+                    <span className="text-emerald-400">≈ ${(t.balance * t.priceUsd).toFixed(2)}</span>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Mining Quick status pill */}
@@ -907,254 +926,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Interactive Real-Time Price & Portfolio Valuation Graph */}
+      {/* DCOIN Market Status — no fabricated valuation before minting/listing */}
       <div className="rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30">
+            <TrendingUp className="w-5 h-5" />
+          </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white">Ecosystem Performance Graph</h2>
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                Live Synced
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">Real-time DCOIN valuation, portfolio index & network ledger turnover</p>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-            {/* View Mode Toggle: Bar vs Area */}
-            <div className="flex items-center bg-slate-950 p-1 rounded-2xl border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setChartViewMode('bar')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
-                  chartViewMode === 'bar' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
-                }`}
-                title="Bar Graph View"
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span>Bar</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartViewMode('area')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
-                  chartViewMode === 'area' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
-                }`}
-                title="Area Line View"
-              >
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>Line</span>
-              </button>
-            </div>
-
-            {/* Timeframe Selector */}
-            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800">
-              {(['1D', '1W', '1M', '1Y'] as const).map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setTimeframe(tf)}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition ${
-                    timeframe === tf ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
+            <h2 className="text-base font-bold text-white">DCOIN Market Status</h2>
+            <p className="text-xs text-slate-400">Native coin pricing &amp; launch information</p>
           </div>
         </div>
 
-        {/* Real-time Metric Legend & Hover Inspector Callout */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs">
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-amber-400"></span>
-              <span className="text-slate-300 font-medium">DCOIN Unit Price ($)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-sky-400"></span>
-              <span className="text-slate-300 font-medium">Portfolio Asset Value ($)</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Network Volume</span>
-            </div>
-          </div>
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/90 leading-relaxed">
+          <strong className="text-amber-300">Pre-launch:</strong> DCOIN is not yet listed on any exchange, so there is no fixed conversion rate. Its market value will be determined by coin minting and the public launch.
+        </div>
 
-          <div className="flex items-center gap-1.5 text-amber-400 text-[11px] font-medium">
-            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-            <span>Click any bar to open full side note breakdown</span>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800">
+            <span className="text-[11px] text-slate-400 block">DCOIN Balance</span>
+            <span className="text-lg font-mono font-bold text-amber-300">{dcoinBalance.toFixed(2)} DC</span>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800">
+            <span className="text-[11px] text-slate-400 block">Mined (Locked)</span>
+            <span className="text-lg font-mono font-bold text-emerald-300">
+              {(dcoinToken?.lockedBalance || 0).toFixed(2)} DC
+            </span>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800">
+            <span className="text-[11px] text-slate-400 block">Other Coin Holdings (live)</span>
+            <span className="text-lg font-mono font-bold text-sky-300">
+              {nonDcTokens.length > 0 ? `$${nonDcUsdValue.toFixed(2)}` : '—'}
+            </span>
           </div>
         </div>
 
-        {/* Graph Container */}
-        <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80">
-          {chartViewMode === 'bar' ? (
-            /* CLUSTERED BAR GRAPH VIEW */
-            <div className="space-y-3">
-              <div className="h-48 w-full flex items-end justify-between gap-1.5 sm:gap-3 pt-6 pb-2 border-b border-slate-800/80 relative">
-                {/* Horizontal Guide Gridlines */}
-                <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20">
-                  <div className="border-b border-dashed border-slate-700 w-full"></div>
-                  <div className="border-b border-dashed border-slate-700 w-full"></div>
-                  <div className="border-b border-dashed border-slate-700 w-full"></div>
+        {nonDcTokens.length > 0 && (
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Live Coin Holdings</span>
+            {nonDcTokens.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold text-amber-400">
+                    {t.symbol.slice(0, 3)}
+                  </div>
+                  <div>
+                    <span className="text-sm font-bold text-white block">{t.symbol}</span>
+                    <span className="text-[10px] text-slate-400">
+                      @ ${t.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 4 })}
+                    </span>
+                  </div>
                 </div>
-
-                {currentDataset.map((pt, idx) => {
-                  // Compute dynamic clamped heights (min 6px, max 86px) to completely prevent overlapping
-                  const priceRatio = Math.max(0.08, (pt.dcoinPrice - minPriceVal * 0.9) / (maxPriceVal - minPriceVal * 0.9 || 1));
-                  const portRatio = Math.max(0.08, (pt.portfolioVal - minPortfolioVal * 0.85) / (maxPortfolioVal - minPortfolioVal * 0.85 || 1));
-                  const priceBarPx = Math.round(priceRatio * 80) + 8;
-                  const portBarPx = Math.round(portRatio * 80) + 8;
-                  const isHovered = hoveredPointIndex === idx;
-                  const isSelected = selectedPerformancePoint?.id === pt.id;
-
-                  return (
-                    <div
-                      key={pt.id}
-                      onClick={() => setSelectedPerformancePoint(pt)}
-                      onMouseEnter={() => setHoveredPointIndex(idx)}
-                      onMouseLeave={() => setHoveredPointIndex(null)}
-                      className={`flex-1 flex flex-col items-center justify-end h-full relative cursor-pointer group rounded-xl p-1 transition-all ${
-                        isSelected
-                          ? 'bg-amber-500/10 ring-1 ring-amber-500/40'
-                          : isHovered
-                          ? 'bg-slate-800/40'
-                          : 'hover:bg-slate-900/60'
-                      }`}
-                      title={`Click to inspect details in note for ${pt.label}`}
-                    >
-                      {/* Floating hover badge */}
-                      {isHovered && (
-                        <div className="absolute -top-12 z-20 px-2 py-1 rounded-lg bg-slate-900 border border-amber-500/40 shadow-xl text-[10px] text-white whitespace-nowrap pointer-events-none flex flex-col items-center">
-                          <span className="font-semibold text-amber-400">${pt.dcoinPrice.toFixed(4)} | ${(pt.portfolioVal).toFixed(2)}</span>
-                          <span className="text-[9px] text-slate-400">Click to view side note →</span>
-                        </div>
-                      )}
-
-                      {/* Side-by-Side Dual Bar Group */}
-                      <div className="flex items-end justify-center gap-1 w-full max-w-[36px]">
-                        {/* DCOIN Unit Price Bar (Amber) */}
-                        <div
-                          style={{ height: `${priceBarPx}px` }}
-                          className={`w-1/2 rounded-t-md transition-all ${
-                            isSelected
-                              ? 'bg-gradient-to-t from-amber-600 to-amber-400 shadow-md shadow-amber-500/30'
-                              : 'bg-gradient-to-t from-amber-600/80 to-amber-400/90 group-hover:from-amber-500 group-hover:to-amber-300'
-                          }`}
-                        />
-                        {/* Portfolio Valuation Bar (Sky Blue) */}
-                        <div
-                          style={{ height: `${portBarPx}px` }}
-                          className={`w-1/2 rounded-t-md transition-all ${
-                            isSelected
-                              ? 'bg-gradient-to-t from-sky-600 to-sky-400 shadow-md shadow-sky-500/30'
-                              : 'bg-gradient-to-t from-sky-600/80 to-sky-400/90 group-hover:from-sky-500 group-hover:to-sky-300'
-                          }`}
-                        />
-                      </div>
-
-                      {/* Bottom interval label */}
-                      <span className={`text-[10px] font-mono mt-1.5 transition truncate max-w-full text-center ${
-                        isSelected ? 'text-amber-400 font-bold' : isHovered ? 'text-white' : 'text-slate-400'
-                      }`}>
-                        {pt.label}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Bar Metric Breakdown Bar */}
-              <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 font-mono flex-wrap gap-2">
-                <div className="flex items-center gap-3">
-                  <span>Price Range: <strong className="text-slate-200">${minPriceVal.toFixed(4)} - ${maxPriceVal.toFixed(4)}</strong></span>
-                  <span>Portfolio: <strong className="text-slate-200">${minPortfolioVal.toFixed(2)} - ${maxPortfolioVal.toFixed(2)}</strong></span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={overallTrendPct >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                    Period Trend: {overallTrendPct >= 0 ? `+${overallTrendPct}%` : `${overallTrendPct}%`}
+                <div className="text-right">
+                  <span className="text-sm font-mono font-semibold text-white block">
+                    {t.balance.toLocaleString('en-US', { maximumFractionDigits: 6 })}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPerformancePoint(currentDataset[currentDataset.length - 1])}
-                    className="px-2 py-0.5 rounded-lg bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-[10px] font-sans font-semibold transition"
-                  >
-                    View Latest Note →
-                  </button>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    ≈ ${(t.balance * t.priceUsd).toFixed(2)}
+                  </span>
                 </div>
               </div>
-            </div>
-          ) : (
-            /* AREA CURVE TREND VIEW */
-            <div className="space-y-3">
-              <div className="h-44 w-full relative flex items-end">
-                <svg className="w-full h-full overflow-visible" viewBox="0 0 500 150" preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.4" />
-                      <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Area polygon */}
-                  <polygon
-                    points={`0,150 ${currentDataset
-                      .map((pt, idx) => {
-                        const x = (idx / (currentDataset.length - 1)) * 500;
-                        const y = 150 - ((pt.dcoinPrice - minPriceVal) / (maxPriceVal - minPriceVal || 1)) * 120 - 15;
-                        return `${x},${y}`;
-                      })
-                      .join(' ')} 500,150`}
-                    fill="url(#chartGradient)"
-                  />
-
-                  {/* Line polyline */}
-                  <polyline
-                    fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={currentDataset
-                      .map((pt, idx) => {
-                        const x = (idx / (currentDataset.length - 1)) * 500;
-                        const y = 150 - ((pt.dcoinPrice - minPriceVal) / (maxPriceVal - minPriceVal || 1)) * 120 - 15;
-                        return `${x},${y}`;
-                      })
-                      .join(' ')}
-                  />
-
-                  {/* Interactive clickable node points */}
-                  {currentDataset.map((pt, idx) => {
-                    const x = (idx / (currentDataset.length - 1)) * 500;
-                    const y = 150 - ((pt.dcoinPrice - minPriceVal) / (maxPriceVal - minPriceVal || 1)) * 120 - 15;
-                    const isSelected = selectedPerformancePoint?.id === pt.id;
-                    return (
-                      <circle
-                        key={pt.id}
-                        cx={x}
-                        cy={y}
-                        r={isSelected ? '6' : '4'}
-                        className="cursor-pointer fill-amber-400 stroke-slate-950 stroke-2 hover:r-6 transition-all"
-                        onClick={() => setSelectedPerformancePoint(pt)}
-                      />
-                    );
-                  })}
-                </svg>
-              </div>
-
-              <div className="flex justify-between text-[11px] text-slate-500 mt-2 font-mono">
-                <span>Low: ${minPriceVal.toFixed(4)}</span>
-                <span className={overallTrendPct >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
-                  Trend: {overallTrendPct >= 0 ? `Bullish (+${overallTrendPct}%)` : `Consolidating (${overallTrendPct}%)`}
-                </span>
-                <span>High: ${maxPriceVal.toFixed(4)}</span>
-              </div>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Security & 2-Step Verification Section */}

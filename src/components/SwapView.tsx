@@ -110,9 +110,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const protocolFeeAmount = (parsedFrom * effectiveFeePercent) / 100;
   const netFromAmount = Math.max(0, parsedFrom - protocolFeeAmount);
 
-  // Exchange rate calculation
-  const exchangeRate = fromToken.priceUsd / (toToken.priceUsd || 1);
-  const calculatedToAmount = (netFromAmount * exchangeRate).toFixed(4);
+  // Exchange rate calculation — DCOIN is unlisted, so any pair lacking a live price is not tradable
+  const pairTradable = fromToken.priceUsd > 0 && toToken.priceUsd > 0;
+  const exchangeRate = pairTradable ? fromToken.priceUsd / toToken.priceUsd : 0;
+  const calculatedToAmount = pairTradable ? (netFromAmount * exchangeRate).toFixed(4) : '0.0000';
 
   // Trade volume in USD
   const tradeVolumeUsd = parsedFrom * fromToken.priceUsd;
@@ -133,6 +134,15 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
     if (!swapConfig.enabled) {
       setSwapError(swapConfig.maintenanceMessage || 'DEX Swap is currently paused for maintenance.');
+      return;
+    }
+
+    if (!pairTradable) {
+      setSwapError(
+        fromToken.symbol === 'DCOIN' || toToken.symbol === 'DCOIN'
+          ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
+          : 'Live price is unavailable for this pair right now. Please try again shortly.'
+      );
       return;
     }
 
@@ -215,9 +225,9 @@ export const SwapView: React.FC<SwapViewProps> = ({
       network: importNetwork,
       contractAddress: importContract.trim(),
       decimals: 18,
-      balance: 500,
-      priceUsd: 0.85,
-      change24h: 4.2,
+      balance: 0,
+      priceUsd: 0,
+      change24h: 0,
       isCustom: true,
       enabledInSwap: true,
     };
@@ -417,7 +427,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex justify-between text-[11px] text-slate-500">
-            <span>≈ ${(parsedFrom * fromToken.priceUsd).toFixed(2)} USD</span>
+            <span>{fromToken.priceUsd > 0 ? `≈ $${(parsedFrom * fromToken.priceUsd).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
             <button
               type="button"
               onClick={() => setFromAmount(fromToken.balance.toString())}
@@ -490,7 +500,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>≈ ${(parseFloat(calculatedToAmount) * toToken.priceUsd || 0).toFixed(2)} USD</span>
+            <span>{toToken.priceUsd > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toToken.priceUsd || 0).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
             {swapConfig.allowCustomTokens && (
               <button
                 type="button"
@@ -517,7 +527,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           <div className="flex justify-between text-slate-400">
             <span>Exchange Rate</span>
             <span className="font-mono text-slate-200">
-              1 {fromToken.symbol} = {exchangeRate.toFixed(4)} {toToken.symbol}
+              {pairTradable ? `1 ${fromToken.symbol} = ${exchangeRate.toFixed(4)} ${toToken.symbol}` : 'Not available (unlisted)'}
             </span>
           </div>
           <div className="flex justify-between text-slate-400">
@@ -554,7 +564,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
         <button
           type="button"
           onClick={handleExecuteSwap}
-          disabled={isSwapping || parsedFrom <= 0 || !swapConfig.enabled}
+          disabled={isSwapping || parsedFrom <= 0 || !swapConfig.enabled || !pairTradable}
           className="w-full mt-4 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/25 transition disabled:opacity-50 inline-flex items-center justify-center gap-2 text-center cursor-pointer active:scale-[0.99]"
         >
           {isSwapping ? (
@@ -564,6 +574,8 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </>
           ) : !swapConfig.enabled ? (
             <span>Swap Temporarily Paused by Admin</span>
+          ) : !pairTradable ? (
+            <span>Swap Locked — Coin Unlisted</span>
           ) : (
             <span>Confirm Swap</span>
           )}

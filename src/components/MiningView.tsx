@@ -16,10 +16,12 @@ import {
   ChevronRight,
   Lock,
   LogIn,
+  Rocket,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MiningSession, Referee, UserProfile } from '../types';
-import { StorageService } from '../services/storage';
+import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
+import { AdSlot } from './AdSlot';
 
 interface MiningViewProps {
   user: UserProfile | null;
@@ -69,15 +71,20 @@ export const MiningView: React.FC<MiningViewProps> = ({
   }, [user]);
 
   // Mining rate formulas (synchronized dynamically with Tokenomics & Referral registry):
-  // 1. Every active user mines base 1 DC every 24 hours (base rate = 1/24 DC/hr ≈ 0.041667 DC/hr)
-  // 2. 1 active referral = 0.1 DC / 24h (hourly rate = 0.1/24 DC/hr ≈ 0.004167 DC/hr; 10 refs = 1 DC/24h)
+  // 1. Base: every active user mines 1 DC every 24 hours (base rate = 1/24 DC/hr ≈ 0.041667 DC/hr)
+  // 2. Boost: each "Boost Mining" click adds +0.2 DC / 24h, max 5 clicks = +1 DC / 24h
+  // 3. Referral: 1 active referral = 0.1 DC / 24h (hourly rate = 0.1/24 DC/hr; 10 refs = 1 DC/24h)
   const tokenomicsConfig = StorageService.getCoinTokenomicsConfig();
   const baseReward24h = tokenomicsConfig.baseMiningRatePerUser24h ?? 1.0; // 1 DC per 24h
   const refBonusPerRef24h = tokenomicsConfig.referralMiningRatePerRef24h ?? 0.1; // 0.1 DC per active referral / 24h (10 refs = 1 DC)
   const refHourlyRatePerRef = refBonusPerRef24h / 24; // ≈ 0.004167 DC/hr per active referral
   const activeRefereesCount = referees.filter((r) => r.status === 'active').length;
   const referralBonus24h = activeRefereesCount * refBonusPerRef24h; // Total referral boost per 24 hours
-  const total24hYield = baseReward24h + referralBonus24h; // Session mining + Referral boost combined
+  const boostClicks = Math.max(0, Math.min(MAX_BOOST_CLICKS, miningSession.boostClicks || 0));
+  const boostReward24h = boostClicks * BOOST_PER_CLICK_24H; // 5 clicks = 1 DC / 24h
+  const baseHourlyRate = baseReward24h / 24;
+  const boostHourlyRate = boostReward24h / 24;
+  const total24hYield = baseReward24h + boostReward24h + referralBonus24h; // base + boost + referrals
   const hourlyMiningRate = total24hYield / 24; // Effective hourly combined hashrate
 
   // 24-hour timer tick & Real-time Uptime Accumulator
@@ -109,16 +116,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
         formatted: uptimeFormatted,
       });
 
-      // User Equation:
-      // Base session mining: 0.0417 * hours (e.g., 2 hours -> 0.0417 * 2 = 0.0834)
-      // Referral boost: 0.0042 * active refs (e.g., 3 refs -> 0.0042 * 3 = 0.0126)
-      // Total = 0.0834 + 0.0126 = 0.096
+      // Accrued yield = elapsed hours × (base + boost + active referral hourly rates)
       const elapsedHoursDecimal = cappedElapsedMs / (1000 * 3600);
-      const baseHourlyRateExact = 0.0417;
-      const refHourlyRateExact = 0.0042;
-      const baseSessionMined = elapsedHoursDecimal * baseHourlyRateExact;
-      const refBonusActive = activeRefereesCount > 0 ? activeRefereesCount * refHourlyRateExact : 0;
-      const totalCalculated = baseSessionMined + (cappedElapsedMs > 0 ? refBonusActive : 0);
+      const accruedBase = elapsedHoursDecimal * baseHourlyRate;
+      const accruedBoost = elapsedHoursDecimal * boostHourlyRate;
+      const accruedReferral = elapsedHoursDecimal * activeRefereesCount * refHourlyRatePerRef;
+      const totalCalculated = accruedBase + accruedBoost + accruedReferral;
 
       setCombinedTotalMined(parseFloat(totalCalculated.toFixed(4)));
 
@@ -143,7 +146,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
     updateCountdown();
     const interval = setInterval(updateCountdown, 1000);
     return () => clearInterval(interval);
-  }, [miningSession, hourlyMiningRate, total24hYield, user, activeRefereesCount]);
+  }, [miningSession, hourlyMiningRate, total24hYield, user, activeRefereesCount, baseHourlyRate, boostHourlyRate, refHourlyRatePerRef]);
 
   const referralLink = user
     ? `${window.location.origin}/?ref=${user.referralCode}`
@@ -162,9 +165,9 @@ export const MiningView: React.FC<MiningViewProps> = ({
       isActive: true,
       startTime: now,
       endTime: now + 24 * 3600 * 1000,
-      baseRatePerHour: parseFloat((1 / 24).toFixed(6)),
+      baseRatePerHour: parseFloat(baseHourlyRate.toFixed(6)),
       boostMultiplier: parseFloat((total24hYield / baseReward24h).toFixed(4)),
-      referralRatePerActiveRef: parseFloat((0.1 / 24).toFixed(6)),
+      referralRatePerActiveRef: parseFloat((refBonusPerRef24h / 24).toFixed(6)),
       currentSessionMined: 0,
     };
     onUpdateSession(updated);
@@ -175,6 +178,29 @@ export const MiningView: React.FC<MiningViewProps> = ({
       spread: 60,
       origin: { y: 0.6 },
       colors: ['#f59e0b', '#fbbf24', '#fef08a'],
+    });
+  };
+
+  // Boost Mining: max 5 clicks, each click = +0.2 DC / 24h (5 clicks = +1 DC / 24h)
+  const handleBoost = () => {
+    if (!user) {
+      onOpenAuthModal();
+      return;
+    }
+    if (boostClicks >= MAX_BOOST_CLICKS) return;
+
+    const updated: MiningSession = {
+      ...miningSession,
+      boostClicks: boostClicks + 1,
+    };
+    onUpdateSession(updated);
+    StorageService.saveMiningSession(updated);
+
+    confetti({
+      particleCount: 18,
+      spread: 45,
+      origin: { y: 0.7 },
+      colors: ['#f59e0b', '#fb923c'],
     });
   };
 
@@ -195,6 +221,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
       lastClaimTime: Date.now(),
       consecutiveDays: miningSession.consecutiveDays + 1,
       lockedMinedBalance: parseFloat(((miningSession.lockedMinedBalance || 0) + claimed).toFixed(4)),
+      boostClicks: 0,
     };
 
     // Credit to tokens - strictly locked in native platform DC wallet
@@ -398,13 +425,17 @@ export const MiningView: React.FC<MiningViewProps> = ({
                   />
                 </div>
                 {isSessionFinished ? (
-                  <button
-                    onClick={handleClaim}
-                    className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
-                  >
-                    <Award className="w-5 h-5 flex-shrink-0" />
-                    <span>Claim {currentSessionMined.toFixed(2)} DCOIN Reward</span>
-                  </button>
+                  <>
+                    <button
+                      onClick={handleClaim}
+                      className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
+                    >
+                      <Award className="w-5 h-5 flex-shrink-0" />
+                      <span>Claim {currentSessionMined.toFixed(2)} DCOIN Reward</span>
+                    </button>
+                    {/* Admin-managed ad slot: Claim */}
+                    <AdSlot slotId="claim" className="mt-2" />
+                  </>
                 ) : (
                   <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-xs text-slate-300 inline-flex items-center justify-center gap-2 text-center w-full">
                     <Clock className="w-4 h-4 text-amber-400 flex-shrink-0" />
@@ -413,26 +444,80 @@ export const MiningView: React.FC<MiningViewProps> = ({
                 )}
               </>
             ) : (
-              <button
-                onClick={handleStartMining}
-                className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/30 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
-              >
-                <Pickaxe className="w-5 h-5 fill-slate-950 flex-shrink-0" />
-                <span>{user ? 'START 24H MINING SESSION' : 'SIGN IN TO START MINING'}</span>
-              </button>
+              <>
+                <button
+                  onClick={handleStartMining}
+                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/30 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
+                >
+                  <Pickaxe className="w-5 h-5 fill-slate-950 flex-shrink-0" />
+                  <span>{user ? 'START 24H MINING SESSION' : 'SIGN IN TO START MINING'}</span>
+                </button>
+                {/* Admin-managed ad slot: Start Mining */}
+                <AdSlot slotId="start_mining" className="mt-2" />
+              </>
+            )}
+
+            {/* Boost Mining — max 5 clicks, each click +0.2 DC/24h (5 clicks = +1 DC/24h) */}
+            {user && (
+              <div className="space-y-2">
+                <button
+                  onClick={handleBoost}
+                  disabled={boostClicks >= MAX_BOOST_CLICKS}
+                  className={`w-full py-3 px-6 rounded-2xl font-extrabold text-sm tracking-wide transition transform inline-flex items-center justify-center gap-2.5 text-center ${
+                    boostClicks >= MAX_BOOST_CLICKS
+                      ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500 hover:from-fuchsia-400 hover:to-indigo-400 text-white shadow-lg shadow-purple-500/25 active:scale-98 cursor-pointer'
+                  }`}
+                >
+                  <Rocket className="w-5 h-5 flex-shrink-0" />
+                  <span>
+                    {boostClicks >= MAX_BOOST_CLICKS
+                      ? 'BOOST MAXED (5/5)'
+                      : `BOOST MINING (+${BOOST_PER_CLICK_24H} DC/24h)`}
+                  </span>
+                </button>
+                <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                  <span>
+                    {boostClicks}/{MAX_BOOST_CLICKS} boost clicks
+                  </span>
+                  <span className="font-mono text-purple-300 font-semibold">+{boostReward24h.toFixed(2)} DC / 24h</span>
+                </div>
+                <div className="flex gap-1.5 justify-center">
+                  {Array.from({ length: MAX_BOOST_CLICKS }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`h-1.5 flex-1 rounded-full transition-colors ${
+                        i < boostClicks ? 'bg-purple-400' : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+                {/* Admin-managed ad slot: Boost Mining */}
+                <AdSlot slotId="boost_mining" className="mt-1" />
+              </div>
             )}
           </div>
         </div>
 
         {/* Live Hashrate & Mining Power Grid */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-2.5 mt-6 pt-5 border-t border-slate-800/80">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 mt-6 pt-5 border-t border-slate-800/80">
           <div className="p-2.5 sm:p-3 rounded-2xl bg-slate-950/50 border border-slate-800 text-center flex flex-col justify-between min-h-[88px]">
             <span className="text-[11px] text-slate-400 block font-medium leading-tight">Base Rate</span>
             <span className="text-xs sm:text-sm font-bold text-slate-100 font-mono my-1 block leading-none whitespace-nowrap">
-              1.00 DC
+              {baseReward24h.toFixed(2)} DC
             </span>
             <span className="text-[10px] text-slate-500 leading-tight whitespace-nowrap mt-auto">
-              24h = 1 DC ({(1 / 24).toFixed(4)}/h)
+              24h = {baseReward24h.toFixed(2)} DC ({baseHourlyRate.toFixed(4)}/h)
+            </span>
+          </div>
+
+          <div className="p-2.5 sm:p-3 rounded-2xl bg-slate-950/50 border border-slate-800 text-center flex flex-col justify-between min-h-[88px]">
+            <span className="text-[11px] text-slate-400 block font-medium leading-tight">Boost Rate</span>
+            <span className="text-xs sm:text-sm font-bold text-purple-400 font-mono my-1 block leading-none whitespace-nowrap">
+              +{boostReward24h.toFixed(2)} DC
+            </span>
+            <span className="text-[10px] text-purple-400/80 leading-tight whitespace-nowrap mt-auto">
+              {boostClicks}/{MAX_BOOST_CLICKS} clicks · +{BOOST_PER_CLICK_24H}/click
             </span>
           </div>
 

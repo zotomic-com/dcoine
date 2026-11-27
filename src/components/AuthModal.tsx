@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Lock,
@@ -47,19 +47,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
 
+  // Live referral code validation feedback
+  const referralCheck = useMemo(() => {
+    const clean = StorageService.normalizeReferralCode(referralCode);
+    if (!clean) return null;
+    return StorageService.validateReferralCode(clean);
+  }, [referralCode]);
+
   // Auto-detect referral code from URL parameter e.g. ?ref=DCOIN-ABCD
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const refParam = params.get('ref');
-      if (refParam) {
-        setReferralCode(refParam.toUpperCase());
-        if (mode === 'login') {
-          setMode('signup');
-        }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const storedRef = (() => {
+      try {
+        return localStorage.getItem('dcoine_pending_ref') || '';
+      } catch {
+        return '';
       }
+    })();
+    const refParam = params.get('ref') || storedRef;
+    if (!refParam) return;
+    const clean = StorageService.normalizeReferralCode(refParam);
+    if (!clean) return;
+    setReferralCode(clean);
+    try {
+      localStorage.setItem('dcoine_pending_ref', clean);
+    } catch {}
+    if (mode === 'login') {
+      setMode('signup');
     }
-  }, [mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialMode]);
 
   useEffect(() => {
     if (initialMode === 'admin_login') {
@@ -125,13 +143,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       username: username.trim(),
       email: email.trim(),
       password: password.trim(),
-      referralCode: referralCode.trim(),
+      referralCode: StorageService.normalizeReferralCode(referralCode),
     });
 
     if (!result.success || !result.user) {
       setErrorMsg(result.error || 'Registration failed.');
       return;
     }
+
+    try {
+      localStorage.removeItem('dcoine_pending_ref');
+    } catch {}
 
     // New user successfully created and credited to referrer
     onLoginSuccess(result.user, false);
@@ -401,13 +423,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="text"
                 required
                 value={referralCode}
-                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                onChange={(e) => setReferralCode(StorageService.normalizeReferralCode(e.target.value))}
                 placeholder="e.g. DCOIN-ROOT"
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono font-bold text-amber-300 uppercase placeholder-slate-600 focus:outline-none focus:border-amber-400"
+                className={`w-full px-3 py-2 rounded-xl bg-slate-950 text-xs font-mono font-bold uppercase placeholder-slate-600 focus:outline-none ${
+                  referralCheck === null
+                    ? 'border border-slate-800 text-amber-300 focus:border-amber-400'
+                    : referralCheck.valid
+                    ? 'border border-emerald-500/60 text-emerald-300 focus:border-emerald-400'
+                    : 'border border-rose-500/60 text-rose-300 focus:border-rose-400'
+                }`}
               />
-              <span className="text-[10px] text-slate-400 block leading-tight">
-                Mandatory for Proof-of-Engagement registration. Connects you to an inviter and activates your +10% hashrate boost.
-              </span>
+              {referralCheck === null ? (
+                <span className="text-[10px] text-slate-400 block leading-tight">
+                  Mandatory for Proof-of-Engagement registration. Connects you to an inviter and activates your +10% hashrate boost.
+                </span>
+              ) : referralCheck.valid ? (
+                <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1 leading-tight">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Valid code — invited by {referralCheck.referrerName}
+                </span>
+              ) : (
+                <span className="text-[10px] text-rose-400 font-semibold flex items-center gap-1 leading-tight">
+                  <AlertCircle className="w-3 h-3" />
+                  Code not found. Ask your inviter for their exact referral code.
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[10px] text-emerald-400/90 px-1">
+              <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>New accounts receive a fixed joining bonus of 10 DC (never more).</span>
             </div>
 
             <button

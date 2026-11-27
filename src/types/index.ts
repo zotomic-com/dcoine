@@ -48,6 +48,7 @@ export interface MiningSession {
   endTime: number | null; // ms (24h after start)
   baseRatePerHour: number; // 1/24 = 0.041667 DC/hr (24h = 1 DC)
   boostMultiplier: number; // Multiplier from active referrals
+  boostClicks?: number; // Manual boost clicks (0-5), 5 clicks = +1 DC / 24h
   currentSessionMined: number;
   totalMinedLifetime: number;
   lastClaimTime: number | null;
@@ -667,5 +668,23 @@ export interface LiveMinerTelemetry {
   lastHeartbeat: number;
   estDailyYieldDC: number;
   status: 'online' | 'mining' | 'idle' | 'suspended';
+}
+
+// ================= ADS MANAGEMENT (Admin editable CTA ads) =================
+
+export type AdSlotId = 'claim' | 'start_mining' | 'boost_mining';
+
+export interface AdSlotConfig {
+  id: AdSlotId;
+  label: string;
+  enabled: boolean;
+  code: string; // Raw HTML / ad network snippet
+  height: number; // iframe height in px
+}
+
+export interface AdsManagementConfig {
+  isPublished: boolean;
+  slots: AdSlotConfig[];
+  updatedAt: number;
 }
 

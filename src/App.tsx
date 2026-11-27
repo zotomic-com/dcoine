@@ -24,6 +24,7 @@ import { AnnouncementTicker } from './components/AnnouncementTicker';
 import { NotificationModal } from './components/NotificationModal';
 import { AppNotification, BlockchainNetwork, MiningSession, TokenItem, UserProfile, UserWallet } from './types';
 import { NETWORKS, StorageService } from './services/storage';
+import { MarketService } from './services/marketService';
 
 const DEFAULT_VAULT: UserWallet = {
   id: 'w-primary',
@@ -44,11 +45,15 @@ export default function App() {
   });
   const [activeWallet, setActiveWallet] = useState<UserWallet>(() => wallets[0] || DEFAULT_VAULT);
   const [activeNetwork, setActiveNetwork] = useState<BlockchainNetwork>(() => StorageService.getActiveNetwork() || NETWORKS[0]);
-  const [tokens, setTokens] = useState<TokenItem[]>(() => StorageService.getTokens());
+  const [tokens, setTokens] = useState<TokenItem[]>(() => MarketService.normalizeTokens(StorageService.getTokens()));
   const [miningSession, setMiningSession] = useState<MiningSession>(() => StorageService.getMiningSession());
 
   // Role-Based Navigation & Mode
-  const [currentTab, setCurrentTab] = useState<NavTab>('dashboard');
+  const [currentTab, setCurrentTab] = useState<NavTab>(() => {
+    const active = StorageService.getUser();
+    // Logged-in users always land on the mining page after login
+    return active && active.role !== 'admin' ? 'mining' : 'dashboard';
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalInitialMode, setAuthModalInitialMode] = useState<'login' | 'signup' | 'admin_login'>('login');
   const [isAdminMode, setIsAdminMode] = useState<boolean>(() => {
@@ -93,6 +98,7 @@ export default function App() {
               setCurrentTab('admin');
             } else {
               setIsAdminMode(false);
+              setCurrentTab('mining');
             }
           } else if (event.data?.type === 'USER_LOGGED_OUT') {
             setUser(null);
@@ -133,15 +139,65 @@ export default function App() {
 
   // Auto-detect referral code in URL query string: ?ref=DCOIN-ABCD
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const refParam = params.get('ref');
-      if (refParam && !user) {
-        setAuthModalInitialMode('signup');
-        setAuthModalOpen(true);
-      }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const refParam = params.get('ref');
+    if (!refParam) return;
+    const clean = StorageService.normalizeReferralCode(refParam);
+    if (!clean) return;
+    try {
+      localStorage.setItem('dcoine_pending_ref', clean);
+    } catch {}
+
+    // Strip ?ref from the address bar so it never re-triggers after signup/logout
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    } catch {}
+
+    if (!user) {
+      setAuthModalInitialMode('signup');
+      setAuthModalOpen(true);
     }
   }, [user]);
+
+  // Live market price sync (real spot prices from CoinGecko, cached ~60s)
+  useEffect(() => {
+    let cancelled = false;
+
+    const syncPrices = async (force = false) => {
+      try {
+        const prices = await MarketService.fetchLivePrices(force);
+        if (cancelled || !prices) return;
+        const current = StorageService.getTokens();
+        const updated = MarketService.applyLivePrices(current, prices);
+        StorageService.saveTokens(updated);
+        setTokens(updated);
+      } catch {}
+    };
+
+    const boot = async () => {
+      // Source the supported-asset catalog from Supabase (falls back to local tokens)
+      try {
+        const remote = await MarketService.fetchRemoteTokens();
+        if (!cancelled && remote && remote.length > 0) {
+          const merged = MarketService.mergeRemoteTokens(StorageService.getTokens(), remote);
+          StorageService.saveTokens(merged);
+          setTokens(merged);
+        }
+      } catch {}
+
+      if (!cancelled) await syncPrices(false);
+    };
+
+    boot();
+    const interval = setInterval(() => syncPrices(true), 60000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
 
   // Handle Network Change
   const handleSelectNetwork = (network: BlockchainNetwork) => {
@@ -195,11 +251,12 @@ export default function App() {
       setCurrentTab('admin');
     } else {
       setIsAdminMode(false);
-      setCurrentTab('dashboard');
+      // Logged-in users always land on the mining page after login
+      setCurrentTab('mining');
     }
     // Update live tokens and wallets for this user
     setWallets(StorageService.getWallets());
-    setTokens(StorageService.getTokens());
+    setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
   };
 
   return (

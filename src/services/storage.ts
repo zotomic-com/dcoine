@@ -36,6 +36,8 @@ import {
   AccountLockRule,
   CoinTransferRequest,
   LiveMinerTelemetry,
+  AdsManagementConfig,
+  AdSlotConfig,
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
 
@@ -122,8 +124,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     contractAddress: '0x99dc01e74f1791a8291a27e7d90f7790b83e4a01',
     decimals: 18,
     balance: 0.0,
-    priceUsd: 1.48,
-    change24h: 12.6,
+    priceUsd: 0, // DCOIN has no public market price until minting/listing
+    change24h: 0,
     iconUrl: '/logo.png',
     lockedBalance: 0.0,
   },
@@ -134,8 +136,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     network: 'ethereum',
     decimals: 18,
     balance: 0.0,
-    priceUsd: 3450.2,
-    change24h: 2.4,
+    priceUsd: 0,
+    change24h: 0,
   },
   {
     id: 'usdt',
@@ -145,8 +147,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     contractAddress: '0xdac17f958d2ee523a2206206994597c13d831ec7',
     decimals: 6,
     balance: 0.0,
-    priceUsd: 1.0,
-    change24h: 0.01,
+    priceUsd: 0,
+    change24h: 0,
   },
   {
     id: 'usdc',
@@ -156,8 +158,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     contractAddress: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
     decimals: 6,
     balance: 0.0,
-    priceUsd: 1.0,
-    change24h: 0.0,
+    priceUsd: 0,
+    change24h: 0,
   },
   {
     id: 'bnb',
@@ -166,8 +168,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     network: 'bsc',
     decimals: 18,
     balance: 0.0,
-    priceUsd: 594.8,
-    change24h: -0.6,
+    priceUsd: 0,
+    change24h: 0,
   },
   {
     id: 'sol',
@@ -176,8 +178,8 @@ const INITIAL_TOKENS: TokenItem[] = [
     network: 'solana',
     decimals: 9,
     balance: 0.0,
-    priceUsd: 182.4,
-    change24h: 6.8,
+    priceUsd: 0,
+    change24h: 0,
   },
   {
     id: 'btc',
@@ -187,10 +189,15 @@ const INITIAL_TOKENS: TokenItem[] = [
     contractAddress: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599',
     decimals: 8,
     balance: 0.0,
-    priceUsd: 89620.0,
-    change24h: 3.5,
+    priceUsd: 0,
+    change24h: 0,
   },
 ];
+
+// ================= ECONOMY CONSTANTS =================
+export const SIGNUP_BONUS_DC = 10; // Fixed joining bonus - never more than 10 DC
+export const BOOST_PER_CLICK_24H = 0.2; // 5 clicks = +1 DC per 24h
+export const MAX_BOOST_CLICKS = 5;
 
 // Production initial news without fake comments
 const INITIAL_NEWS: NewsArticle[] = [
@@ -341,13 +348,13 @@ const MASTER_ADMIN_SEED: UserProfile = {
   country: 'United States',
   preferredCurrency: 'USD',
   createdAt: 1700000000000,
-  lockedMinedBalance: 1540.0,
+  lockedMinedBalance: 0.0,
   referees: [],
   phone: '+1 (415) 890-2341',
   status: 'active',
   isLoggedIn: true,
   lastLogin: Date.now() - 1800000,
-  walletBalance: 25000,
+  walletBalance: 0,
 };
 
 const INITIAL_SEED_USERS: UserProfile[] = [
@@ -1113,23 +1120,31 @@ export class StorageService {
       return defaultRegistry;
     }
     // Clean out any legacy demo/seed users so only genuine registered user accounts are counted
+    const DEMO_USER_IDS = [
+      'usr_alex_v',
+      'usr_elena_r',
+      'usr_chen_w',
+      'usr_sofia_m',
+      'usr_marcus_t',
+      'usr_priya_p',
+      'usr_liam_o',
+      'usr_liam_k',
+      'usr_amara_o',
+      'usr_kenji_s',
+      'usr_david_m',
+      'usr_sarah_c',
+      'usr_dcoin_whale',
+    ];
     const cleaned = saved.filter(
-      (u) =>
-        u.role === 'admin' ||
-        (!u.id.startsWith('usr_alex_v') &&
-          !u.id.startsWith('usr_elena_r') &&
-          !u.id.startsWith('usr_chen_w') &&
-          !u.id.startsWith('usr_sofia_m') &&
-          !u.id.startsWith('usr_marcus_t') &&
-          !u.id.startsWith('usr_priya_p') &&
-          !u.id.startsWith('usr_liam_k') &&
-          !u.id.startsWith('usr_amara_o') &&
-          !u.id.startsWith('usr_kenji_s') &&
-          !u.id.startsWith('usr_david_m'))
+      (u) => u.role === 'admin' || !DEMO_USER_IDS.some((demoId) => u.id.startsWith(demoId))
     );
     // Ensure admin exists
-    if (!cleaned.some((u) => u.email === 'dcoiner.com@gmail.com' || u.role === 'admin')) {
+    const adminIndex = cleaned.findIndex((u) => u.email === 'dcoiner.com@gmail.com' || u.role === 'admin');
+    if (adminIndex === -1) {
       cleaned.unshift(MASTER_ADMIN_SEED);
+    } else {
+      // Never keep fabricated balances on the admin seed
+      cleaned[adminIndex] = { ...cleaned[adminIndex], walletBalance: 0 };
     }
     if (cleaned.length !== saved.length) {
       this.setItem('users_registry', cleaned);
@@ -1192,6 +1207,30 @@ export class StorageService {
   }
 
   /**
+   * Normalize any referral code input (accepts plain code, lower-case, or a full ?ref= URL)
+   */
+  public static normalizeReferralCode(raw: string): string {
+    if (!raw) return '';
+    const urlMatch = raw.match(/[?&]ref=([^&\s#]+)/i);
+    const base = urlMatch ? decodeURIComponent(urlMatch[1]) : raw;
+    return base.trim().replace(/\s+/g, '').toUpperCase();
+  }
+
+  /**
+   * Validate a referral code against the live registry
+   */
+  public static validateReferralCode(raw: string): { valid: boolean; referrerName?: string; code: string } {
+    const code = this.normalizeReferralCode(raw);
+    if (!code) return { valid: false, code };
+    if (code === 'DCOIN-MAIN') return { valid: true, referrerName: 'Dcoine Mining Pool', code };
+    const registry = this.getUsersRegistry();
+    const found = registry.find(
+      (u) => this.normalizeReferralCode(u.referralCode) === code
+    );
+    return found ? { valid: true, referrerName: found.username, code } : { valid: false, code };
+  }
+
+  /**
    * Register a new user account with MANDATORY referral attribution
    */
   public static registerUser(payload: {
@@ -1203,7 +1242,7 @@ export class StorageService {
     const registry = this.getUsersRegistry();
     const cleanEmail = payload.email.trim().toLowerCase();
     const cleanUsername = payload.username.trim();
-    const cleanRefCode = payload.referralCode.trim().toUpperCase();
+    const cleanRefCode = this.normalizeReferralCode(payload.referralCode);
 
     // Check if user already exists
     if (registry.some((u) => u.email.toLowerCase() === cleanEmail)) {
@@ -1212,17 +1251,19 @@ export class StorageService {
     if (registry.some((u) => u.username.toLowerCase() === cleanUsername.toLowerCase())) {
       return { success: false, error: 'Username is already taken. Please choose another username.' };
     }
-
-    // MANDATORY REFERRAL CHECK: Look up referrer in registry
-    let referrerUser: UserProfile | null = null;
-    if (cleanRefCode) {
-      referrerUser = registry.find((u) => u.referralCode.toUpperCase() === cleanRefCode) || null;
+    if (!cleanRefCode) {
+      return { success: false, error: 'A valid referral code is required to join the mining pool.' };
     }
+
+    // MANDATORY REFERRAL CHECK: Look up referrer in registry (case-insensitive)
+    let referrerUser: UserProfile | null = null;
+    referrerUser =
+      registry.find((u) => this.normalizeReferralCode(u.referralCode) === cleanRefCode) || null;
 
     if (!referrerUser && cleanRefCode !== 'DCOIN-MAIN') {
       return {
         success: false,
-        error: `Referral code "${cleanRefCode}" is invalid. Please provide a valid inviter's referral code to join the mining pool.`,
+        error: `Referral code "${cleanRefCode}" is invalid. Please ask your inviter for their exact code (e.g. DCOIN-ROOT).`,
       };
     }
 
@@ -1365,6 +1406,46 @@ export class StorageService {
       consecutiveDays: 0,
       referralRatePerActiveRef: parseFloat((0.1 / 24).toFixed(6)),
       lockedMinedBalance: 0,
+      boostClicks: 0,
+    });
+
+    // =======================================================================
+    // FIXED 10 DC JOINING BONUS (credited exactly once, never more than 10)
+    // =======================================================================
+    const freshTokens: TokenItem[] = INITIAL_TOKENS.map((t) =>
+      t.id === 'dcoin'
+        ? { ...t, balance: SIGNUP_BONUS_DC, lockedBalance: 0, priceUsd: 0, change24h: 0 }
+        : { ...t, balance: 0, priceUsd: 0, change24h: 0 }
+    );
+    this.saveTokens(freshTokens);
+    this.saveTransactions([
+      {
+        id: `tx-signup-${newUser.id}`,
+        type: 'referral',
+        symbol: 'DCOIN',
+        amount: SIGNUP_BONUS_DC,
+        fiatValue: 0,
+        network: 'dcoine',
+        hash: `0x${Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => b.toString(16).padStart(2, '0')).join('')}`,
+        from: '0x0000000000000000000000000000000000000000',
+        to: userWallet.address,
+        fromUserName: 'Dcoine Welcome Bonus Pool',
+        toUserName: newUser.username,
+        toUserEmail: newUser.email,
+        status: 'completed',
+        timestamp: Date.now(),
+        fee: 0,
+      },
+    ]);
+
+    this.addNotification({
+      recipientRole: 'user',
+      userId: newUser.id,
+      title: `Welcome bonus: +${SIGNUP_BONUS_DC} DC credited`,
+      message: `Your ${SIGNUP_BONUS_DC} DC joining bonus is now in your native platform wallet. Start your first 24h mining session to earn more.`,
+      type: 'success',
+      linkTab: 'mining',
+      isRead: false,
     });
 
     return { success: true, user: newUser };
@@ -1463,9 +1544,13 @@ export class StorageService {
     this.setItem('active_network_id', networkId);
   }
 
-  // Tokens (All initial balances 0)
+  // Tokens (All initial balances 0, live prices fetched from market API)
   public static getTokens(): TokenItem[] {
-    return this.getItem<TokenItem[]>('tokens_list', INITIAL_TOKENS);
+    const list = this.getItem<TokenItem[]>('tokens_list', INITIAL_TOKENS);
+    // DCOIN has no public market price until minting & public listing. Never show a fake conversion rate.
+    return list.map((t) =>
+      t.id === 'dcoin' ? { ...t, priceUsd: 0, change24h: 0 } : t
+    );
   }
 
   public static saveTokens(tokens: TokenItem[]): void {
@@ -1489,6 +1574,7 @@ export class StorageService {
       consecutiveDays: 0,
       referralRatePerActiveRef: parseFloat((0.1 / 24).toFixed(6)),
       lockedMinedBalance: 0.0,
+      boostClicks: 0,
     };
     return this.getItem<MiningSession>('mining_session', defaultSession);
   }
@@ -1524,11 +1610,12 @@ export class StorageService {
 
   public static getP2POrders(): P2POrder[] {
     const list = this.getItem<P2POrder[]>('p2p_orders', []);
-    if (!list || list.length === 0) {
-      this.setItem('p2p_orders', DEFAULT_P2P_ORDERS_SEED);
-      return DEFAULT_P2P_ORDERS_SEED;
+    // Strip legacy demo orders everywhere
+    const cleaned = (list || []).filter((o) => !o.id.startsWith('ord_p2p_'));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('p2p_orders', cleaned);
     }
-    return list;
+    return cleaned;
   }
 
   public static saveP2POrders(orders: P2POrder[]): void {
@@ -1570,11 +1657,12 @@ export class StorageService {
 
   public static getTransactions(): TransactionRecord[] {
     const list = this.getItem<TransactionRecord[]>('transactions_history', []);
-    if (!list || list.length === 0) {
-      this.setItem('transactions_history', DEFAULT_TRANSACTIONS_SEED);
-      return DEFAULT_TRANSACTIONS_SEED;
+    // Strip legacy demo transactions (tx_01..tx_08) from existing browsers
+    const cleaned = (list || []).filter((tx) => !/^tx_0[1-8]$/.test(tx.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('transactions_history', cleaned);
     }
-    return list;
+    return cleaned;
   }
 
   public static saveTransactions(txs: TransactionRecord[]): void {
@@ -1593,11 +1681,12 @@ export class StorageService {
 
   public static getRevenueRecords(): RevenueRecord[] {
     const list = this.getItem<RevenueRecord[]>('revenue_records', []);
-    if (!list || list.length === 0) {
-      this.setItem('revenue_records', DEFAULT_REVENUE_RECORDS);
-      return DEFAULT_REVENUE_RECORDS;
+    // Strip legacy demo revenue records (rev_01..rev_06)
+    const cleaned = (list || []).filter((r) => !/^rev_0[1-9]$/.test(r.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('revenue_records', cleaned);
     }
-    return list;
+    return cleaned;
   }
 
   public static saveRevenueRecords(records: RevenueRecord[]): void {
@@ -1653,9 +1742,15 @@ export class StorageService {
     this.setItem('admin_profile_settings', profile);
   }
 
-  // News
+  // News (live feed only - no fabricated demo articles)
   public static getNews(): NewsArticle[] {
-    return this.getItem<NewsArticle[]>('crypto_news', INITIAL_NEWS);
+    const list = this.getItem<NewsArticle[]>('crypto_news', []);
+    // Strip the old demo articles (news-1..news-5) from existing browsers
+    const cleaned = (list || []).filter((a) => !/^news-[1-5]$/.test(a.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('crypto_news', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveNews(news: NewsArticle[]): void {
@@ -1882,7 +1977,7 @@ export class StorageService {
   ];
 
   public static getNotifications(): AppNotification[] {
-    return this.getItem<AppNotification[]>('notifications_list', this.DEFAULT_NOTIFICATIONS);
+    return this.getItem<AppNotification[]>('notifications_list', []);
   }
 
   public static saveNotifications(list: AppNotification[]): void {
@@ -2618,6 +2713,58 @@ export class StorageService {
   }
 
   // ============================================================================
+  // ADS MANAGEMENT (Admin-editable ads shown on Claim / Start Mining / Boost)
+  // ============================================================================
+
+  private static DEFAULT_AD_SLOTS: AdSlotConfig[] = [
+    {
+      id: 'claim',
+      label: 'Claim Button Ad',
+      enabled: false,
+      code: '',
+      height: 90,
+    },
+    {
+      id: 'start_mining',
+      label: 'Start Mining Button Ad',
+      enabled: false,
+      code: '',
+      height: 90,
+    },
+    {
+      id: 'boost_mining',
+      label: 'Boost Mining Button Ad',
+      enabled: false,
+      code: '',
+      height: 90,
+    },
+  ];
+
+  public static getAdsConfig(): AdsManagementConfig {
+    const saved = this.getItem<AdsManagementConfig>('ads_management_config', {
+      isPublished: true,
+      slots: this.DEFAULT_AD_SLOTS,
+      updatedAt: Date.now(),
+    });
+    const slots = this.DEFAULT_AD_SLOTS.map((def) => {
+      const found = saved.slots?.find((s) => s.id === def.id);
+      return found ? { ...def, ...found } : def;
+    });
+    return { ...saved, slots };
+  }
+
+  public static saveAdsConfig(config: AdsManagementConfig): void {
+    this.setItem('ads_management_config', config);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('dcoine_ads_bus');
+        bc.postMessage({ type: 'ADS_UPDATED', payload: config });
+        setTimeout(() => bc.close(), 100);
+      }
+    } catch {}
+  }
+
+  // ============================================================================
   // NATIVE DC COIN & TOKENOMICS MANAGEMENT
   // ============================================================================
 
@@ -3039,7 +3186,14 @@ export class StorageService {
   }
 
   public static getUserMigrationStatuses(): UserMigrationStatus[] {
-    return this.getItem<UserMigrationStatus[]>('admin_coin_user_migrations', this.DEFAULT_USER_MIGRATIONS);
+    const list = this.getItem<UserMigrationStatus[]>('admin_coin_user_migrations', []);
+    // Remove legacy demo migration rows belonging to fabricated users
+    const DEMO_IDS = ['usr_alex_v', 'usr_liam_o', 'usr_priya_p', 'usr_sarah_c', 'usr_elena_r', 'usr_dcoin_whale'];
+    const cleaned = (list || []).filter((r) => !DEMO_IDS.some((id) => r.userId.startsWith(id)));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_coin_user_migrations', cleaned);
+    }
+    return cleaned;
   }
 
   public static getUserMigrations(): UserMigrationStatus[] {

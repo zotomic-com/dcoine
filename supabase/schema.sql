@@ -102,7 +102,7 @@ create table if not exists public.tokens (
     contract_address text,
     decimals integer not null default 18,
     balance numeric(28, 8) not null default 0.00,
-    price_usd numeric(18, 4) not null default 1.00,
+    price_usd numeric(18, 4) not null default 0.00, -- Live prices are synced from market APIs; DCOIN stays 0 until listing
     change_24h numeric(8, 2) not null default 0.00,
     icon_url text,
     is_custom boolean not null default false,
@@ -574,6 +574,15 @@ alter table public.admin_settings enable row level security;
 alter table public.admin_emails enable row level security;
 alter table public.cms_pages enable row level security;
 
+-- Idempotency: drop existing policies so the schema can be re-applied safely
+do $$
+declare r record;
+begin
+  for r in select policyname, tablename from pg_policies where schemaname = 'public' loop
+    execute format('drop policy if exists %I on public.%I', r.policyname, r.tablename);
+  end loop;
+end $$;
+
 -- Public Read Policies
 create policy "Allow public read on tokens" on public.tokens for select using (true);
 create policy "Allow public read on announcements" on public.announcements for select using (is_active = true);
@@ -583,7 +592,6 @@ create policy "Allow public read on dapps" on public.dapps for select using (tru
 create policy "Allow public read on cms pages" on public.cms_pages for select using (is_published = true);
 create policy "Allow public read on active p2p orders" on public.p2p_orders for select using (true);
 create policy "Allow public read on tokenomics" on public.coin_tokenomics_config for select using (true);
-create policy "Allow public read on admin settings" on public.admin_settings for select using (true);
 
 -- User-scoped Operations
 create policy "Users can read own profile" on public.profiles for select using (true);
@@ -614,21 +622,28 @@ create policy "Admin full access cms" on public.cms_pages for all using (true);
 -- ==============================================================================
 -- 22. SUPABASE REALTIME REPLICATION (WebSockets for P2P Chat, Trades & Telemetry)
 -- ==============================================================================
-begin;
-  alter publication supabase_realtime add table public.p2p_trade_messages;
-  alter publication supabase_realtime add table public.p2p_trades;
-  alter publication supabase_realtime add table public.p2p_orders;
-  alter publication supabase_realtime add table public.tokens;
-  alter publication supabase_realtime add table public.transactions;
-  alter publication supabase_realtime add table public.announcements;
-commit;
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'p2p_trade_messages', 'p2p_trades', 'p2p_orders',
+    'tokens', 'transactions', 'announcements'
+  ] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception
+      when duplicate_object then null;
+      when undefined_object then null;
+    end;
+  end loop;
+end $$;
 
 -- ==============================================================================
 -- 23. PRODUCTION INITIAL SEED DATA
 -- ==============================================================================
 insert into public.tokens (id, symbol, name, network, contract_address, decimals, balance, price_usd, change_24h, icon_url, enabled_in_swap, locked_balance)
 values
-    ('dcoin', 'DCOIN', 'Dcoine Native', 'dcoine', '0x99dc01e74f1791a8291a27e7d90f7790b83e4a01', 18, 0.00, 1.48, 12.6, '/logo.png', true, 0.00),
+    ('dcoin', 'DCOIN', 'Dcoine Native', 'dcoine', '0x99dc01e74f1791a8291a27e7d90f7790b83e4a01', 18, 0.00, 0.00, 0.00, '/logo.png', true, 0.00),
     ('eth', 'ETH', 'Ethereum', 'ethereum', null, 18, 0.00, 3450.20, 2.4, null, true, 0.00),
     ('usdt', 'USDT', 'Tether USD', 'ethereum', '0xdac17f958d2ee523a2206206994597c13d831ec7', 6, 0.00, 1.00, 0.01, null, true, 0.00),
     ('usdc', 'USDC', 'USD Coin', 'ethereum', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 6, 0.00, 1.00, 0.00, null, true, 0.00),
@@ -943,7 +958,7 @@ begin
         network,
         hash,
         status,
-        timestamp
+        created_at
     ) values (
         v_tx_id,
         p_user_id,

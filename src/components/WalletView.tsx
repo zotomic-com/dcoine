@@ -138,8 +138,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [txHistory, setTxHistory] = useState<TransactionRecord[]>(() => StorageService.getTransactions());
   const [historyFilter, setHistoryFilter] = useState<'all' | 'deposit' | 'withdraw' | 'mine' | 'swap'>('all');
 
-  // Calculate total fiat balance
+  // Calculate total fiat balance (DCOIN has no price until listing, so this is real non-DC value)
   const totalBalanceUsd = tokens.reduce((sum, token) => sum + token.balance * token.priceUsd, 0);
+  const dcoinToken = tokens.find((t) => t.id === 'dcoin');
+  const dcoinBalance = dcoinToken?.balance || 0;
+  const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && t.balance > 0);
 
   const handleCopyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
@@ -490,7 +493,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       contractAddress: customTokenContract.trim(),
       decimals: parseInt(customTokenDecimals, 10) || 18,
       balance: 0.0,
-      priceUsd: 1.0,
+      priceUsd: 0,
       change24h: 0.0,
       isCustom: true,
     };
@@ -588,19 +591,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
         </div>
 
-        {/* Balance Display */}
+        {/* Balance Display — DC only, no conversion rate before listing */}
         <div className="mt-5">
-          <span className="text-xs text-slate-400 font-medium block">Total Estimated Portfolio</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-tight">
-              ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <span className="text-xs text-slate-400 font-medium block">DCOIN Balance</span>
+          <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+            <span className="text-3xl sm:text-4xl font-extrabold text-amber-300 font-mono tracking-tight">
+              {dcoinBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <span className="text-base font-bold text-amber-400/80 ml-1.5">DC</span>
             </span>
-            <span className="text-xs text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-              +4.82% 24h
-            </span>
+            {nonDcTokens.length > 0 && (
+              <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                ≈ ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in coins
+              </span>
+            )}
           </div>
+          {dcoinToken?.lockedBalance && dcoinToken.lockedBalance > 0 && (
+            <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
+              <Lock className="w-3 h-3" />
+              {dcoinToken.lockedBalance.toFixed(2)} DC Mined Locked in native wallet
+            </p>
+          )}
           <p className="text-xs text-slate-400 mt-1">
             Connected via <span className="text-amber-400 font-semibold">{activeNetwork.name}</span>
+            {' · '}
+            <span className="text-slate-500">DCOIN unlisted — no USD rate until minting &amp; launch</span>
           </p>
         </div>
 
@@ -683,10 +697,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-400">
-                      <span>${token.priceUsd.toLocaleString()}</span>
-                      <span className={token.change24h >= 0 ? 'text-emerald-400 font-medium' : 'text-rose-400 font-medium'}>
-                        {token.change24h >= 0 ? '+' : ''}{token.change24h}%
-                      </span>
+                      {token.id === 'dcoin' ? (
+                        <span className="text-amber-400 font-semibold">Not listed · pre-launch</span>
+                      ) : token.priceUsd > 0 ? (
+                        <>
+                          <span className="text-slate-300">
+                            ${token.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                          </span>
+                          <span className={token.change24h >= 0 ? 'text-emerald-400 font-medium' : 'text-rose-400 font-medium'}>
+                            {token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-slate-500">Price unavailable</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -696,7 +720,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     {token.balance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
                   </div>
                   <div className="text-xs text-slate-400 font-mono">
-                    ≈ ${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {token.id === 'dcoin'
+                      ? 'DC · no USD rate'
+                      : token.priceUsd > 0
+                      ? `≈ $${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      : '—'}
                   </div>
                   {token.lockedBalance && token.lockedBalance > 0 && (
                     <div className="text-[10px] text-amber-400 font-mono flex items-center justify-end gap-1 mt-0.5" title="Mined DCOIN locked in native platform wallet">
