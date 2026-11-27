@@ -549,6 +549,18 @@ export const MiningView: React.FC<MiningViewProps> = ({
           </div>
         </div>
 
+        {/* Projected 24h yield (base + boost + active referrals) */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-slate-400">
+          <span>
+            Projected 24h yield:{' '}
+            <span className="font-mono font-bold text-emerald-300">{total24hYield.toFixed(2)} DC</span>
+          </span>
+          <span className="text-slate-600">=</span>
+          <span>base {baseReward24h.toFixed(2)}</span>
+          <span className="text-purple-400">+ boost {boostReward24h.toFixed(2)}</span>
+          <span className="text-amber-400">+ referrals {referralBonus24h.toFixed(2)}</span>
+        </div>
+
         {/* Native Platform Wallet Lock Notice */}
         <div className="mt-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-200/90 text-left">
           <Lock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
