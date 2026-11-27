@@ -980,6 +980,32 @@ end;
 $$;
 
 -- ==============================================================================
+-- 31. API ROLE GRANTS (least privilege)
+-- Public site reads public content through the anon/publishable key.
+-- Writes and sensitive tables remain service-role only (RLS + grants).
+-- ==============================================================================
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select on
+    public.tokens,
+    public.announcements,
+    public.news_articles,
+    public.news_comments,
+    public.dapps,
+    public.cms_pages,
+    public.coin_tokenomics_config,
+    public.p2p_orders
+to anon, authenticated;
+
+grant select on public.view_realtime_coin_verification to anon, authenticated;
+grant execute on function public.get_realtime_mining_metrics() to anon, authenticated;
+grant execute on function public.format_compact_coin(numeric) to anon, authenticated;
+
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant all on all routines in schema public to service_role;
+
+-- ==============================================================================
 -- DONE! Complete production schema, tables, triggers, RLS, and seeds are ready.
 -- ==============================================================================
 
