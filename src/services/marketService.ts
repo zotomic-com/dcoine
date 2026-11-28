@@ -33,6 +33,7 @@ const COINGECKO_IDS: Record<string, string> = {
   bnb: 'binancecoin',
   sol: 'solana',
   pol: 'polygon-ecosystem-token',
+  arb: 'arbitrum',
   matic: 'matic-network',
 };
 

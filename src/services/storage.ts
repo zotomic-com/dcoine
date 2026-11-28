@@ -1412,11 +1412,19 @@ export class StorageService {
     // =======================================================================
     // FIXED 10 DC JOINING BONUS (credited exactly once, never more than 10)
     // =======================================================================
-    const freshTokens: TokenItem[] = INITIAL_TOKENS.map((t) =>
-      t.id === 'dcoin'
-        ? { ...t, balance: SIGNUP_BONUS_DC, lockedBalance: 0, priceUsd: 0, change24h: 0 }
-        : { ...t, balance: 0, priceUsd: 0, change24h: 0 }
-    );
+    // Preserve the current asset catalog (which may have been enriched by the
+    // Supabase `tokens` table) and only reset per-user balances for the new account.
+    const catalogById = new Map<string, TokenItem>();
+    for (const t of this.getTokens()) catalogById.set(t.id, t);
+    for (const t of INITIAL_TOKENS) if (!catalogById.has(t.id)) catalogById.set(t.id, t);
+
+    const freshTokens: TokenItem[] = Array.from(catalogById.values()).map((t) => ({
+      ...t,
+      balance: t.id === 'dcoin' ? SIGNUP_BONUS_DC : 0,
+      lockedBalance: 0,
+      priceUsd: 0,
+      change24h: 0,
+    }));
     this.saveTokens(freshTokens);
     this.saveTransactions([
       {
