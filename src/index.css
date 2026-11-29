@@ -1,1 +1,25 @@
 @import "tailwindcss";
+
+/* Announcement ticker marquee — the track holds two identical groups, so
+   translating by exactly half its width produces a seamless loop. */
+@keyframes dcoine-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation-name: dcoine-marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation-duration: 120s !important;
+  }
+}

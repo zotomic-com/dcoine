@@ -12,13 +12,117 @@ import {
   Phone,
   CheckCircle,
   Lock,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { FullSiteSettings } from '../../types';
 import { StorageService } from '../../services/storage';
 
+interface CustomSettingRow {
+  id: string;
+  key: string;
+  value: string;
+  updatedAt: number;
+}
+
+const CUSTOM_SETTINGS_KEY = 'dcoine_app_custom_settings';
+
+const readCustomSettings = (): CustomSettingRow[] => {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SETTINGS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
 export const AdminSettingsTab: React.FC = () => {
   const [settings, setSettings] = useState<FullSiteSettings>(() => StorageService.getSiteSettings());
   const [isSaved, setIsSaved] = useState(false);
+  const [customSettings, setCustomSettings] = useState<CustomSettingRow[]>(readCustomSettings);
+  const [newKey, setNewKey] = useState('');
+  const [newValue, setNewValue] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editKey, setEditKey] = useState('');
+  const [editValue, setEditValue] = useState('');
+  const [customNotice, setCustomNotice] = useState<string | null>(null);
+
+  const persistCustomSettings = (list: CustomSettingRow[]) => {
+    setCustomSettings(list);
+    try {
+      localStorage.setItem(CUSTOM_SETTINGS_KEY, JSON.stringify(list));
+    } catch {}
+  };
+
+  const flashCustomNotice = (message: string) => {
+    setCustomNotice(message);
+    setTimeout(() => setCustomNotice(null), 2500);
+  };
+
+  const handleAddCustom = () => {
+    const key = newKey.trim();
+    if (!key) return;
+
+    const existing = customSettings.find(
+      (row) => row.key.toLowerCase() === key.toLowerCase()
+    );
+    if (existing) {
+      persistCustomSettings(
+        customSettings.map((row) =>
+          row.id === existing.id
+            ? { ...row, value: newValue.trim(), updatedAt: Date.now() }
+            : row
+        )
+      );
+      flashCustomNotice(`Updated existing setting "${existing.key}".`);
+    } else {
+      persistCustomSettings([
+        {
+          id: `cfg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          key,
+          value: newValue.trim(),
+          updatedAt: Date.now(),
+        },
+        ...customSettings,
+      ]);
+      flashCustomNotice(`Added setting "${key}".`);
+    }
+
+    setNewKey('');
+    setNewValue('');
+  };
+
+  const startEditCustom = (row: CustomSettingRow) => {
+    setEditingId(row.id);
+    setEditKey(row.key);
+    setEditValue(row.value);
+  };
+
+  const saveEditCustom = () => {
+    if (!editingId) return;
+    const key = editKey.trim();
+    if (!key) return;
+    persistCustomSettings(
+      customSettings.map((row) =>
+        row.id === editingId
+          ? { ...row, key, value: editValue.trim(), updatedAt: Date.now() }
+          : row
+      )
+    );
+    setEditingId(null);
+    flashCustomNotice(`Saved setting "${key}".`);
+  };
+
+  const deleteCustom = (row: CustomSettingRow) => {
+    if (!confirm(`Delete setting "${row.key}"? This cannot be undone.`)) return;
+    persistCustomSettings(customSettings.filter((item) => item.id !== row.id));
+    if (editingId === row.id) setEditingId(null);
+    flashCustomNotice(`Deleted setting "${row.key}".`);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -355,6 +459,138 @@ export const AdminSettingsTab: React.FC = () => {
             />
           </label>
         </div>
+      </div>
+
+      {/* Custom Settings — Add / Edit / Delete */}
+      <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+            Custom Settings
+          </h3>
+          <span className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">
+            Add · Edit · Delete
+          </span>
+        </div>
+
+        {customNotice && (
+          <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-semibold text-emerald-400 flex items-center gap-2">
+            <CheckCircle className="w-3.5 h-3.5" />
+            <span>{customNotice}</span>
+          </div>
+        )}
+
+        {/* Add new setting */}
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input
+            type="text"
+            value={newKey}
+            onChange={(e) => setNewKey(e.target.value)}
+            placeholder="New setting key (e.g. support_hours)"
+            className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white text-xs focus:outline-none focus:border-amber-400 font-mono"
+          />
+          <input
+            type="text"
+            value={newValue}
+            onChange={(e) => setNewValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddCustom();
+              }
+            }}
+            placeholder="Value"
+            className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white text-xs focus:outline-none focus:border-amber-400"
+          />
+          <button
+            type="button"
+            onClick={handleAddCustom}
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-xs transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add</span>
+          </button>
+        </div>
+
+        {/* Existing settings */}
+        {customSettings.length === 0 ? (
+          <p className="text-[11px] text-slate-500">
+            No custom settings yet. Add a key/value pair above — it will be stored and can be edited or deleted at any time.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {customSettings.map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800"
+              >
+                {editingId === row.id ? (
+                  <>
+                    <input
+                      type="text"
+                      value={editKey}
+                      onChange={(e) => setEditKey(e.target.value)}
+                      className="flex-1 p-2 bg-slate-900 border border-amber-500/40 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                    />
+                    <input
+                      type="text"
+                      value={editValue}
+                      onChange={(e) => setEditValue(e.target.value)}
+                      className="flex-1 p-2 bg-slate-900 border border-amber-500/40 rounded-lg text-white text-xs focus:outline-none focus:border-amber-400"
+                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={saveEditCustom}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold"
+                      >
+                        <CheckCircle className="w-3 h-3" />
+                        <span>Save</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[11px] font-mono font-bold text-amber-300 truncate">
+                        {row.key}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">{row.value || '—'}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditCustom(row)}
+                        title="Edit setting"
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteCustom(row)}
+                        title="Delete setting"
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[11px] font-bold"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </form>
   );

@@ -89,41 +89,50 @@ export const AnnouncementTicker: React.FC<AnnouncementTickerProps> = ({ onNaviga
         {/* Scrolling Ticker Track */}
         <div className="flex-1 overflow-hidden relative">
           <div
-            className={`flex items-center gap-8 whitespace-nowrap transition-transform ${
-              isPaused ? '' : 'animate-marquee'
-            }`}
+            className={`flex w-max ${isPaused ? '' : 'animate-marquee'}`}
             style={{
-              animationDuration: `${Math.max(30, settings.speedSeconds || 55)}s`,
+              animationDuration: `${Math.max(18, settings.speedSeconds || 55)}s`,
               animationPlayState: isPaused ? 'paused' : 'running',
             }}
           >
-            {/* Duplicated list to create infinite seamless loop effect */}
-            {[...activeAnnouncements, ...activeAnnouncements].map((item, idx) => {
-              const badge = getTypeBadge(item.type);
-              return (
-                <div key={`${item.id}-${idx}`} className="inline-flex items-center gap-2 shrink-0">
-                  <span
-                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold border uppercase ${badge.color}`}
-                  >
-                    {badge.label}
-                  </span>
-                  <span className="text-slate-200 text-[11px] sm:text-xs font-medium">
-                    {item.text}
-                  </span>
-                  {item.linkText && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab && item.linkUrl && onNavigateTab(item.linkUrl)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer shrink-0"
+            {/* Two identical groups create a seamless infinite loop */}
+            {[0, 1].map((group) => (
+              <div
+                key={group}
+                className="flex items-center gap-8 pr-8 shrink-0"
+                aria-hidden={group === 1}
+              >
+                {activeAnnouncements.map((item) => {
+                  const badge = getTypeBadge(item.type);
+                  return (
+                    <div
+                      key={`${group}-${item.id}`}
+                      className="inline-flex items-center gap-2 shrink-0"
                     >
-                      <span>{item.linkText}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  )}
-                  <span className="text-slate-700 px-1 font-bold">•</span>
-                </div>
-              );
-            })}
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[9px] font-bold border uppercase ${badge.color}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="text-slate-200 text-[11px] sm:text-xs font-medium">
+                        {item.text}
+                      </span>
+                      {item.linkText && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab && item.linkUrl && onNavigateTab(item.linkUrl)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 hover:text-amber-300 underline cursor-pointer shrink-0"
+                        >
+                          <span>{item.linkText}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+                      <span className="text-slate-700 px-1 font-bold">•</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 

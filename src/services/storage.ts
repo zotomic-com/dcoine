@@ -40,6 +40,7 @@ import {
   AdSlotConfig,
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
+import { ServerSync } from './serverSync';
 
 export const NETWORKS: BlockchainNetwork[] = [
   {
@@ -198,6 +199,7 @@ const INITIAL_TOKENS: TokenItem[] = [
 export const SIGNUP_BONUS_DC = 10; // Fixed joining bonus - never more than 10 DC
 export const BOOST_PER_CLICK_24H = 0.2; // 5 clicks = +1 DC per 24h
 export const MAX_BOOST_CLICKS = 5;
+export const BOOST_COOLDOWN_MS = 15 * 1000; // minimum 15s between boost clicks (ad gate)
 
 // Production initial news without fake comments
 const INITIAL_NEWS: NewsArticle[] = [
@@ -1181,8 +1183,41 @@ export class StorageService {
     if (target?.role === 'admin') {
       return false; // protect root admin
     }
-    const filtered = list.filter((u) => u.id !== userId);
-    this.saveUsersRegistry(filtered);
+    return this.purgeUserData(userId);
+  }
+
+  /**
+   * Remove every locally cached trace of a user. Used for self-service account
+   * deletion and when an administrator deletes another user.
+   */
+  public static purgeUserData(userId: string): boolean {
+    const list = this.getUsersRegistry();
+    const target = list.find((u) => u.id === userId);
+    if (target?.role === 'admin') {
+      return false; // protect root admin
+    }
+
+    this.saveUsersRegistry(list.filter((u) => u.id !== userId));
+
+    const active = this.getUser();
+    if (active && active.id === userId) {
+      const keys = [
+        'active_user',
+        'user_wallets',
+        'mining_session',
+        'transactions_history',
+        'notifications_list',
+      ];
+      try {
+        keys.forEach((key) => localStorage.removeItem(this.STORAGE_PREFIX + key));
+      } catch {}
+    } else {
+      // Keep the current user's cache intact; just drop notifications sent to
+      // the deleted account.
+      const remaining = this.getNotifications().filter((n) => n.userId !== userId);
+      this.setItem('notifications_list', remaining);
+    }
+
     return true;
   }
 
@@ -1203,6 +1238,7 @@ export class StorageService {
         updatedRegistry.push(user);
       }
       this.saveUsersRegistry(updatedRegistry);
+      void ServerSync.pushProfile(user);
     }
   }
 
@@ -1500,6 +1536,14 @@ export class StorageService {
    */
   public static logoutUser(): void {
     localStorage.removeItem(this.STORAGE_PREFIX + 'active_user');
+    // Drop the previous user's private cache so a different account never sees it.
+    try {
+      ['user_wallets', 'mining_session', 'transactions_history', 'notifications_list'].forEach(
+        (key) => localStorage.removeItem(this.STORAGE_PREFIX + key)
+      );
+      localStorage.removeItem(this.STORAGE_PREFIX + 'tokens_list');
+    } catch {}
+    ServerSync.setAuthUserId(null);
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         const bc = new BroadcastChannel('dcoine_session_bus');
@@ -1540,6 +1584,8 @@ export class StorageService {
 
   public static saveWallets(wallets: UserWallet[]): void {
     this.setItem('user_wallets', wallets);
+    const user = this.getUser();
+    if (user) void ServerSync.pushWallets(user.id, wallets);
   }
 
   // Active Network
@@ -1563,6 +1609,8 @@ export class StorageService {
 
   public static saveTokens(tokens: TokenItem[]): void {
     this.setItem('tokens_list', tokens);
+    const user = this.getUser();
+    if (user) void ServerSync.pushTokenBalances(user.id, tokens);
   }
 
   // ============================================================================
@@ -1589,6 +1637,8 @@ export class StorageService {
 
   public static saveMiningSession(session: MiningSession): void {
     this.setItem('mining_session', session);
+    const user = this.getUser();
+    if (user) void ServerSync.pushMiningSession(user.id, session);
   }
 
   // ============================================================================
@@ -1675,6 +1725,8 @@ export class StorageService {
 
   public static saveTransactions(txs: TransactionRecord[]): void {
     this.setItem('transactions_history', txs);
+    const user = this.getUser();
+    if (user) void ServerSync.pushTransactions(user.id, txs);
   }
 
   public static addTransaction(tx: TransactionRecord): void {
@@ -1990,6 +2042,8 @@ export class StorageService {
 
   public static saveNotifications(list: AppNotification[]): void {
     this.setItem('notifications_list', list);
+    const user = this.getUser();
+    if (user) void ServerSync.pushNotifications(user.id, list);
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         const bc = new BroadcastChannel('dcoine_notifications_bus');
@@ -2007,6 +2061,23 @@ export class StorageService {
       createdAt: Date.now(),
     };
     this.saveNotifications([newNotif, ...list]);
+  }
+
+  /**
+   * Tombstones for notifications the user cleared locally. Server broadcasts
+   * (user_id = null) cannot be deleted by RLS, so remembering their ids stops
+   * them from reappearing on the next refresh.
+   */
+  public static getClearedNotificationIds(userId?: string): string[] {
+    const id = userId || this.getUser()?.id || 'guest';
+    return this.getItem<string[]>(`cleared_notification_ids_${id}`, []);
+  }
+
+  public static addClearedNotificationIds(ids: string[], userId?: string): void {
+    if (ids.length === 0) return;
+    const id = userId || this.getUser()?.id || 'guest';
+    const merged = Array.from(new Set([...this.getClearedNotificationIds(id), ...ids]));
+    this.setItem(`cleared_notification_ids_${id}`, merged.slice(-1000));
   }
 
   // ============================================================================
@@ -2752,13 +2823,15 @@ export class StorageService {
     const saved = this.getItem<AdsManagementConfig>('ads_management_config', {
       isPublished: true,
       slots: this.DEFAULT_AD_SLOTS,
+      headCode: '',
+      bodyCode: '',
       updatedAt: Date.now(),
     });
     const slots = this.DEFAULT_AD_SLOTS.map((def) => {
       const found = saved.slots?.find((s) => s.id === def.id);
       return found ? { ...def, ...found } : def;
     });
-    return { ...saved, slots };
+    return { headCode: '', bodyCode: '', ...saved, slots };
   }
 
   public static saveAdsConfig(config: AdsManagementConfig): void {

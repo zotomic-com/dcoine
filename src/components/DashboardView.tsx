@@ -35,9 +35,12 @@ import {
   Zap,
   ExternalLink,
   Layers,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { MiningSession, TokenItem, TransactionRecord, UserProfile, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
+import { UserSession } from '../services/userSession';
 import { shortenAddress, verifyTwoFactorCode } from '../utils/crypto';
 import confetti from 'canvas-confetti';
 
@@ -132,6 +135,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState<string | null>(null);
   const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
+
+  // Account deletion state
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
 
   // Country and Currency state
   const [selectedCountry, setSelectedCountry] = useState(user.country || 'United States');
@@ -711,7 +720,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return { score: 100, text: 'Strong', color: 'bg-emerald-500' };
   };
 
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordChangeError(null);
     setPasswordChangeSuccess(null);
@@ -729,12 +738,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return;
     }
 
+    const result = await UserSession.changePassword(currentPassword, newPassword);
+    if (!result.success) {
+      setPasswordChangeError(result.error || 'Could not change your password.');
+      return;
+    }
+
     setPasswordChangeSuccess('Your password has been changed securely!');
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
     confetti({ particleCount: 40, spread: 60 });
     setTimeout(() => setPasswordChangeSuccess(null), 4000);
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleteAccountError(null);
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteAccountError('Type DELETE exactly to confirm permanent account deletion.');
+      return;
+    }
+
+    setDeletingAccount(true);
+    const result = await UserSession.deleteAccount();
+    setDeletingAccount(false);
+
+    if (!result.success) {
+      setDeleteAccountError(result.error || 'Account deletion failed. Please try again.');
+      return;
+    }
+
+    setShowDeleteAccount(false);
+    setDeleteConfirmText('');
+    if (onLogout) onLogout();
   };
 
   const handleUpdatePreferences = (country: string, currency: string) => {
@@ -1159,6 +1195,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>Update Account Password</span>
           </button>
         </form>
+      </div>
+
+      {/* Account Deletion (Danger Zone) */}
+      <div className="rounded-3xl bg-slate-900 border border-rose-500/30 p-5 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-800/80 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2.5 rounded-2xl bg-rose-500/10 text-rose-400 border border-rose-500/30">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">Delete Account</h2>
+              <p className="text-xs text-slate-400">
+                Permanently remove your profile, wallets, balances, mining history and notifications.
+              </p>
+            </div>
+          </div>
+          <span className="text-[10px] bg-rose-500/10 text-rose-300 px-2 py-0.5 rounded-md font-mono border border-rose-500/30">
+            Irreversible
+          </span>
+        </div>
+
+        {user.role === 'admin' ? (
+          <p className="text-[11px] text-slate-400">
+            The root administrator account cannot be deleted. Transfer or remove other admin accounts
+            from the Users panel instead.
+          </p>
+        ) : !showDeleteAccount ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowDeleteAccount(true);
+              setDeleteAccountError(null);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold text-xs transition flex items-center gap-2"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete my account permanently</span>
+          </button>
+        ) : (
+          <div className="space-y-3">
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <span>
+                This deletes your Dcoine account and all associated data on the server. Your
+                10 DC signup bonus and any mined balance will be lost. This cannot be undone.
+              </span>
+            </div>
+
+            <div>
+              <label className="text-[11px] text-slate-300 block mb-1">
+                Type <span className="font-mono font-bold text-rose-300">DELETE</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-rose-500/30 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-rose-500 font-mono"
+              />
+            </div>
+
+            {deleteAccountError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300 flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{deleteAccountError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs transition flex items-center gap-2"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingAccount ? 'Deleting…' : 'Permanently Delete Account'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeleteAccount(false);
+                  setDeleteConfirmText('');
+                  setDeleteAccountError(null);
+                }}
+                disabled={deletingAccount}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Regional & Currency Preferences Box */}

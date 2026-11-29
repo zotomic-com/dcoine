@@ -49,6 +49,7 @@ export interface MiningSession {
   baseRatePerHour: number; // 1/24 = 0.041667 DC/hr (24h = 1 DC)
   boostMultiplier: number; // Multiplier from active referrals
   boostClicks?: number; // Manual boost clicks (0-5), 5 clicks = +1 DC / 24h
+  lastBoostClickAt?: number | null; // ms epoch of last boost click (15s cooldown gate)
   currentSessionMined: number;
   totalMinedLifetime: number;
   lastClaimTime: number | null;
@@ -411,6 +412,7 @@ export interface AppNotification {
   type: 'info' | 'success' | 'warning' | 'alert' | 'trade' | 'mining';
   linkTab?: string;
   isRead: boolean;
+  isMarked?: boolean;
   createdAt: number;
 }
 
@@ -685,6 +687,10 @@ export interface AdSlotConfig {
 export interface AdsManagementConfig {
   isPublished: boolean;
   slots: AdSlotConfig[];
+  /** Global ad/verification code injected into <head> on every frontend page (e.g. Monetag multitag). */
+  headCode?: string;
+  /** Global ad code injected at the end of <body> on every frontend page. */
+  bodyCode?: string;
   updatedAt: number;
 }
 

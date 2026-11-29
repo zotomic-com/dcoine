@@ -22,9 +22,12 @@ import { AuthModal } from './components/AuthModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { AnnouncementTicker } from './components/AnnouncementTicker';
 import { NotificationModal } from './components/NotificationModal';
+import { GlobalAdCode } from './components/GlobalAdCode';
 import { AppNotification, BlockchainNetwork, MiningSession, TokenItem, UserProfile, UserWallet } from './types';
 import { NETWORKS, StorageService } from './services/storage';
 import { MarketService } from './services/marketService';
+import { UserSession } from './services/userSession';
+import { AdsService } from './services/adsService';
 
 const DEFAULT_VAULT: UserWallet = {
   id: 'w-primary',
@@ -67,6 +70,59 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [notifications, setNotifications] = useState<AppNotification[]>(() => StorageService.getNotifications());
   const [notificationModalOpen, setNotificationModalOpen] = useState(false);
+
+  // Pull the published frontend ad config (Monetag etc.) for every visitor
+  useEffect(() => {
+    void AdsService.pull();
+  }, []);
+
+  // Restore the Supabase Auth session on boot and hydrate server-side state
+  useEffect(() => {
+    let cancelled = false;
+
+    const restore = async () => {
+      const restored = await UserSession.restore();
+      if (cancelled) return;
+
+      if (!restored) {
+        setUser(null);
+        setIsAdminMode(false);
+        setCurrentTab('dashboard');
+        return;
+      }
+
+      setUser(restored);
+      setIsAdminMode(restored.role === 'admin');
+      setCurrentTab(restored.role === 'admin' ? 'admin' : 'mining');
+      setWallets(StorageService.getWallets());
+      setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
+      setMiningSession(StorageService.getMiningSession());
+      setNotifications(StorageService.getNotifications());
+    };
+
+    restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Poll the server for new notifications (admin "new user" alerts, etc.)
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    const refresh = async () => {
+      const list = await UserSession.refreshNotifications();
+      if (!cancelled && list) setNotifications(list);
+    };
+
+    refresh();
+    const interval = setInterval(refresh, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user?.id]);
 
   // Sync notifications & cross-tab session state in real-time
   useEffect(() => {
@@ -221,7 +277,7 @@ export default function App() {
 
   // Handle User Logout (Clears session, resets to guest mode)
   const handleLogout = () => {
-    StorageService.logoutUser();
+    void UserSession.logout();
     setUser(null);
     setIsAdminMode(false);
     setIsAdminSidebarOpen(false);
@@ -257,10 +313,17 @@ export default function App() {
     // Update live tokens and wallets for this user
     setWallets(StorageService.getWallets());
     setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
+    setMiningSession(StorageService.getMiningSession());
+    setNotifications(StorageService.getNotifications());
+    const refreshedWallets = StorageService.getWallets();
+    if (refreshedWallets.length > 0) setActiveWallet(refreshedWallets[0]);
   };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col antialiased selection:bg-amber-500 selection:text-slate-950">
+      {/* Admin-managed global frontend ad code (Monetag etc.) */}
+      <GlobalAdCode />
+
       {/* Offline Status Banner */}
       {!isOnline && (
         <div className="bg-amber-600/95 text-slate-950 text-xs font-bold text-center py-1.5 px-3 flex items-center justify-center gap-2 shadow-md">
@@ -433,10 +496,7 @@ export default function App() {
               setCurrentTab('dashboard');
             }}
             onLogout={() => {
-              StorageService.saveUser(null);
-              setUser(null);
-              setIsAdminMode(false);
-              setCurrentTab('dashboard');
+              handleLogout();
             }}
             tokens={tokens}
             onUpdateTokens={setTokens}
@@ -515,11 +575,7 @@ export default function App() {
             }
           }}
           onLogout={() => {
-            StorageService.saveUser(null);
-            setUser(null);
-            setIsAdminMode(false);
-            setIsAdminSidebarOpen(false);
-            setCurrentTab('dashboard');
+            handleLogout();
           }}
           activeSection={adminSection}
           onViewLiveSite={() => {

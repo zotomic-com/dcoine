@@ -230,6 +230,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 
         {/* Footer with Admin Info & 9. LOG OUT (ONLY ICON) */}
         <div className="pt-3 border-t border-slate-800 flex flex-col gap-2">
+          {/* Full Settings Quick Access */}
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('settings');
+              onClose();
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/70 hover:bg-slate-900 text-slate-300 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition"
+            title="Open full settings (add, edit, delete)"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold">
+              <Settings className="w-4 h-4 text-amber-400" />
+              Full Settings
+            </span>
+            <span className="text-[10px] font-mono text-slate-500">Add · Edit · Delete</span>
+          </button>
+
           {/* Main User Row */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 cursor-pointer group flex-1 min-w-0 pr-2">

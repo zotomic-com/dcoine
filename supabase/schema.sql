@@ -593,21 +593,44 @@ create policy "Allow public read on cms pages" on public.cms_pages for select us
 create policy "Allow public read on active p2p orders" on public.p2p_orders for select using (true);
 create policy "Allow public read on tokenomics" on public.coin_tokenomics_config for select using (true);
 
--- User-scoped Operations
-create policy "Users can read own profile" on public.profiles for select using (true);
-create policy "Users can update own profile" on public.profiles for update using (true);
-create policy "Users can insert profile" on public.profiles for insert with check (true);
+-- User-scoped Operations (rows are tied to the authenticated Supabase user)
+create policy "Users can read own profile" on public.profiles for select
+    using (auth.uid()::text = id);
+create policy "Users can update own profile" on public.profiles for update
+    using (auth.uid()::text = id) with check (auth.uid()::text = id);
+create policy "Users can insert own profile" on public.profiles for insert
+    with check (auth.uid()::text = id);
 
-create policy "Users can view and submit KYC" on public.kyc_verifications for all using (true);
-create policy "Users can manage own wallets" on public.wallets for all using (true);
-create policy "Users can manage own mining" on public.mining_sessions for all using (true);
-create policy "Users can view own referrals" on public.referrals for select using (true);
-create policy "Users can manage own p2p orders" on public.p2p_orders for all using (true);
-create policy "Trade participants can manage trades" on public.p2p_trades for all using (true);
-create policy "Trade participants can send messages" on public.p2p_trade_messages for all using (true);
-create policy "Users can view and insert own transactions" on public.transactions for all using (true);
-create policy "Users can view and insert swap trades" on public.swap_trades for all using (true);
-create policy "Users can submit transfer requests" on public.coin_transfer_requests for all using (true);
+create policy "Users can manage own KYC" on public.kyc_verifications for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can manage own wallets" on public.wallets for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can manage own mining" on public.mining_sessions for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can view own referrals" on public.referrals for select
+    using (auth.uid()::text = referrer_id or auth.uid()::text = referee_user_id);
+create policy "Users can manage own p2p orders" on public.p2p_orders for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Trade participants can manage trades" on public.p2p_trades for all
+    using (auth.uid()::text = buyer_id or auth.uid()::text = seller_id)
+    with check (auth.uid()::text = buyer_id or auth.uid()::text = seller_id);
+create policy "Trade participants can send messages" on public.p2p_trade_messages for all
+    using (exists (
+        select 1 from public.p2p_trades t
+        where t.id = trade_id
+          and (auth.uid()::text = t.buyer_id or auth.uid()::text = t.seller_id)
+    ))
+    with check (exists (
+        select 1 from public.p2p_trades t
+        where t.id = trade_id
+          and (auth.uid()::text = t.buyer_id or auth.uid()::text = t.seller_id)
+    ));
+create policy "Users can manage own transactions" on public.transactions for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can manage own swap trades" on public.swap_trades for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can manage own transfer requests" on public.coin_transfer_requests for all
+    using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
 
 -- Admin & Staff Operations
 create policy "Staff full access employees" on public.employees for all using (true);
@@ -650,7 +673,8 @@ values
     ('bnb', 'BNB', 'BNB Chain', 'bsc', null, 18, 0.00, 590.40, -1.2, null, true, 0.00),
     ('sol', 'SOL', 'Solana', 'solana', null, 9, 0.00, 178.60, 5.8, null, true, 0.00),
     ('pol', 'POL', 'Polygon', 'polygon', '0x455e53CBB86018Ac2B8092FdCd39d8444aFF8167', 18, 0.00, 0.52, -0.4, null, true, 0.00),
-    ('arb', 'ARB', 'Arbitrum', 'arbitrum', '0x912CE59144191C1204E64559FE8253a0e49E6548', 18, 0.00, 0.88, 3.1, null, true, 0.00)
+    ('arb', 'ARB', 'Arbitrum', 'arbitrum', '0x912CE59144191C1204E64559FE8253a0e49E6548', 18, 0.00, 0.88, 3.1, null, true, 0.00),
+    ('btc', 'BTC', 'Bitcoin', 'ethereum', null, 8, 0.00, 0.00, 0.00, null, true, 0.00)
 on conflict (id) do nothing;
 
 insert into public.coin_tokenomics_config (id)
@@ -1001,6 +1025,428 @@ grant select on public.view_realtime_coin_verification to anon, authenticated;
 grant execute on function public.get_realtime_mining_metrics() to anon, authenticated;
 grant execute on function public.format_compact_coin(numeric) to anon, authenticated;
 
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant all on all routines in schema public to service_role;
+
+-- ==============================================================================
+-- 32. SUPABASE AUTH INTEGRATION (server-side balances, transactions, notifications)
+-- ==============================================================================
+
+-- profiles: allow merchant role (used by the app's UI)
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles
+    add constraint profiles_role_check check (role in ('user', 'admin', 'merchant'));
+
+-- mining_sessions: one row per user + manual boost counter
+alter table public.mining_sessions add column if not exists boost_clicks integer not null default 0;
+alter table public.mining_sessions add column if not exists last_boost_click_at timestamptz;
+delete from public.mining_sessions a using public.mining_sessions b
+    where a.user_id = b.user_id and a.ctid < b.ctid;
+create unique index if not exists idx_mining_sessions_user_unique
+    on public.mining_sessions(user_id);
+
+-- Per-user token balances (the global tokens table stays the catalog)
+create table if not exists public.user_balances (
+    user_id text not null references public.profiles(id) on delete cascade,
+    token_id text not null references public.tokens(id) on delete cascade,
+    balance numeric(28, 8) not null default 0.00,
+    locked_balance numeric(28, 8) not null default 0.00,
+    updated_at timestamptz not null default now(),
+    primary key (user_id, token_id)
+);
+
+create index if not exists idx_user_balances_user on public.user_balances(user_id);
+
+-- In-app notification center (per-user + admin + broadcast)
+create table if not exists public.notifications (
+    id text primary key default ('notif_' || gen_random_uuid()),
+    user_id text references public.profiles(id) on delete cascade,
+    recipient_role text not null default 'user' check (recipient_role in ('all', 'user', 'admin')),
+    title text not null,
+    message text not null,
+    type text not null default 'info' check (type in ('info', 'success', 'warning', 'alert', 'trade', 'mining')),
+    link_tab text,
+    is_read boolean not null default false,
+    is_marked boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_notifications_user on public.notifications(user_id);
+create index if not exists idx_notifications_role on public.notifications(recipient_role);
+create index if not exists idx_notifications_created_at on public.notifications(created_at);
+
+alter table public.user_balances enable row level security;
+alter table public.notifications enable row level security;
+
+-- Helper used by the notification policy (avoids recursive RLS lookups)
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select exists (
+        select 1 from public.profiles
+        where id = auth.uid()::text and role = 'admin'
+    );
+$$;
+
+grant execute on function public.is_admin() to authenticated;
+
+drop policy if exists "Users manage own balances" on public.user_balances;
+create policy "Users manage own balances" on public.user_balances for all
+    using (auth.uid()::text = user_id)
+    with check (auth.uid()::text = user_id);
+
+drop policy if exists "Users read own notifications" on public.notifications;
+create policy "Users read own notifications" on public.notifications for select
+    using (
+        auth.uid()::text = user_id
+        or (user_id is null and recipient_role in ('all', 'user'))
+        or (user_id is null and recipient_role = 'admin' and public.is_admin())
+    );
+
+drop policy if exists "Users update own notifications" on public.notifications;
+create policy "Users update own notifications" on public.notifications for update
+    using (
+        auth.uid()::text = user_id
+        or (user_id is null and recipient_role = 'admin' and public.is_admin())
+    )
+    with check (
+        auth.uid()::text = user_id
+        or (user_id is null and recipient_role = 'admin' and public.is_admin())
+    );
+
+drop policy if exists "Users delete own notifications" on public.notifications;
+create policy "Users delete own notifications" on public.notifications for delete
+    using (
+        auth.uid()::text = user_id
+        or (user_id is null and recipient_role = 'admin' and public.is_admin())
+    );
+
+drop policy if exists "Users insert own notifications" on public.notifications;
+create policy "Users insert own notifications" on public.notifications for insert
+    with check (auth.uid()::text = user_id);
+
+-- Grants for authenticated users (anon keeps public content read-only)
+grant select, insert, update, delete on
+    public.profiles,
+    public.wallets,
+    public.mining_sessions,
+    public.transactions,
+    public.referrals,
+    public.user_balances,
+    public.notifications,
+    public.kyc_verifications,
+    public.swap_trades,
+    public.coin_transfer_requests
+to authenticated;
+
+-- ------------------------------------------------------------------------------
+-- Global frontend ad configuration (single row, public read, admin write)
+-- Lets the admin paste Monetag / ad-network code that every visitor receives.
+-- ------------------------------------------------------------------------------
+create table if not exists public.site_ads_config (
+    id text primary key default 'global',
+    config jsonb not null default '{}'::jsonb,
+    updated_at timestamptz not null default now()
+);
+
+alter table public.site_ads_config enable row level security;
+
+drop policy if exists "Public read ads config" on public.site_ads_config;
+create policy "Public read ads config" on public.site_ads_config for select
+    using (true);
+
+drop policy if exists "Admin insert ads config" on public.site_ads_config;
+create policy "Admin insert ads config" on public.site_ads_config for insert
+    with check (public.is_admin());
+
+drop policy if exists "Admin update ads config" on public.site_ads_config;
+create policy "Admin update ads config" on public.site_ads_config for update
+    using (public.is_admin())
+    with check (public.is_admin());
+
+drop policy if exists "Admin delete ads config" on public.site_ads_config;
+create policy "Admin delete ads config" on public.site_ads_config for delete
+    using (public.is_admin());
+
+grant select on public.site_ads_config to anon, authenticated;
+grant insert, update, delete on public.site_ads_config to authenticated;
+
+insert into public.site_ads_config (id, config)
+values ('global', '{}'::jsonb)
+on conflict (id) do nothing;
+
+-- ------------------------------------------------------------------------------
+-- Referral lookup (works before signup, so it is callable by anon)
+-- ------------------------------------------------------------------------------
+create or replace function public.validate_referral_code(p_code text)
+returns table (valid boolean, referrer_name text, code text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select true, p.username, p.referral_code
+    from public.profiles p
+    where upper(p.referral_code) = upper(trim(p_code))
+    limit 1;
+$$;
+
+grant execute on function public.validate_referral_code(text) to anon, authenticated;
+
+-- Resolve "email or username" login identifiers to an email (used by the client)
+create or replace function public.resolve_login_email(p_identifier text)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select p.email
+    from public.profiles p
+    where lower(p.email) = lower(trim(p_identifier))
+       or lower(p.username) = lower(trim(p_identifier))
+    limit 1;
+$$;
+
+grant execute on function public.resolve_login_email(text) to anon, authenticated;
+
+-- ------------------------------------------------------------------------------
+-- Account deletion (self-service + admin)
+-- ------------------------------------------------------------------------------
+create or replace function public.delete_own_account()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    if auth.uid() is null then
+        raise exception 'Not authenticated';
+    end if;
+
+    -- profiles cascades to wallets, balances, transactions, mining, referrals, notifications
+    delete from public.profiles where id = auth.uid()::text;
+    delete from auth.users where id = auth.uid();
+end;
+$$;
+
+grant execute on function public.delete_own_account() to authenticated;
+
+create or replace function public.admin_delete_user(p_user_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Administrator access required';
+    end if;
+
+    delete from public.profiles where id = p_user_id;
+
+    -- Only Supabase Auth users have a UUID; legacy/local ids are skipped.
+    begin
+        delete from auth.users where id = p_user_id::uuid;
+    exception when invalid_text_representation then
+        null;
+    end;
+end;
+$$;
+
+grant execute on function public.admin_delete_user(text) to authenticated;
+
+-- ------------------------------------------------------------------------------
+-- Admin broadcast (inserts a notification for all users / admins)
+-- ------------------------------------------------------------------------------
+create or replace function public.broadcast_notification(
+    p_title text,
+    p_message text,
+    p_role text default 'all',
+    p_type text default 'info',
+    p_link_tab text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Administrator access required';
+    end if;
+
+    if p_role not in ('all', 'user', 'admin') then
+        raise exception 'Invalid recipient role';
+    end if;
+
+    insert into public.notifications (user_id, recipient_role, title, message, type, link_tab)
+    values (null, p_role, p_title, p_message, p_type, p_link_tab);
+end;
+$$;
+
+grant execute on function public.broadcast_notification(text, text, text, text, text)
+    to authenticated;
+
+-- ------------------------------------------------------------------------------
+-- New auth user bootstrap: profile + wallet + mining session + 10 DC bonus
+-- + welcome notifications + referral attribution
+-- ------------------------------------------------------------------------------
+create or replace function public.handle_new_auth_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_username text;
+    v_ref_code text;
+    v_referred_by text;
+    v_referrer_id text;
+    v_bonus constant numeric(28, 8) := 10.00;
+begin
+    v_username := coalesce(
+        nullif(trim(new.raw_user_meta_data->>'username'), ''),
+        split_part(new.email, '@', 1)
+    );
+    v_referred_by := nullif(upper(trim(new.raw_user_meta_data->>'referred_by')), '');
+
+    -- Guarantee a unique username
+    if exists (select 1 from public.profiles where lower(username) = lower(v_username)) then
+        v_username := v_username || '_' || substr(new.id::text, 1, 4);
+    end if;
+
+    -- Referral code: prefer client-provided code, otherwise derive from the auth id
+    v_ref_code := nullif(upper(trim(new.raw_user_meta_data->>'referral_code')), '');
+    if v_ref_code is null or exists (select 1 from public.profiles where referral_code = v_ref_code) then
+        v_ref_code := 'DCOIN-' || upper(substr(replace(new.id::text, '-', ''), 1, 6));
+        while exists (select 1 from public.profiles where referral_code = v_ref_code) loop
+            v_ref_code := 'DCOIN-' || upper(substr(md5(random()::text), 1, 6));
+        end loop;
+    end if;
+
+    insert into public.profiles (
+        id, username, email, referral_code, referred_by, role,
+        kyc_status, avatar_url, locked_mined_balance
+    ) values (
+        new.id::text, v_username, new.email, v_ref_code, v_referred_by, 'user',
+        'unverified', '', 0
+    )
+    on conflict (id) do nothing;
+
+    insert into public.wallets (
+        id, user_id, name, address, network, is_native, locked_balance
+    ) values (
+        'w_' || new.id::text,
+        new.id::text,
+        v_username || '''s Dcoine Vault',
+        '0x' || md5(random()::text || new.id::text),
+        'dcoine',
+        true,
+        0
+    )
+    on conflict (id) do nothing;
+
+    insert into public.mining_sessions (
+        id, user_id, is_active, base_rate_per_hour,
+        referral_rate_per_active_ref, boost_multiplier, boost_clicks
+    ) values (
+        'mine_' || new.id::text, new.id::text, false,
+        0.041667, 0.004167, 1.00, 0
+    )
+    on conflict (user_id) do nothing;
+
+    -- Fixed 10 DC signup bonus (never more)
+    insert into public.user_balances (user_id, token_id, balance, locked_balance)
+    values (new.id::text, 'dcoin', v_bonus, 0)
+    on conflict (user_id, token_id) do update
+        set balance = v_bonus, updated_at = now();
+
+    insert into public.transactions (
+        id, user_id, type, symbol, amount, fiat_value, network,
+        hash, from_address, to_address, status, fee, metadata, created_at
+    ) values (
+        'tx-signup-' || new.id::text,
+        new.id::text,
+        'referral',
+        'DCOIN',
+        v_bonus,
+        0,
+        'dcoine',
+        '0x' || md5(random()::text || new.id::text),
+        '0x0000000000000000000000000000000000000000',
+        '0x' || md5(random()::text || new.email),
+        'completed',
+        0,
+        jsonb_build_object('source', 'signup_bonus'),
+        now()
+    )
+    on conflict (id) do nothing;
+
+    insert into public.notifications (user_id, recipient_role, title, message, type, link_tab)
+    values (
+        new.id::text,
+        'user',
+        'Welcome to Dcoine',
+        'Your account is ready with a fixed 10 DC signup bonus. Start your 24h mining session to earn more.',
+        'success',
+        'mining'
+    );
+
+    insert into public.notifications (user_id, recipient_role, title, message, type, link_tab)
+    values (
+        null,
+        'admin',
+        'New User Registered',
+        format('User @%s (%s) registered%s.', v_username, new.email,
+            case when v_referred_by is null then ' directly'
+                 else ' via referral ' || v_referred_by end),
+        'success',
+        'users'
+    );
+
+    if v_referred_by is not null then
+        select p.id into v_referrer_id
+        from public.profiles p
+        where upper(p.referral_code) = v_referred_by
+        limit 1;
+
+        if v_referrer_id is not null then
+            insert into public.referrals (
+                id, referrer_id, referee_user_id, name, email, status
+            ) values (
+                'ref_' || new.id::text, v_referrer_id, new.id::text,
+                v_username, new.email, 'active'
+            )
+            on conflict (id) do nothing;
+
+            insert into public.notifications (user_id, recipient_role, title, message, type, link_tab)
+            values (
+                v_referrer_id,
+                'user',
+                'New Referee Joined Your Mining Pool!',
+                format('%s registered using your referral code. Your 24h hashrate bonus increased!', v_username),
+                'success',
+                'mining'
+            );
+        end if;
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+    after insert on auth.users
+    for each row execute function public.handle_new_auth_user();
+
+-- service_role needs explicit privileges on the tables created above
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
 grant all on all routines in schema public to service_role;

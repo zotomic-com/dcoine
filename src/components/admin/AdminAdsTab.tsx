@@ -11,9 +11,15 @@ import {
   Pickaxe,
   Zap,
   Award,
+  Globe,
+  Info,
+  Sparkles,
+  Loader2,
+  ExternalLink,
 } from 'lucide-react';
 import { AdSlotId, AdsManagementConfig } from '../../types';
 import { StorageService } from '../../services/storage';
+import { AdsService } from '../../services/adsService';
 
 const SLOT_META: Record<AdSlotId, { title: string; hint: string; icon: React.ElementType }> = {
   claim: {
@@ -28,7 +34,7 @@ const SLOT_META: Record<AdSlotId, { title: string; hint: string; icon: React.Ele
   },
   boost_mining: {
     title: 'Boost Mining Ad',
-    hint: 'Rendered under the "Boost Mining" button in Mining.',
+    hint: 'Rendered under the "Boost Mining" button in Mining (15s cooldown between clicks).',
     icon: Zap,
   },
 };
@@ -39,10 +45,19 @@ const SAMPLE_SNIPPET = `<!-- Paste any ad network code or a custom HTML banner -
   🚀 Your ad banner here — click to visit
 </a>`;
 
+const MONETAG_HEAD_TEMPLATE = `<!-- Monetag Multitag — replace ZONE_ID with your real zone id from the Monetag dashboard -->
+<script src="https://libtl.com/sdk.js" data-zone="ZONE_ID" data-sdk="show-ZONE_ID"></script>`;
+
+const MONETAG_BODY_TEMPLATE = `<!-- Optional: paste a second Monetag zone (in-page push / vignette / interstitial) here.
+     Replace ZONE_ID with the matching zone id. -->
+<script src="https://libtl.com/sdk.js" data-zone="ZONE_ID" data-sdk="show-ZONE_ID"></script>`;
+
 export const AdminAdsTab: React.FC = () => {
   const [config, setConfig] = useState<AdsManagementConfig>(() => StorageService.getAdsConfig());
   const [activeSlot, setActiveSlot] = useState<AdSlotId>('claim');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedOk, setSavedOk] = useState(true);
+  const [isPublishing, setIsPublishing] = useState(false);
 
   const slot = config.slots.find((s) => s.id === activeSlot) || config.slots[0];
   const slotMeta = SLOT_META[activeSlot];
@@ -54,27 +69,42 @@ export const AdminAdsTab: React.FC = () => {
     }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const next: AdsManagementConfig = {
       ...config,
       updatedAt: Date.now(),
     };
+
+    // Instant local publish (same browser), then push to Supabase for every visitor.
     StorageService.saveAdsConfig(next);
+    setConfig(next);
     try {
       window.dispatchEvent(new Event('dcoine_ads_updated'));
     } catch {}
-    setSavedNotice('Ads saved and published live to the Mining page.');
-    setTimeout(() => setSavedNotice(null), 3000);
+
+    setIsPublishing(true);
+    const published = await AdsService.push(next);
+    setIsPublishing(false);
+
+    setSavedOk(published);
+    setSavedNotice(
+      published
+        ? 'Published live. All visitors now receive this ad code.'
+        : 'Saved on this device. Sign in as the admin with internet access to publish globally.'
+    );
+    setTimeout(() => setSavedNotice(null), 4500);
   };
 
   const handleReset = () => {
     const fresh = StorageService.getAdsConfig();
     setConfig(fresh);
     setSavedNotice('Reloaded the currently published ad configuration.');
+    setSavedOk(true);
     setTimeout(() => setSavedNotice(null), 2500);
   };
 
   const enabledCount = config.slots.filter((s) => s.enabled && s.code.trim()).length;
+  const globalBlocks = [config.headCode, config.bodyCode].filter((c) => c && c.trim()).length;
 
   return (
     <div className="space-y-5">
@@ -86,7 +116,7 @@ export const AdminAdsTab: React.FC = () => {
             Ads Management
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Paste ad code for the 3 mining call-to-action slots. Saved, enabled ads render live in the user Mining page.
+            Paste Monetag (or any ad network) code for the whole frontend, plus per-button mining ads.
           </p>
         </div>
 
@@ -100,20 +130,169 @@ export const AdminAdsTab: React.FC = () => {
           </button>
           <button
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shadow-lg shadow-amber-500/20"
+            disabled={isPublishing}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-wait text-slate-950 text-xs font-bold transition shadow-lg shadow-amber-500/20"
           >
-            <Save className="w-3.5 h-3.5" />
-            Save & Publish
+            {isPublishing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>{isPublishing ? 'Publishing…' : 'Save & Publish'}</span>
           </button>
         </div>
       </div>
 
       {savedNotice && (
-        <div className="flex items-center gap-2 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
-          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+        <div
+          className={`flex items-center gap-2 p-3 rounded-2xl border text-xs font-medium ${
+            savedOk
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+          }`}
+        >
+          {savedOk ? (
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          )}
           <span>{savedNotice}</span>
         </div>
       )}
+
+      {/* ============================================================
+          FRONTEND / MONETAG AD CODE — the main paste area
+         ============================================================ */}
+      <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/10 via-slate-950 to-slate-950 p-4 sm:p-5 space-y-4 shadow-lg shadow-amber-500/5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
+              <Globe className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                Frontend Ad Code — Paste Monetag Here
+                <Sparkles className="w-4 h-4 text-amber-400" />
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Runs on the real page for every visitor (not inside an iframe). Supports scripts,
+                verification meta tags, in-page push and vignette zones.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[10px] font-mono px-2 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-400">
+              {globalBlocks}/2 blocks filled
+            </span>
+            <span
+              className={`text-[10px] font-bold px-2 py-1 rounded-md border ${
+                config.isPublished
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                  : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+              }`}
+            >
+              {config.isPublished ? 'LIVE' : 'OFF'}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-3">
+          {/* Head code */}
+          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Code2 className="w-3.5 h-3.5 text-amber-400" />
+                1. Head Code (Monetag Multitag / Meta verification)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({ ...prev, headCode: MONETAG_HEAD_TEMPLATE }))
+                }
+                className="text-[10px] font-semibold text-amber-400 hover:text-amber-300 shrink-0"
+              >
+                Insert Monetag template
+              </button>
+            </div>
+            <textarea
+              value={config.headCode || ''}
+              onChange={(e) => setConfig((prev) => ({ ...prev, headCode: e.target.value }))}
+              placeholder={'<!-- Paste the <script> tag from your Monetag dashboard here -->\n<script src="https://libtl.com/sdk.js" data-zone="ZONE_ID" data-sdk="show-ZONE_ID"></script>'}
+              spellCheck={false}
+              className="w-full h-40 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-200 focus:outline-none focus:border-amber-500 resize-y"
+            />
+            <p className="text-[10px] text-slate-500">
+              Injected into <span className="font-mono text-slate-400">&lt;head&gt;</span>. Use this for
+              Monetag Multitag, Google/Facebook verification meta tags and analytics.
+            </p>
+          </div>
+
+          {/* Body code */}
+          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Code2 className="w-3.5 h-3.5 text-cyan-400" />
+                2. Body Code (In-Page Push / Vignette)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({ ...prev, bodyCode: MONETAG_BODY_TEMPLATE }))
+                }
+                className="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300 shrink-0"
+              >
+                Insert template
+              </button>
+            </div>
+            <textarea
+              value={config.bodyCode || ''}
+              onChange={(e) => setConfig((prev) => ({ ...prev, bodyCode: e.target.value }))}
+              placeholder={'<!-- Optional second zone: in-page push / vignette / interstitial -->'}
+              spellCheck={false}
+              className="w-full h-40 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-cyan-200 focus:outline-none focus:border-cyan-500 resize-y"
+            />
+            <p className="text-[10px] text-slate-500">
+              Injected at the end of <span className="font-mono text-slate-400">&lt;body&gt;</span>. Leave
+              empty if your Monetag tag already covers every format.
+            </p>
+          </div>
+        </div>
+
+        {/* How-to */}
+        <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200 mb-2">
+            <Info className="w-3.5 h-3.5 text-amber-400" />
+            How to monetize with Monetag
+          </div>
+          <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-400">
+            <li>
+              Open your{' '}
+              <a
+                href="https://monetag.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-amber-400 hover:underline inline-flex items-center gap-0.5"
+              >
+                Monetag dashboard <ExternalLink className="w-3 h-3" />
+              </a>{' '}
+              → create a Zone and choose the format (Multitag, In-Page Push, Vignette, etc.).
+            </li>
+            <li>Copy the generated <span className="font-mono text-slate-300">&lt;script&gt;</span> tag.</li>
+            <li>
+              Paste it in <strong className="text-slate-200">Head Code</strong> above (replace{' '}
+              <span className="font-mono text-amber-300">ZONE_ID</span> if you used the template).
+            </li>
+            <li>
+              Keep the <strong className="text-slate-200">Master Switch</strong> below ON, then click{' '}
+              <strong className="text-slate-200">Save &amp; Publish</strong>.
+            </li>
+            <li>
+              Reload the public site in a normal tab to confirm the ad appears. The admin panel itself
+              is excluded from the mining-slot previews only; global code runs everywhere.
+            </li>
+          </ol>
+        </div>
+      </div>
 
       {/* Master publish + summary */}
       <div className="grid sm:grid-cols-3 gap-3">
@@ -138,16 +317,25 @@ export const AdminAdsTab: React.FC = () => {
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800">
-          <span className="text-xs text-slate-400 block">Active Slots</span>
-          <span className="text-sm font-bold text-amber-300">{enabledCount} / {config.slots.length} enabled</span>
+          <span className="text-xs text-slate-400 block">Global Frontend Code</span>
+          <span className="text-sm font-bold text-amber-300">{globalBlocks} / 2 blocks</span>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800">
-          <span className="text-xs text-slate-400 block">Last Updated</span>
-          <span className="text-sm font-bold text-slate-200">
-            {config.updatedAt ? new Date(config.updatedAt).toLocaleString() : 'Never'}
+          <span className="text-xs text-slate-400 block">Mining Slot Ads</span>
+          <span className="text-sm font-bold text-amber-300">
+            {enabledCount} / {config.slots.length} enabled
           </span>
         </div>
+      </div>
+
+      {/* Divider */}
+      <div className="flex items-center gap-3 pt-1">
+        <div className="h-px flex-1 bg-slate-800" />
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          Mining button ad slots
+        </span>
+        <div className="h-px flex-1 bg-slate-800" />
       </div>
 
       <div className="grid lg:grid-cols-[240px_1fr] gap-4">
@@ -229,7 +417,8 @@ export const AdminAdsTab: React.FC = () => {
               className="w-full h-52 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-200 focus:outline-none focus:border-amber-500 resize-y"
             />
             <p className="text-[10px] text-slate-500 mt-1">
-              Supports scripts, iframes, anchor banners and custom styles. Rendered inside a sandboxed iframe on the frontend.
+              Supports scripts, iframes, anchor banners and custom styles. Rendered inside a sandboxed
+              iframe on the frontend. For Monetag, prefer the global Head/Body code above.
             </p>
           </div>
 

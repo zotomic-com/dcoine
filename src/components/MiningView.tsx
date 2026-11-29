@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MiningSession, Referee, UserProfile } from '../types';
-import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
+import { BOOST_COOLDOWN_MS, BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
 import { AdSlot } from './AdSlot';
 
 interface MiningViewProps {
@@ -53,6 +53,19 @@ export const MiningView: React.FC<MiningViewProps> = ({
     formatted: '00:00:00',
   });
   const [combinedTotalMined, setCombinedTotalMined] = useState<number>(0);
+  const [boostCooldown, setBoostCooldown] = useState(0); // seconds until next boost click is allowed
+
+  // 15s per-click boost cooldown (survives reload via miningSession.lastBoostClickAt)
+  useEffect(() => {
+    const tick = () => {
+      const last = miningSession.lastBoostClickAt || 0;
+      const remainingMs = last + BOOST_COOLDOWN_MS - Date.now();
+      setBoostCooldown(remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0);
+    };
+    tick();
+    const interval = setInterval(tick, 500);
+    return () => clearInterval(interval);
+  }, [miningSession.lastBoostClickAt]);
 
   // Auto-refresh referees registry dynamically so active count updates in real time
   useEffect(() => {
@@ -188,10 +201,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
       return;
     }
     if (boostClicks >= MAX_BOOST_CLICKS) return;
+    if (boostCooldown > 0) return;
 
     const updated: MiningSession = {
       ...miningSession,
       boostClicks: boostClicks + 1,
+      lastBoostClickAt: Date.now(),
     };
     onUpdateSession(updated);
     StorageService.saveMiningSession(updated);
@@ -222,6 +237,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
       consecutiveDays: miningSession.consecutiveDays + 1,
       lockedMinedBalance: parseFloat(((miningSession.lockedMinedBalance || 0) + claimed).toFixed(4)),
       boostClicks: 0,
+      lastBoostClickAt: null,
     };
 
     // Credit to tokens - strictly locked in native platform DC wallet
@@ -462,20 +478,35 @@ export const MiningView: React.FC<MiningViewProps> = ({
               <div className="space-y-2">
                 <button
                   onClick={handleBoost}
-                  disabled={boostClicks >= MAX_BOOST_CLICKS}
+                  disabled={boostClicks >= MAX_BOOST_CLICKS || boostCooldown > 0}
+                  aria-disabled={boostClicks >= MAX_BOOST_CLICKS || boostCooldown > 0}
                   className={`w-full py-3 px-6 rounded-2xl font-extrabold text-sm tracking-wide transition transform inline-flex items-center justify-center gap-2.5 text-center ${
                     boostClicks >= MAX_BOOST_CLICKS
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      : boostCooldown > 0
+                      ? 'bg-slate-800/80 text-slate-400 cursor-not-allowed border border-purple-500/20'
                       : 'bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500 hover:from-fuchsia-400 hover:to-indigo-400 text-white shadow-lg shadow-purple-500/25 active:scale-98 cursor-pointer'
                   }`}
                 >
-                  <Rocket className="w-5 h-5 flex-shrink-0" />
+                  {boostCooldown > 0 && boostClicks < MAX_BOOST_CLICKS ? (
+                    <Clock className="w-5 h-5 flex-shrink-0 animate-pulse" />
+                  ) : (
+                    <Rocket className="w-5 h-5 flex-shrink-0" />
+                  )}
                   <span>
                     {boostClicks >= MAX_BOOST_CLICKS
                       ? 'BOOST MAXED (5/5)'
+                      : boostCooldown > 0
+                      ? `COOLDOWN ${boostCooldown}s`
                       : `BOOST MINING (+${BOOST_PER_CLICK_24H} DC/24h)`}
                   </span>
                 </button>
+                {boostCooldown > 0 && boostClicks < MAX_BOOST_CLICKS && (
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-purple-300/90 font-medium">
+                    <Clock className="w-3 h-3" />
+                    <span>Next boost unlocks in {boostCooldown}s</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
                   <span>
                     {boostClicks}/{MAX_BOOST_CLICKS} boost clicks

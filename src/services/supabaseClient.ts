@@ -14,7 +14,12 @@ export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL as string, SUPABASE_KEY as string, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storageKey: 'dcoine_supabase_auth',
+      },
     })
   : null;
 
@@ -22,7 +27,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 export async function supabaseSelect<T>(
   table: string,
   columns = '*',
-  timeoutMs = 4000
+  timeoutMs = 6000
 ): Promise<T[] | null> {
   if (!supabase) return null;
 
@@ -32,6 +37,47 @@ export async function supabaseSelect<T>(
     const result = await Promise.race([request, timeout]);
     if (!result || (result as any).error) return null;
     return ((result as any).data as T[]) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Call a Postgres RPC with a timeout. Returns null on failure. */
+export async function supabaseRpc<T = unknown>(
+  fn: string,
+  args: Record<string, unknown> = {},
+  timeoutMs = 8000
+): Promise<T | null> {
+  if (!supabase) return null;
+
+  try {
+    const request = supabase.rpc(fn, args);
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs));
+    const result = await Promise.race([request, timeout]);
+    if (!result || (result as any).error) return null;
+    return ((result as any).data as T) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Current authenticated Supabase user (null when signed out / not configured). */
+export async function getSupabaseUser() {
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.auth.getUser();
+    return data.user ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Current Supabase session (null when signed out / not configured). */
+export async function getSupabaseSession() {
+  if (!supabase) return null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session ?? null;
   } catch {
     return null;
   }

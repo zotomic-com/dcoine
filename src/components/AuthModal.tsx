@@ -16,6 +16,8 @@ import {
 import confetti from 'canvas-confetti';
 import { UserProfile } from '../types';
 import { StorageService } from '../services/storage';
+import { UserSession } from '../services/userSession';
+import { ServerSync } from '../services/serverSync';
 import { verifyTwoFactorCode } from '../utils/crypto';
 
 interface AuthModalProps {
@@ -46,12 +48,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pendingAdminUser, setPendingAdminUser] = useState<UserProfile | null>(null);
+  const [remoteReferralCheck, setRemoteReferralCheck] = useState<{
+    valid: boolean;
+    referrerName?: string;
+  } | null>(null);
 
-  // Live referral code validation feedback
+  // Live referral code validation feedback (server first, local cache fallback)
   const referralCheck = useMemo(() => {
     const clean = StorageService.normalizeReferralCode(referralCode);
     if (!clean) return null;
+    if (remoteReferralCheck?.valid) {
+      return {
+        valid: true,
+        referrerName: remoteReferralCheck.referrerName,
+        code: clean,
+      };
+    }
     return StorageService.validateReferralCode(clean);
+  }, [referralCode, remoteReferralCheck]);
+
+  // Resolve referral codes against Supabase so a fresh browser can validate
+  // the inviter before the local registry has ever seen them.
+  useEffect(() => {
+    const clean = StorageService.normalizeReferralCode(referralCode);
+    setRemoteReferralCheck(null);
+    if (!clean || clean.length < 6) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const result = await ServerSync.validateReferralRemote(clean);
+      if (!cancelled && result.valid) {
+        setRemoteReferralCheck(result);
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [referralCode]);
 
   // Auto-detect referral code from URL parameter e.g. ?ref=DCOIN-ABCD
@@ -92,7 +128,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!isOpen) return null;
 
   // Handle Standard Login (Detects role and routes accordingly)
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
@@ -102,29 +138,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const result = StorageService.loginUser(emailOrUsername.trim(), password.trim());
-    if (!result.success || !result.user) {
-      setErrorMsg(result.error || 'Invalid credentials.');
-      return;
+    setBusy(true);
+    try {
+      const result = await UserSession.signIn(emailOrUsername.trim(), password.trim());
+      if (!result.success || !result.user) {
+        setErrorMsg(result.error || 'Invalid credentials.');
+        return;
+      }
+
+      const authenticatedUser = result.user;
+
+      // If user is Admin, challenge with 2FA step before granting admin session
+      if (authenticatedUser.role === 'admin') {
+        setPendingAdminUser(authenticatedUser);
+        setEmail(authenticatedUser.email);
+        setMode('admin_step2');
+        return;
+      }
+
+      // Regular user login -> routes directly to User Dashboard
+      onLoginSuccess(authenticatedUser, false);
+      onClose();
+      confetti({ particleCount: 35, spread: 60 });
+    } finally {
+      setBusy(false);
     }
-
-    const authenticatedUser = result.user;
-
-    // If user is Admin, challenge with 2FA step before granting admin session
-    if (authenticatedUser.role === 'admin') {
-      setEmail(authenticatedUser.email);
-      setMode('admin_step2');
-      return;
-    }
-
-    // Regular user login -> routes directly to User Dashboard
-    onLoginSuccess(authenticatedUser, false);
-    onClose();
-    confetti({ particleCount: 35, spread: 60 });
   };
 
   // Handle Signup with MANDATORY referral code
-  const handleSignup = (e: React.FormEvent) => {
+  const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
@@ -134,36 +176,50 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
+    if (password.trim().length < 6) {
+      setErrorMsg('Password must be at least 6 characters long.');
+      return;
+    }
+
     if (!referralCode.trim()) {
       setErrorMsg('A valid Referral Code is required to create a mining account.');
       return;
     }
 
-    const result = StorageService.registerUser({
-      username: username.trim(),
-      email: email.trim(),
-      password: password.trim(),
-      referralCode: StorageService.normalizeReferralCode(referralCode),
-    });
-
-    if (!result.success || !result.user) {
-      setErrorMsg(result.error || 'Registration failed.');
-      return;
-    }
-
+    setBusy(true);
     try {
-      localStorage.removeItem('dcoine_pending_ref');
-    } catch {}
+      const result = await UserSession.signUp({
+        username: username.trim(),
+        email: email.trim(),
+        password: password.trim(),
+        referralCode: StorageService.normalizeReferralCode(referralCode),
+      });
 
-    // New user successfully created and credited to referrer
-    onLoginSuccess(result.user, false);
-    onClose();
+      if (!result.success || !result.user) {
+        if (result.needsEmailConfirmation) {
+          setInfoMsg(result.error || 'Check your email to confirm your account, then sign in.');
+        } else {
+          setErrorMsg(result.error || 'Registration failed.');
+        }
+        return;
+      }
 
-    confetti({
-      particleCount: 80,
-      spread: 75,
-      colors: ['#f59e0b', '#22c55e', '#3b82f6'],
-    });
+      try {
+        localStorage.removeItem('dcoine_pending_ref');
+      } catch {}
+
+      // New user successfully created and credited to referrer
+      onLoginSuccess(result.user, false);
+      onClose();
+
+      confetti({
+        particleCount: 80,
+        spread: 75,
+        colors: ['#f59e0b', '#22c55e', '#3b82f6'],
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Handle Forgot Password
@@ -177,7 +233,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   // Handle Admin Portal Step 1
-  const handleAdminStep1 = (e: React.FormEvent) => {
+  const handleAdminStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -186,22 +242,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const result = StorageService.loginUser(email.trim(), password.trim());
-    if (!result.success || !result.user) {
-      setErrorMsg('Admin account not found or invalid master password.');
-      return;
-    }
+    setBusy(true);
+    try {
+      const result = await UserSession.signInAdmin(email.trim(), password.trim());
+      if (!result.success || !result.user) {
+        setErrorMsg(result.error || 'Admin account not found or invalid master password.');
+        return;
+      }
 
-    if (result.user.role !== 'admin') {
-      setErrorMsg('Access denied. This account does not possess administrator credentials.');
-      return;
-    }
+      if (result.user.role !== 'admin') {
+        setErrorMsg('Access denied. This account does not possess administrator credentials.');
+        return;
+      }
 
-    // 2FA disabled for now; log in directly
-    StorageService.saveUser(result.user);
-    onLoginSuccess(result.user, true);
-    onClose();
-    confetti({ particleCount: 80, spread: 80 });
+      setPendingAdminUser(result.user);
+      setEmail(result.user.email);
+      setMode('admin_step2');
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Handle Admin Portal Step 2 (Google Authenticator TOTP)
@@ -214,21 +273,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const registry = StorageService.getUsersRegistry();
-    const adminUser = registry.find((u) => u.role === 'admin') || {
-      id: 'usr_admin_root',
-      username: 'Admin',
-      email: email.trim() || 'admin@dcoine.network',
-      referralCode: 'DCOIN-ROOT',
-      role: 'admin' as const,
-      twoFactorEnabled: true,
-      isMerchant: true,
-      merchantSecurityPledge: 5000,
-      kycStatus: 'verified' as const,
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-      createdAt: Date.now(),
-      lockedMinedBalance: 0,
-    };
+    const adminUser =
+      pendingAdminUser ||
+      StorageService.getUser() ||
+      StorageService.getUsersRegistry().find((u) => u.role === 'admin');
+
+    if (!adminUser || adminUser.role !== 'admin') {
+      setErrorMsg('Administrator session expired. Please sign in again.');
+      setMode('admin_step1');
+      return;
+    }
 
     StorageService.saveUser(adminUser);
     onLoginSuccess(adminUser, true);
@@ -329,9 +383,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition mt-2 cursor-pointer"
+              disabled={busy}
+              className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-md transition mt-2 cursor-pointer"
             >
-              Sign In to Account
+              {busy ? 'Signing In…' : 'Sign In to Account'}
             </button>
 
             <div className="pt-2 text-center text-xs text-slate-400">
@@ -457,9 +512,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold text-xs shadow-md transition mt-2 cursor-pointer"
+              disabled={busy}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-md transition mt-2 cursor-pointer"
             >
-              Sign Up &amp; Unlock Mining Pool
+              {busy ? 'Creating Account…' : 'Sign Up & Unlock Mining Pool'}
             </button>
 
             <div className="pt-1 text-center text-xs text-slate-400">
@@ -535,9 +591,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-red-500 hover:bg-red-400 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+              disabled={busy}
+              className="w-full py-3 rounded-2xl bg-red-500 hover:bg-red-400 disabled:opacity-60 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Continue to 2-Step Verification</span>
+              <span>{busy ? 'Verifying…' : 'Continue to 2-Step Verification'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button

@@ -1,0 +1,602 @@
+import { supabase } from './supabaseClient';
+import {
+  AppNotification,
+  MiningSession,
+  Referee,
+  TokenItem,
+  TransactionRecord,
+  UserProfile,
+  UserWallet,
+} from '../types';
+
+/**
+ * ServerSync keeps the local ledger (used by the UI for instant updates) in
+ * sync with Supabase. Supabase is the source of truth once a user is signed
+ * in with Supabase Auth; localStorage is only a cache.
+ */
+
+let authUserId: string | null = null;
+let hydratedUserId: string | null = null;
+let hydrating = false;
+
+const toIso = (ms: number | null | undefined): string | null =>
+  ms ? new Date(ms).toISOString() : null;
+
+const fromIso = (iso: string | null | undefined): number | null =>
+  iso ? new Date(iso).getTime() : null;
+
+const num = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+interface ProfileRow {
+  id: string;
+  username: string;
+  email: string;
+  referral_code: string;
+  referred_by: string | null;
+  role: string;
+  two_factor_enabled: boolean;
+  two_factor_secret: string | null;
+  is_merchant: boolean;
+  merchant_security_pledge: number;
+  kyc_status: string;
+  account_status: string;
+  avatar_url: string | null;
+  country: string | null;
+  preferred_currency: string | null;
+  locked_mined_balance: number;
+  created_at: string;
+}
+
+interface WalletRow {
+  id: string;
+  user_id: string;
+  name: string;
+  address: string;
+  mnemonic_phrase: string | null;
+  private_key: string | null;
+  network: string;
+  is_external: boolean;
+  is_native: boolean;
+  locked_balance: number;
+  provider: string;
+  created_at: string;
+}
+
+interface MiningRow {
+  user_id: string;
+  is_active: boolean;
+  start_time: string | null;
+  end_time: string | null;
+  base_rate_per_hour: number;
+  referral_rate_per_active_ref: number;
+  boost_multiplier: number;
+  boost_clicks: number;
+  last_boost_click_at?: string | null;
+  current_session_mined: number;
+  total_mined_lifetime: number;
+  locked_mined_balance: number;
+  last_claim_time: string | null;
+  consecutive_days: number;
+}
+
+interface BalanceRow {
+  token_id: string;
+  balance: number;
+  locked_balance: number;
+}
+
+interface TransactionRow {
+  id: string;
+  user_id: string;
+  type: string;
+  symbol: string;
+  amount: number;
+  fiat_value: number | null;
+  network: string;
+  hash: string;
+  from_address: string | null;
+  to_address: string | null;
+  status: string;
+  fee: number;
+  metadata: Record<string, any> | null;
+  created_at: string;
+}
+
+interface NotificationRow {
+  id: string;
+  user_id: string | null;
+  recipient_role: 'all' | 'user' | 'admin';
+  title: string;
+  message: string;
+  type: AppNotification['type'];
+  link_tab: string | null;
+  is_read: boolean;
+  is_marked: boolean;
+  created_at: string;
+}
+
+interface ReferralRow {
+  id: string;
+  referrer_id: string;
+  referee_user_id: string | null;
+  name: string;
+  email: string;
+  status: 'active' | 'idle';
+  dcoin_earned_bonus: number;
+  joined_at: string;
+}
+
+export interface ServerState {
+  profile: UserProfile;
+  wallets: UserWallet[];
+  tokens: TokenItem[];
+  transactions: TransactionRecord[];
+  miningSession: MiningSession;
+  notifications: AppNotification[];
+}
+
+export const ServerSync = {
+  setAuthUserId(id: string | null) {
+    authUserId = id;
+  },
+
+  getAuthUserId() {
+    return authUserId;
+  },
+
+  setHydrating(value: boolean) {
+    hydrating = value;
+  },
+
+  markHydrated(userId: string) {
+    hydratedUserId = userId;
+  },
+
+  canSync(userId?: string) {
+    if (!supabase || !authUserId) return false;
+    if (hydrating) return false;
+    return !userId || userId === authUserId;
+  },
+
+  async pushProfile(user: UserProfile): Promise<void> {
+    if (!this.canSync(user.id)) return;
+    try {
+      await supabase!.from('profiles').upsert(
+        {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          referral_code: user.referralCode,
+          referred_by: user.referredBy || null,
+          role: user.role === 'merchant' ? 'merchant' : user.role,
+          two_factor_enabled: user.twoFactorEnabled,
+          two_factor_secret: user.twoFactorSecret || null,
+          is_merchant: user.isMerchant,
+          merchant_security_pledge: user.merchantSecurityPledge || 0,
+          kyc_status:
+            user.kycStatus === 'pending' || user.kycStatus === 'verified'
+              ? user.kycStatus
+              : 'unverified',
+          account_status: user.status === 'suspended' ? 'suspended' : 'active',
+          avatar_url: user.avatarUrl || '',
+          country: user.country || 'United States',
+          preferred_currency: user.preferredCurrency || 'USD',
+          locked_mined_balance: user.lockedMinedBalance ?? 0,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    } catch {}
+  },
+
+  async pushWallets(userId: string, wallets: UserWallet[]): Promise<void> {
+    if (!this.canSync(userId) || wallets.length === 0) return;
+    try {
+      await supabase!.from('wallets').upsert(
+        wallets.map((w) => ({
+          id: w.id,
+          user_id: userId,
+          name: w.name,
+          address: w.address,
+          mnemonic_phrase: w.mnemonicPhrase || null,
+          private_key: w.privateKey || null,
+          network: w.network,
+          is_external: Boolean(w.isExternal),
+          is_native: Boolean(w.isNative),
+          locked_balance: w.lockedBalance ?? 0,
+          provider: w.provider || 'internal',
+          created_at: toIso(w.createdAt) || new Date().toISOString(),
+        })),
+        { onConflict: 'id' }
+      );
+    } catch {}
+  },
+
+  async pushTokenBalances(userId: string, tokens: TokenItem[]): Promise<void> {
+    // Never push balances before the server state has been hydrated for this
+    // user, otherwise a stale local cache could overwrite real balances.
+    if (hydratedUserId !== userId) return;
+    if (!this.canSync(userId) || tokens.length === 0) return;
+    try {
+      await supabase!.from('user_balances').upsert(
+        tokens.map((t) => ({
+          user_id: userId,
+          token_id: t.id,
+          balance: t.balance ?? 0,
+          locked_balance: t.lockedBalance ?? 0,
+          updated_at: new Date().toISOString(),
+        })),
+        { onConflict: 'user_id,token_id' }
+      );
+    } catch {}
+  },
+
+  async pushTransactions(userId: string, txs: TransactionRecord[]): Promise<void> {
+    if (!this.canSync(userId) || txs.length === 0) return;
+    try {
+      const rows = txs.slice(0, 500).map((tx) => ({
+        id: tx.id,
+        user_id: userId,
+        type: tx.type,
+        symbol: tx.symbol,
+        amount: tx.amount,
+        fiat_value: tx.fiatValue ?? null,
+        network: tx.network || 'dcoine',
+        hash: tx.hash,
+        from_address: tx.from || null,
+        to_address: tx.to || null,
+        status: tx.status,
+        fee: tx.fee ?? 0,
+        metadata: {
+          fromUserName: tx.fromUserName,
+          fromUserEmail: tx.fromUserEmail,
+          toUserName: tx.toUserName,
+          toUserEmail: tx.toUserEmail,
+          blockNumber: tx.blockNumber,
+          gasUsed: tx.gasUsed,
+        },
+        created_at: toIso(tx.timestamp) || new Date().toISOString(),
+      }));
+      await supabase!.from('transactions').upsert(rows, { onConflict: 'id' });
+    } catch {}
+  },
+
+  async pushMiningSession(userId: string, session: MiningSession): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('mining_sessions').upsert(
+        {
+          user_id: userId,
+          is_active: session.isActive,
+          start_time: toIso(session.startTime),
+          end_time: toIso(session.endTime),
+          base_rate_per_hour: session.baseRatePerHour,
+          referral_rate_per_active_ref: session.referralRatePerActiveRef ?? 0.004167,
+          boost_multiplier: session.boostMultiplier,
+          boost_clicks: session.boostClicks ?? 0,
+          last_boost_click_at: toIso(session.lastBoostClickAt ?? null),
+          current_session_mined: session.currentSessionMined,
+          total_mined_lifetime: session.totalMinedLifetime,
+          locked_mined_balance: session.lockedMinedBalance ?? 0,
+          last_claim_time: toIso(session.lastClaimTime),
+          consecutive_days: session.consecutiveDays,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+    } catch {}
+  },
+
+  async pushNotifications(userId: string, notifications: AppNotification[]): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      const own = notifications.filter(
+        (n) => n.recipientRole !== 'admin' && n.userId === userId
+      );
+      if (own.length > 0) {
+        await supabase!.from('notifications').upsert(
+          own.map((n) => ({
+            id: n.id,
+            user_id: userId,
+            recipient_role: 'user',
+            title: n.title,
+            message: n.message,
+            type: n.type,
+            link_tab: n.linkTab || null,
+            is_read: n.isRead,
+            is_marked: Boolean(n.isMarked),
+            created_at: toIso(n.createdAt) || new Date().toISOString(),
+          })),
+          { onConflict: 'id' }
+        );
+      }
+
+      // Remove server rows the user deleted locally (own notifications only)
+      const keepIds = own.map((n) => n.id);
+      if (keepIds.length > 0) {
+        await supabase!
+          .from('notifications')
+          .delete()
+          .eq('user_id', userId)
+          .not('id', 'in', `(${keepIds.join(',')})`);
+      } else {
+        await supabase!.from('notifications').delete().eq('user_id', userId);
+      }
+    } catch {}
+  },
+
+  async fetchServerState(userId: string, isAdmin = false): Promise<ServerState | null> {
+    if (!supabase) return null;
+    try {
+      const { data: profileRow, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle<ProfileRow>();
+      if (error || !profileRow) return null;
+
+      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes] =
+        await Promise.all([
+          supabase.from('wallets').select('*').eq('user_id', userId),
+          supabase
+            .from('mining_sessions')
+            .select('*')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(1),
+          supabase.from('user_balances').select('*').eq('user_id', userId),
+          supabase
+            .from('transactions')
+            .select('*')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(500),
+          supabase.from('referrals').select('*').eq('referrer_id', userId),
+          supabase
+            .from('notifications')
+            .select('*')
+            .or(`user_id.eq.${userId},user_id.is.null`)
+            .order('created_at', { ascending: false })
+            .limit(200),
+        ]);
+
+      const referees: Referee[] = ((referralRes.data || []) as ReferralRow[]).map((r) => ({
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        joinedAt: fromIso(r.joined_at) || Date.now(),
+        status: r.status,
+        dcoinEarnedBonus: num(r.dcoin_earned_bonus),
+      }));
+
+      const notifications: AppNotification[] = ((notifRes.data || []) as NotificationRow[])
+        .filter((n) => {
+          if (n.user_id) return n.user_id === userId;
+          if (n.recipient_role === 'admin') return isAdmin;
+          return n.recipient_role === 'user' || n.recipient_role === 'all';
+        })
+        .map(rowToNotification);
+
+      const balances = new Map<string, BalanceRow>(
+        ((balanceRes.data || []) as BalanceRow[]).map((b) => [b.token_id, b])
+      );
+
+      return {
+        profile: rowToProfile(profileRow, referees),
+        wallets: ((walletRes.data || []) as WalletRow[]).map(rowToWallet),
+        tokens: Array.from(balances.values()).map((b) => ({
+          id: b.token_id,
+          balance: num(b.balance),
+          lockedBalance: num(b.locked_balance),
+        })) as TokenItem[],
+        transactions: ((txRes.data || []) as TransactionRow[]).map(rowToTransaction),
+        miningSession: rowToMining(((miningRes.data || []) as MiningRow[])[0]),
+        notifications,
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async fetchNotifications(
+    userId: string,
+    isAdmin = false
+  ): Promise<AppNotification[] | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .or(`user_id.eq.${userId},user_id.is.null`)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error || !data) return null;
+      return (data as NotificationRow[])
+        .filter((n) => {
+          if (n.user_id) return n.user_id === userId;
+          if (n.recipient_role === 'admin') return isAdmin;
+          return n.recipient_role === 'user' || n.recipient_role === 'all';
+        })
+        .map(rowToNotification);
+    } catch {
+      return null;
+    }
+  },
+
+  async deleteServerAccount(): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { error } = await supabase.rpc('delete_own_account');
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  async deleteServerUser(userId: string): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { error } = await supabase.rpc('admin_delete_user', { p_user_id: userId });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  async broadcast(
+    title: string,
+    message: string,
+    role: 'all' | 'user' | 'admin',
+    type: AppNotification['type'],
+    linkTab?: string
+  ): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { error } = await supabase.rpc('broadcast_notification', {
+        p_title: title,
+        p_message: message,
+        p_role: role,
+        p_type: type,
+        p_link_tab: linkTab || null,
+      });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  async validateReferralRemote(
+    code: string
+  ): Promise<{ valid: boolean; referrerName?: string }> {
+    if (!supabase) return { valid: false };
+    try {
+      const { data, error } = await supabase.rpc('validate_referral_code', { p_code: code });
+      if (error || !Array.isArray(data) || data.length === 0) return { valid: false };
+      const row = data[0] as { valid: boolean; referrer_name: string };
+      return { valid: Boolean(row.valid), referrerName: row.referrer_name };
+    } catch {
+      return { valid: false };
+    }
+  },
+};
+
+function rowToProfile(row: ProfileRow, referees: Referee[]): UserProfile {
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    referralCode: row.referral_code,
+    referredBy: row.referred_by || undefined,
+    role: row.role === 'admin' ? 'admin' : row.role === 'merchant' ? 'merchant' : 'user',
+    twoFactorEnabled: Boolean(row.two_factor_enabled),
+    twoFactorSecret: row.two_factor_secret || undefined,
+    isMerchant: Boolean(row.is_merchant),
+    merchantSecurityPledge: num(row.merchant_security_pledge),
+    kycStatus:
+      row.kyc_status === 'pending' || row.kyc_status === 'verified'
+        ? row.kyc_status
+        : 'unverified',
+    avatarUrl: row.avatar_url || '',
+    country: row.country || 'United States',
+    preferredCurrency: row.preferred_currency || 'USD',
+    createdAt: fromIso(row.created_at) || Date.now(),
+    lockedMinedBalance: num(row.locked_mined_balance),
+    referees,
+    status: row.account_status === 'active' ? 'active' : 'suspended',
+  };
+}
+
+function rowToWallet(row: WalletRow): UserWallet {
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    mnemonicPhrase: row.mnemonic_phrase || undefined,
+    privateKey: row.private_key || undefined,
+    network: row.network as UserWallet['network'],
+    isExternal: row.is_external,
+    isNative: row.is_native,
+    lockedBalance: num(row.locked_balance),
+    provider: row.provider,
+    createdAt: fromIso(row.created_at) || Date.now(),
+  };
+}
+
+function rowToTransaction(row: TransactionRow): TransactionRecord {
+  const meta = row.metadata || {};
+  return {
+    id: row.id,
+    type: row.type as TransactionRecord['type'],
+    symbol: row.symbol,
+    amount: num(row.amount),
+    fiatValue: row.fiat_value === null ? undefined : num(row.fiat_value),
+    network: row.network,
+    hash: row.hash,
+    from: row.from_address || undefined,
+    to: row.to_address || undefined,
+    status: row.status as TransactionRecord['status'],
+    timestamp: fromIso(row.created_at) || Date.now(),
+    fee: num(row.fee),
+    fromUserName: meta.fromUserName,
+    fromUserEmail: meta.fromUserEmail,
+    toUserName: meta.toUserName,
+    toUserEmail: meta.toUserEmail,
+    blockNumber: meta.blockNumber,
+    gasUsed: meta.gasUsed,
+  };
+}
+
+function rowToMining(row?: MiningRow): MiningSession {
+  const fallback: MiningSession = {
+    isActive: false,
+    startTime: null,
+    endTime: null,
+    baseRatePerHour: 0.041667,
+    boostMultiplier: 1,
+    boostClicks: 0,
+    lastBoostClickAt: null,
+    currentSessionMined: 0,
+    totalMinedLifetime: 0,
+    lastClaimTime: null,
+    consecutiveDays: 0,
+    referralRatePerActiveRef: 0.004167,
+    lockedMinedBalance: 0,
+  };
+  if (!row) return fallback;
+  return {
+    isActive: Boolean(row.is_active),
+    startTime: fromIso(row.start_time),
+    endTime: fromIso(row.end_time),
+    baseRatePerHour: num(row.base_rate_per_hour, fallback.baseRatePerHour),
+    boostMultiplier: num(row.boost_multiplier, 1),
+    boostClicks: num(row.boost_clicks),
+    lastBoostClickAt: fromIso(row.last_boost_click_at),
+    currentSessionMined: num(row.current_session_mined),
+    totalMinedLifetime: num(row.total_mined_lifetime),
+    lastClaimTime: fromIso(row.last_claim_time),
+    consecutiveDays: num(row.consecutive_days),
+    referralRatePerActiveRef: num(
+      row.referral_rate_per_active_ref,
+      fallback.referralRatePerActiveRef
+    ),
+    lockedMinedBalance: num(row.locked_mined_balance),
+  };
+}
+
+function rowToNotification(n: NotificationRow): AppNotification {
+  return {
+    id: n.id,
+    recipientRole: n.recipient_role,
+    userId: n.user_id || undefined,
+    title: n.title,
+    message: n.message,
+    type: n.type,
+    linkTab: n.link_tab || undefined,
+    isRead: n.is_read,
+    isMarked: n.is_marked,
+    createdAt: fromIso(n.created_at) || Date.now(),
+  };
+}

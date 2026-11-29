@@ -21,9 +21,14 @@ import {
   Calendar,
   Layers,
   UserCheck,
+  Star,
+  Square,
+  CheckSquare,
+  Eraser,
 } from 'lucide-react';
 import { AppNotification, UserProfile } from '../types';
 import { StorageService } from '../services/storage';
+import { ServerSync } from '../services/serverSync';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -43,7 +48,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   const [notifications, setNotifications] = useState<AppNotification[]>(() =>
     StorageService.getNotifications()
   );
-  const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'user' | 'admin'>('all');
+  const [activeFilter, setActiveFilter] = useState<
+    'all' | 'unread' | 'marked' | 'user' | 'transaction'
+  >('all');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showBroadcastForm, setShowBroadcastForm] = useState(false);
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
 
@@ -90,8 +99,23 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     if (!isAdmin && n.recipientRole === 'admin') return false;
 
     if (activeFilter === 'unread') return !n.isRead;
-    if (activeFilter === 'admin') return n.recipientRole === 'admin';
-    if (activeFilter === 'user') return n.recipientRole === 'user' || n.recipientRole === 'all';
+    if (activeFilter === 'marked') return Boolean(n.isMarked);
+    if (activeFilter === 'user') {
+      // Signup / referral activity (admin inbox)
+      return (
+        n.linkTab === 'users' ||
+        /user|register|referral|referee|sign\s?up|invite/i.test(`${n.title} ${n.message}`)
+      );
+    }
+    if (activeFilter === 'transaction') {
+      return (
+        n.type === 'trade' ||
+        n.linkTab === 'transactions' ||
+        /transaction|deposit|withdraw|swap|trade|p2p|escrow|payment|payout/i.test(
+          `${n.title} ${n.message}`
+        )
+      );
+    }
     return true;
   });
 
@@ -123,7 +147,10 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   };
 
   const handleMarkAllAsRead = () => {
-    const updated = notifications.map((n) => ({ ...n, isRead: true }));
+    const visibleIds = new Set(visibleNotifications.map((n) => n.id));
+    const updated = notifications.map((n) =>
+      visibleIds.has(n.id) ? { ...n, isRead: true } : n
+    );
     setNotifications(updated);
     StorageService.saveNotifications(updated);
     if (selectedNotification) {
@@ -131,19 +158,73 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     }
   };
 
+  const handleToggleMarked = (id: string) => {
+    const updated = notifications.map((n) =>
+      n.id === id ? { ...n, isMarked: !n.isMarked } : n
+    );
+    setNotifications(updated);
+    StorageService.saveNotifications(updated);
+    if (selectedNotification && selectedNotification.id === id) {
+      setSelectedNotification({ ...selectedNotification, isMarked: !selectedNotification.isMarked });
+    }
+  };
+
   const handleDeleteNotification = (id: string) => {
     const updated = notifications.filter((n) => n.id !== id);
     setNotifications(updated);
+    StorageService.addClearedNotificationIds([id]);
     StorageService.saveNotifications(updated);
+    setSelectedIds((prev) => prev.filter((item) => item !== id));
     if (selectedNotification && selectedNotification.id === id) {
       setSelectedNotification(null);
     }
   };
 
   const handleClearAll = () => {
+    if (!confirm('Clear all notifications? This cannot be undone.')) return;
+    StorageService.addClearedNotificationIds(notifications.map((n) => n.id));
     setNotifications([]);
     StorageService.saveNotifications([]);
     setSelectedNotification(null);
+    setSelectedIds([]);
+    setSelectionMode(false);
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allVisibleSelected =
+    visibleNotifications.length > 0 &&
+    visibleNotifications.every((n) => selectedIds.includes(n.id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) =>
+        prev.filter((id) => !visibleNotifications.some((n) => n.id === id))
+      );
+    } else {
+      setSelectedIds((prev) => [
+        ...new Set([...prev, ...visibleNotifications.map((n) => n.id)]),
+      ]);
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    if (selectedIds.length === 0) return;
+    if (!confirm(`Delete ${selectedIds.length} selected notification(s)?`)) return;
+    const selected = new Set(selectedIds);
+    const updated = notifications.filter((n) => !selected.has(n.id));
+    StorageService.addClearedNotificationIds(selectedIds);
+    setNotifications(updated);
+    StorageService.saveNotifications(updated);
+    setSelectedIds([]);
+    setSelectionMode(false);
+    if (selectedNotification && selected.has(selectedNotification.id)) {
+      setSelectedNotification(null);
+    }
   };
 
   const handleSendBroadcast = (e: React.FormEvent) => {
@@ -158,6 +239,15 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       linkTab: newLinkTab.trim() || undefined,
       isRead: false,
     });
+
+    // Push to Supabase so users on other devices receive it too.
+    void ServerSync.broadcast(
+      newTitle.trim(),
+      newMessage.trim(),
+      newRole,
+      newType,
+      newLinkTab.trim() || undefined
+    );
 
     setNotifications(StorageService.getNotifications());
     setNewTitle('');
@@ -381,6 +471,23 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                   <span>{selectedNotification.isRead ? 'Mark as Unread' : 'Mark as Read'}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => handleToggleMarked(selectedNotification.id)}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                    selectedNotification.isMarked
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
+                  }`}
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      selectedNotification.isMarked ? 'fill-amber-400 text-amber-400' : ''
+                    }`}
+                  />
+                  <span>{selectedNotification.isMarked ? 'Unmark' : 'Mark'}</span>
+                </button>
+
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -490,7 +597,9 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             {/* Filter Toolbar */}
             <div className="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs gap-2">
               <div className="flex items-center gap-1 overflow-x-auto">
-                {(['all', 'unread', 'user', ...(isAdmin ? ['admin'] : [])] as const).map((filter) => (
+                {(
+                  ['all', 'unread', 'marked', ...(isAdmin ? ['user', 'transaction'] : [])] as const
+                ).map((filter) => (
                   <button
                     key={filter}
                     type="button"
@@ -520,15 +629,60 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                 {notifications.length > 0 && (
                   <button
                     type="button"
-                    onClick={handleClearAll}
-                    className="text-[11px] text-slate-500 hover:text-rose-400 transition cursor-pointer"
-                    title="Clear all notifications"
+                    onClick={() => {
+                      setSelectionMode((prev) => !prev);
+                      setSelectedIds([]);
+                    }}
+                    className={`text-[11px] flex items-center gap-1 transition cursor-pointer font-medium ${
+                      selectionMode
+                        ? 'text-rose-400 hover:text-rose-300'
+                        : 'text-slate-500 hover:text-rose-400'
+                    }`}
+                    title="Clear all or select notifications to delete"
                   >
-                    Clear all
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>{selectionMode ? 'Cancel clear' : 'Clear'}</span>
                   </button>
                 )}
               </div>
             </div>
+
+            {/* Selective deletion action bar */}
+            {selectionMode && (
+              <div className="px-4 py-2 bg-rose-500/5 border-b border-rose-500/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  className="flex items-center gap-1.5 text-slate-300 hover:text-white font-semibold cursor-pointer"
+                >
+                  {allVisibleSelected ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5" />
+                  )}
+                  <span>{allVisibleSelected ? 'Deselect all' : 'Select all'}</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDeleteSelected}
+                    disabled={selectedIds.length === 0}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-rose-300 border border-rose-500/30 font-bold flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete selected ({selectedIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearAll}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-semibold"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Notification List */}
             <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
@@ -545,15 +699,38 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                     <div
                       key={n.id}
                       onClick={() => {
+                        if (selectionMode) {
+                          toggleSelected(n.id);
+                          return;
+                        }
                         handleMarkAsRead(n.id);
                         setSelectedNotification(n);
                       }}
                       className={`p-3.5 rounded-2xl border transition relative flex items-start gap-3 cursor-pointer group ${
-                        n.isRead
+                        selectedIds.includes(n.id)
+                          ? 'bg-rose-500/10 border-rose-500/40 ring-1 ring-rose-500/40'
+                          : n.isRead
                           ? 'bg-slate-950/60 border-slate-800/60 hover:border-slate-700 opacity-85'
                           : 'bg-slate-950 border-amber-500/30 shadow-md hover:border-amber-500/50'
                       }`}
                     >
+                      {selectionMode && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelected(n.id);
+                          }}
+                          className="mt-1 shrink-0 text-slate-400 hover:text-amber-400"
+                          title={selectedIds.includes(n.id) ? 'Deselect' : 'Select'}
+                        >
+                          {selectedIds.includes(n.id) ? (
+                            <CheckSquare className="w-4 h-4 text-rose-400" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
                       <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 shrink-0 mt-0.5">
                         {getNotificationIcon(n.type)}
                       </div>
@@ -623,17 +800,34 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteNotification(n.id);
-                        }}
-                        className="text-slate-600 hover:text-rose-400 p-1 shrink-0 transition cursor-pointer"
-                        title="Delete notification"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex flex-col items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleMarked(n.id);
+                          }}
+                          className={`p-1 transition cursor-pointer ${
+                            n.isMarked
+                              ? 'text-amber-400 hover:text-amber-300'
+                              : 'text-slate-600 hover:text-amber-400'
+                          }`}
+                          title={n.isMarked ? 'Remove mark' : 'Mark notification'}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${n.isMarked ? 'fill-amber-400' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteNotification(n.id);
+                          }}
+                          className="text-slate-600 hover:text-rose-400 p-1 transition cursor-pointer"
+                          title="Delete notification"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
