@@ -7,6 +7,7 @@ export type NetworkId =
   | 'arbitrum'
   | 'base'
   | 'sidra'
+  | 'tron'
   | (string & {});
 
 export interface BlockchainNetwork {
@@ -52,6 +53,11 @@ export interface UserWallet {
   isNative?: boolean; // Platform native DC wallet
   lockedBalance?: number; // Mined DC locked permanently in native wallet
   isAuthorized?: boolean; // Real Web3 provider authorized
+  /**
+   * One wallet supports every chain. EVM chains share `address`; non-EVM
+   * families store their derived receiving address here (solana, tron).
+   */
+  chainAddresses?: Record<string, string>;
 }
 
 export interface MiningSession {
@@ -91,6 +97,11 @@ export interface UserProfile {
   twoFactorSecret?: string;
   isMerchant: boolean;
   merchantSecurityPledge: number;
+  /** Lifecycle of the merchant application (separate from the approved flag). */
+  merchantStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+  merchantApplicationId?: string;
+  merchantBusinessName?: string;
+  merchantFeeDiscountPercent?: number;
   kycStatus: 'unverified' | 'pending' | 'verified';
   avatarUrl: string;
   country?: string;
@@ -134,6 +145,31 @@ export interface P2POrder {
   sellerName?: string;
   sellerEmail?: string;
   sellerPhone?: string;
+  /** Settlement chain of the advertised asset when it exists on multiple chains. */
+  network?: NetworkId;
+}
+
+export type MerchantApplicationStatus = 'pending' | 'approved' | 'rejected';
+
+/** Real merchant onboarding request reviewed by an administrator. */
+export interface MerchantApplication {
+  id: string;
+  userId: string;
+  username: string;
+  email: string;
+  businessName: string;
+  country: string;
+  contactPhone: string;
+  telegram?: string;
+  paymentMethods: string[];
+  monthlyVolumeUsd: number;
+  securityPledgeUsdt: number;
+  experience: string;
+  status: MerchantApplicationStatus;
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: number;
+  submittedAt: number;
 }
 
 export interface P2PTrade {
@@ -153,6 +189,8 @@ export interface P2PTrade {
   escrowLockedAt: number;
   expiresAt: number;
   escrowTxHash: string;
+  /** Settlement chain of the traded asset when it exists on multiple chains. */
+  network?: NetworkId;
   messages: Array<{
     id: string;
     sender: string;

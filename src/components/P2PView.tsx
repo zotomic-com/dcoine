@@ -24,8 +24,17 @@ import {
   User,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { P2POrder, P2PTrade, PlatformCommissionConfig, TokenItem, UserProfile } from '../types';
+import {
+  MerchantApplication,
+  NetworkId,
+  P2POrder,
+  P2PTrade,
+  PlatformCommissionConfig,
+  TokenItem,
+  UserProfile,
+} from '../types';
 import { StorageService } from '../services/storage';
+import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
 
 interface P2PViewProps {
@@ -36,6 +45,44 @@ interface P2PViewProps {
   onUpdateTokens: (tokens: TokenItem[]) => void;
   onUpdateUser: (user: UserProfile) => void;
 }
+
+const FIAT_OPTIONS = ['USD', 'EUR', 'GBP', 'INR', 'BDT', 'CAD', 'USDT'] as const;
+type P2PFiat = (typeof FIAT_OPTIONS)[number];
+
+const FIAT_RATES: Record<string, number> = {
+  USD: 1,
+  USDT: 1,
+  EUR: 0.92,
+  GBP: 0.79,
+  INR: 86,
+  BDT: 122,
+  CAD: 1.37,
+};
+
+const fiatRateFor = (fiat: string): number => FIAT_RATES[fiat] || 1;
+
+const shortNetworkName = (network?: NetworkId): string => {
+  switch (network) {
+    case 'bsc':
+      return 'BEP20';
+    case 'tron':
+      return 'TRC20';
+    case 'ethereum':
+      return 'ERC20';
+    case 'polygon':
+      return 'Polygon';
+    case 'arbitrum':
+      return 'Arbitrum';
+    case 'base':
+      return 'Base';
+    case 'sidra':
+      return 'Sidra';
+    case 'solana':
+      return 'Solana';
+    default:
+      return '';
+  }
+};
 
 export const P2PView: React.FC<P2PViewProps> = ({
   user,
@@ -53,7 +100,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   );
   const [tradeType, setTradeType] = useState<'buy' | 'sell'>('buy');
   const [selectedCrypto, setSelectedCrypto] = useState<string>('');
-  const [selectedFiat, setSelectedFiat] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'BDT' | 'CAD'>('USD');
+  const [selectedFiat, setSelectedFiat] = useState<P2PFiat>('USD');
   const [sortFilter, setSortFilter] = useState<'best_price' | 'fastest' | 'success_rate' | 'liquidity'>('best_price');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -69,15 +116,23 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [tradeChatMessage, setTradeChatMessage] = useState('');
   const [escrowTimeLeft, setEscrowTimeLeft] = useState(900); // 15 mins in sec
 
-  // Create / Edit Ad Order Modal - initialized with user's top wallet token
-  const defaultTokenSymbol = tokens[0]?.symbol || 'USDT';
-  const defaultTokenPrice = tokens[0]?.priceUsd ? tokens[0].priceUsd.toString() : '';
+  // Create / Edit Ad Order Modal - initialized with a tradable token (DC excluded)
+  const adTokenPool = tokens.filter((t) => t.id !== 'dcoin');
+  const defaultToken =
+    adTokenPool.find((t) => t.symbol === 'USDT' && t.network === 'bsc') ||
+    adTokenPool.find((t) => t.balance > 0) ||
+    adTokenPool[0] ||
+    tokens[0];
+  const defaultTokenSymbol = defaultToken?.symbol || 'USDT';
+  const defaultTokenPrice = defaultToken?.priceUsd ? defaultToken.priceUsd.toString() : '';
 
   const [showCreateAdModal, setShowCreateAdModal] = useState(false);
   const [adForm, setAdForm] = useState({
     type: 'sell' as 'buy' | 'sell',
+    cryptoId: defaultToken?.id || 'usdt-bsc',
     crypto: defaultTokenSymbol,
-    fiat: 'USD' as 'USD' | 'EUR' | 'GBP' | 'INR' | 'BDT' | 'CAD',
+    network: (defaultToken?.network || 'bsc') as NetworkId,
+    fiat: 'USD' as P2PFiat,
     price: defaultTokenPrice,
     minLimit: '50',
     maxLimit: '2000',
@@ -86,40 +141,109 @@ export const P2PView: React.FC<P2PViewProps> = ({
     terms: 'Instant release once payment is reflected. Please upload screenshot.',
   });
 
-  // P2P Wallet transfer state
-  const [transferToken, setTransferToken] = useState<string>('USDT');
-  const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() => ({
-    USDT: 0,
-    DCOIN: 0,
-    BTC: 0,
-    ETH: 0,
-  }));
+  // P2P Wallet transfer state (balances keyed by token id so USDT variants stay separate)
+  const p2pTradableTokens = adTokenPool;
+  const defaultTransferToken =
+    p2pTradableTokens.find((t) => t.symbol === 'USDT' && t.network === 'bsc') ||
+    p2pTradableTokens.find((t) => t.symbol === 'USDT') ||
+    p2pTradableTokens[0] ||
+    tokens[0];
+  const [transferTokenId, setTransferTokenId] = useState<string>(
+    defaultTransferToken?.id || 'usdt-bsc'
+  );
+  const [transferChain, setTransferChain] = useState<NetworkId>(
+    defaultTransferToken?.network || 'bsc'
+  );
+  const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() =>
+    StorageService.getP2PBalances(user.id)
+  );
   const [transferAmount, setTransferAmount] = useState('');
   const [transferDirection, setTransferDirection] = useState<'to_p2p' | 'to_spot'>('to_p2p');
 
-  // Token collections connected directly to active user wallet
-  const tokensWithBalance = tokens.filter((t) => t.balance > 0);
-  const otherTokens = tokens.filter((t) => !t.balance || t.balance <= 0);
-
-  // Selected token details for the ad form
-  const selectedAdToken = tokens.find(
-    (t) => t.symbol.toUpperCase() === adForm.crypto.toUpperCase()
-  ) || {
-    id: 'custom-token',
-    symbol: adForm.crypto,
-    name: adForm.crypto,
-    network: 'dcoine' as const,
-    decimals: 18,
-    balance: 0,
-    priceUsd: 0,
-    change24h: 0,
+  const allNetworks = StorageService.getAllNetworks();
+  const networkLabel = (id: NetworkId): string => {
+    const n = allNetworks.find((net) => net.id === id);
+    const ticker = shortNetworkName(id);
+    if (!n) return id;
+    return ticker ? `${n.name} (${ticker})` : n.name;
   };
+
+  const transferCoinOptions = p2pTradableTokens.filter((t) => t.network === transferChain);
+  const transferChainOptions = Array.from(new Set(p2pTradableTokens.map((t) => t.network)))
+    .map((id) => ({ id, label: networkLabel(id) }))
+    .filter((entry) => Boolean(entry.id));
+  const transferToken =
+    p2pTradableTokens.find((t) => t.id === transferTokenId && t.network === transferChain) ||
+    transferCoinOptions[0] ||
+    p2pTradableTokens.find((t) => t.id === transferTokenId) ||
+    p2pTradableTokens[0] ||
+    tokens[0];
+  const spotTransferBalance =
+    tokens.find((t) => t.id === transferToken?.id)?.balance || 0;
+  const p2pTransferBalance = transferToken ? p2pBalance[transferToken.id] || 0 : 0;
+
+  // Token collections connected directly to active user wallet
+  const tokensWithBalance = p2pTradableTokens.filter((t) => t.balance > 0);
+  const otherTokens = p2pTradableTokens.filter((t) => !t.balance || t.balance <= 0);
+
+  // Selected token details for the ad form (by token id so chains stay distinct)
+  const selectedAdToken =
+    tokens.find((t) => t.id === adForm.cryptoId) ||
+    tokens.find(
+      (t) => t.symbol.toUpperCase() === adForm.crypto.toUpperCase() && t.network === adForm.network
+    ) ||
+    tokens.find((t) => t.symbol.toUpperCase() === adForm.crypto.toUpperCase()) || {
+      id: 'custom-token',
+      symbol: adForm.crypto,
+      name: adForm.crypto,
+      network: adForm.network || ('dcoine' as const),
+      decimals: 18,
+      balance: 0,
+      priceUsd: 0,
+      change24h: 0,
+    };
 
   // Available cryptos for market filtering (including all user wallet tokens & custom coins)
   // kept for the ad form; the coin filter row itself was removed by product request.
 
-  // Merchant Application
+  // Merchant Application (real pending / approved / rejected workflow)
   const [showMerchantApplyModal, setShowMerchantApplyModal] = useState(false);
+  const [merchantApp, setMerchantApp] = useState<MerchantApplication | null>(() =>
+    StorageService.getMerchantApplicationForUser(user.id)
+  );
+  const [merchantSubmitting, setMerchantSubmitting] = useState(false);
+  const [merchantError, setMerchantError] = useState<string | null>(null);
+  const [merchantForm, setMerchantForm] = useState({
+    businessName: user.merchantBusinessName || `${user.username} Trading`,
+    country: '',
+    contactPhone: '',
+    telegram: '',
+    paymentMethods: 'Bank Transfer, Wise',
+    monthlyVolumeUsd: '5000',
+    securityPledgeUsdt: '500',
+    experience: '',
+  });
+  const merchantStatus =
+    merchantApp?.status || user.merchantStatus || (user.isMerchant ? 'approved' : 'none');
+
+  // Pull the real application state from the server on mount.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const apps = await ServerSync.fetchMerchantApplications();
+      if (cancelled || !apps) return;
+      const own = apps
+        .filter((a) => a.userId === user.id)
+        .sort((a, b) => b.submittedAt - a.submittedAt)[0];
+      if (!own) return;
+      const others = StorageService.getMerchantApplications().filter((a) => a.id !== own.id);
+      StorageService.saveMerchantApplications([own, ...others]);
+      setMerchantApp(own);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
 
   // Helper to broadcast P2P updates across browser tabs and live client sessions
   const broadcastP2PUpdate = (type: 'ORDERS_UPDATED' | 'TRADE_UPDATED', payload: any) => {
@@ -268,6 +392,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
       escrowLockedAt: Date.now(),
       expiresAt: Date.now() + 15 * 60 * 1000,
       escrowTxHash: generateTxHash(),
+      network: targetOrderForTrade.network,
       messages: [
         {
           id: 'msg-sys-1',
@@ -353,17 +478,25 @@ export const P2PView: React.FC<P2PViewProps> = ({
     setTrades(updatedTrades);
     broadcastP2PUpdate('TRADE_UPDATED', finished);
 
-    // Credit P2P Balance
-    const sym = trade.cryptoSymbol;
-    setP2PBalance((prev) => ({
-      ...prev,
-      [sym]: parseFloat(((prev[sym] || 0) + trade.cryptoAmount).toFixed(4)),
-    }));
+    // Credit the buyer's P2P escrow balance, keyed by the exact token id.
+    const releasedToken =
+      tokens.find(
+        (t) => t.symbol === trade.cryptoSymbol && (!trade.network || t.network === trade.network)
+      ) || tokens.find((t) => t.symbol === trade.cryptoSymbol);
+    const balanceKey = releasedToken?.id || trade.cryptoSymbol;
+    setP2PBalance((prev) => {
+      const next = {
+        ...prev,
+        [balanceKey]: parseFloat(((prev[balanceKey] || 0) + trade.cryptoAmount).toFixed(4)),
+      };
+      StorageService.saveP2PBalances(next, user.id);
+      return next;
+    });
 
-    // Also credit user's spot wallet tokens if user is the buyer
+    // Also credit the buyer's spot wallet token if the user is the buyer.
     if (trade.buyerId === user.id) {
       const updatedTokens = tokens.map((t) =>
-        t.symbol === trade.cryptoSymbol
+        t.id === releasedToken?.id
           ? { ...t, balance: parseFloat((t.balance + trade.cryptoAmount).toFixed(4)) }
           : t
       );
@@ -372,18 +505,17 @@ export const P2PView: React.FC<P2PViewProps> = ({
     }
 
     // Save transaction
-    const p2pToken = tokens.find((t) => t.symbol === trade.cryptoSymbol);
     StorageService.addTransaction({
       id: `tx-p2p-${Date.now()}`,
       type: 'p2p_buy',
       symbol: trade.cryptoSymbol,
       amount: trade.cryptoAmount,
       fiatValue: trade.fiatAmount,
-      network: p2pToken?.network || 'dcoine',
+      network: trade.network || releasedToken?.network || 'dcoine',
       hash: trade.escrowTxHash,
       status: 'completed',
       timestamp: Date.now(),
-      chain: p2pToken?.network || 'dcoine',
+      chain: trade.network || releasedToken?.network || 'dcoine',
     });
 
     confetti({
@@ -456,8 +588,14 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const sellerPrice = parseFloat(adForm.price);
     if (!Number.isFinite(sellerPrice) || sellerPrice <= 0) {
       alert(
-        `Set your own ${adForm.fiat} price for ${adForm.crypto}. SDA and DCOIN have no official market price — the P2P seller defines it.`
+        `Set your own ${adForm.fiat} price for ${adForm.crypto}. SDA and other unlisted tokens have no official market price — the P2P seller defines it.`
       );
+      return;
+    }
+    const adToken =
+      tokens.find((t) => t.id === adForm.cryptoId) || selectedAdToken;
+    if (adToken.id === 'dcoin') {
+      alert('DC is the platform coin and is not tradable on P2P until public listing.');
       return;
     }
     const newOrder: P2POrder = {
@@ -467,13 +605,14 @@ export const P2PView: React.FC<P2PViewProps> = ({
       merchantName: user.username,
       merchantRating: 100,
       completedOrdersCount: 1,
-      cryptoSymbol: adForm.crypto,
+      cryptoSymbol: adToken.symbol,
+      network: adToken.network,
       fiatCurrency: adForm.fiat,
       price: sellerPrice,
       minLimit: parseFloat(adForm.minLimit) || 10,
       maxLimit: parseFloat(adForm.maxLimit) || 1000,
       availableAmount: parseFloat(adForm.availableAmount) || 100,
-      paymentMethods: adForm.paymentMethods.split(',').map((p) => p.trim()),
+      paymentMethods: adForm.paymentMethods.split(',').map((p) => p.trim()).filter(Boolean),
       terms: adForm.terms,
       status: 'active',
       avgReleaseTimeMinutes: 2.0,
@@ -486,6 +625,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     StorageService.logActivity('p2p_ad', `P2P ad created · ${newOrder.type} ${newOrder.cryptoSymbol}`, {
       orderId: newOrder.id,
       crypto: newOrder.cryptoSymbol,
+      network: newOrder.network,
       fiat: newOrder.fiatCurrency,
       price: newOrder.price,
       minLimit: newOrder.minLimit,
@@ -512,37 +652,45 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const handleWalletTransfer = (e: React.FormEvent) => {
     e.preventDefault();
     const amt = parseFloat(transferAmount);
-    if (isNaN(amt) || amt <= 0) return;
+    if (!Number.isFinite(amt) || amt <= 0) return;
 
-    const tokenObj = tokens.find((t) => t.symbol === transferToken);
+    const tokenObj = tokens.find((t) => t.id === transferToken?.id);
+    if (!tokenObj) return;
 
     if (transferDirection === 'to_p2p') {
-      if (!tokenObj || tokenObj.balance < amt) {
-        alert(`Insufficient ${transferToken} balance in spot wallet.`);
+      if (tokenObj.balance < amt) {
+        alert(`Insufficient ${tokenObj.symbol} balance in spot wallet.`);
         return;
       }
-      // Deduct from spot
       const updatedTokens = tokens.map((t) =>
-        t.symbol === transferToken ? { ...t, balance: parseFloat((t.balance - amt).toFixed(4)) } : t
+        t.id === tokenObj.id ? { ...t, balance: parseFloat((t.balance - amt).toFixed(6)) } : t
       );
       onUpdateTokens(updatedTokens);
       StorageService.saveTokens(updatedTokens);
-      setP2PBalance((prev) => ({
-        ...prev,
-        [transferToken]: (prev[transferToken] || 0) + amt,
-      }));
+      setP2PBalance((prev) => {
+        const next = {
+          ...prev,
+          [tokenObj.id]: parseFloat(((prev[tokenObj.id] || 0) + amt).toFixed(6)),
+        };
+        StorageService.saveP2PBalances(next, user.id);
+        return next;
+      });
     } else {
-      const currentP2P = p2pBalance[transferToken] || 0;
+      const currentP2P = p2pBalance[tokenObj.id] || 0;
       if (currentP2P < amt) {
-        alert(`Insufficient ${transferToken} balance in P2P escrow wallet.`);
+        alert(`Insufficient ${tokenObj.symbol} balance in P2P escrow wallet.`);
         return;
       }
-      setP2PBalance((prev) => ({
-        ...prev,
-        [transferToken]: parseFloat((currentP2P - amt).toFixed(4)),
-      }));
+      setP2PBalance((prev) => {
+        const next = {
+          ...prev,
+          [tokenObj.id]: parseFloat((currentP2P - amt).toFixed(6)),
+        };
+        StorageService.saveP2PBalances(next, user.id);
+        return next;
+      });
       const updatedTokens = tokens.map((t) =>
-        t.symbol === transferToken ? { ...t, balance: parseFloat((t.balance + amt).toFixed(4)) } : t
+        t.id === tokenObj.id ? { ...t, balance: parseFloat((t.balance + amt).toFixed(6)) } : t
       );
       onUpdateTokens(updatedTokens);
       StorageService.saveTokens(updatedTokens);
@@ -552,22 +700,73 @@ export const P2PView: React.FC<P2PViewProps> = ({
     confetti({ particleCount: 30 });
   };
 
-  // Merchant Application
-  const handleApplyMerchant = () => {
+  // Merchant application submission (creates a real pending request for admin review)
+  const handleSubmitMerchantApplication = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMerchantError(null);
+
+    if (merchantStatus === 'pending') {
+      setMerchantError('Your application is already awaiting admin review.');
+      return;
+    }
+    if (!merchantForm.businessName.trim() || !merchantForm.country.trim() || !merchantForm.contactPhone.trim()) {
+      setMerchantError('Business name, country and contact phone are required.');
+      return;
+    }
+
+    setMerchantSubmitting(true);
+    const app: MerchantApplication = {
+      id: `merchant-${user.id}-${Date.now()}`,
+      userId: user.id,
+      username: user.username,
+      email: user.email,
+      businessName: merchantForm.businessName.trim(),
+      country: merchantForm.country.trim(),
+      contactPhone: merchantForm.contactPhone.trim(),
+      telegram: merchantForm.telegram.trim() || undefined,
+      paymentMethods: merchantForm.paymentMethods
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean),
+      monthlyVolumeUsd: parseFloat(merchantForm.monthlyVolumeUsd) || 0,
+      securityPledgeUsdt: parseFloat(merchantForm.securityPledgeUsdt) || 500,
+      experience: merchantForm.experience.trim(),
+      status: 'pending',
+      submittedAt: Date.now(),
+    };
+
+    StorageService.upsertMerchantApplication(app);
+    setMerchantApp(app);
+
     const updatedUser: UserProfile = {
       ...user,
-      isMerchant: true,
-      merchantSecurityPledge: 500,
+      isMerchant: false,
+      merchantStatus: 'pending',
+      merchantApplicationId: app.id,
+      merchantBusinessName: app.businessName,
     };
     onUpdateUser(updatedUser);
     StorageService.saveUser(updatedUser);
-    setShowMerchantApplyModal(false);
 
-    confetti({
-      particleCount: 80,
-      spread: 80,
+    StorageService.logActivity('merchant_application', 'Merchant application submitted', {
+      applicationId: app.id,
+      businessName: app.businessName,
+      country: app.country,
+      monthlyVolumeUsd: app.monthlyVolumeUsd,
+      securityPledgeUsdt: app.securityPledgeUsdt,
     });
+
+    setMerchantSubmitting(false);
+    setShowMerchantApplyModal(false);
+    confetti({ particleCount: 60, spread: 70 });
   };
+
+  // Real P2P profile metrics — no fabricated counters.
+  const myTrades = trades.filter((t) => t.buyerId === user.id || t.sellerId === user.id);
+  const completedTrades = myTrades.filter((t) => t.status === 'released');
+  const completionRate =
+    myTrades.length > 0 ? Math.round((completedTrades.length / myTrades.length) * 100) : 0;
+  const myActiveAds = orders.filter((o) => o.userId === user.id && o.status === 'active').length;
 
   return (
     <div className="space-y-4 pb-24 max-w-4xl mx-auto px-3 sm:px-4">
@@ -658,7 +857,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                 onChange={(e) => setSelectedFiat(e.target.value as any)}
                 className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
               >
-                {['USD', 'EUR', 'GBP', 'INR', 'BDT', 'CAD'].map((fiat) => (
+                {FIAT_OPTIONS.map((fiat) => (
                   <option key={fiat} value={fiat}>
                     {fiat}
                   </option>
@@ -751,6 +950,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         Available:{' '}
                         <span className="font-mono text-slate-200 font-semibold">
                           {order.availableAmount.toLocaleString()} {order.cryptoSymbol}
+                          {order.network ? ` · ${shortNetworkName(order.network)}` : ''}
                         </span>
                       </div>
                       <div className="text-slate-400">
@@ -876,6 +1076,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       }`}
                     >
                       {ord.type} {ord.cryptoSymbol}
+                      {ord.network ? ` · ${shortNetworkName(ord.network)}` : ''}
                     </span>
                     <span className="font-mono font-bold text-white">
                       {ord.price} {ord.fiatCurrency}
@@ -916,17 +1117,30 @@ export const P2PView: React.FC<P2PViewProps> = ({
             <h2 className="text-base font-bold text-white">P2P Escrow Funding Wallet</h2>
             <p className="text-xs text-slate-400">
               Balances stored here are segregated for instantaneous P2P trading and escrow locking.
+              Move funds from your spot wallet to trade, and back when you are done.
             </p>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {['USDT', 'DCOIN', 'BTC', 'ETH'].map((sym) => (
-                <div key={sym} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
-                  <span className="text-[11px] text-slate-400 font-medium block">{sym} Escrow</span>
-                  <div className="text-base sm:text-lg font-bold font-mono text-white mt-1">
-                    {(p2pBalance[sym] || 0).toLocaleString()} <span className="text-[10px] text-amber-400">{sym}</span>
+              {transferCoinOptions.length === 0 ? (
+                <p className="col-span-full text-xs text-slate-400">
+                  No supported tokens on this chain yet.
+                </p>
+              ) : (
+                transferCoinOptions.map((t) => (
+                  <div key={t.id} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                    <span className="text-[11px] text-slate-400 font-medium block">
+                      {t.symbol} Escrow
+                    </span>
+                    <div className="text-base sm:text-lg font-bold font-mono text-white mt-1">
+                      {(p2pBalance[t.id] || 0).toLocaleString()}{' '}
+                      <span className="text-[10px] text-amber-400">{t.symbol}</span>
+                    </div>
+                    <span className="text-[10px] text-slate-500">
+                      {shortNetworkName(t.network) || t.network}
+                    </span>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             {/* Transfer form */}
@@ -949,64 +1163,80 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="text-xs text-slate-400 block mb-1">Select Wallet Token</label>
+                  <label className="text-xs text-slate-400 block mb-1">Chain / Network</label>
                   <select
-                    value={transferToken}
-                    onChange={(e) => setTransferToken(e.target.value)}
+                    value={transferChain}
+                    onChange={(e) => {
+                      const id = e.target.value as NetworkId;
+                      setTransferChain(id);
+                      const first = p2pTradableTokens.find((t) => t.network === id);
+                      if (first) setTransferTokenId(first.id);
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
                   >
-                    {tokens.map((t) => (
-                      <option key={t.id} value={t.symbol}>
-                        {t.symbol} — {t.name} (Spot Bal: {t.balance.toLocaleString()})
+                    {transferChainOptions.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1 text-xs text-slate-400">
-                    <span>Transfer Amount</span>
-                    <span className="text-[10px] text-slate-400">
-                      Avail:{' '}
-                      <strong className="text-amber-300 font-mono">
-                        {transferDirection === 'to_p2p'
-                          ? (tokens.find((t) => t.symbol === transferToken)?.balance || 0).toLocaleString()
-                          : (p2pBalance[transferToken] || 0).toLocaleString()}{' '}
-                        {transferToken}
-                      </strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        type="number"
-                        step="any"
-                        value={transferAmount}
-                        onChange={(e) => setTransferAmount(e.target.value)}
-                        placeholder={`Amount in ${transferToken}`}
-                        className="w-full pl-3.5 pr-12 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const maxAmt =
-                            transferDirection === 'to_p2p'
-                              ? tokens.find((t) => t.symbol === transferToken)?.balance || 0
-                              : p2pBalance[transferToken] || 0;
-                          setTransferAmount(maxAmt.toString());
-                        }}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-amber-400 hover:text-amber-300"
-                      >
-                        MAX
-                      </button>
-                    </div>
+                  <label className="text-xs text-slate-400 block mb-1">Select Token</label>
+                  <select
+                    value={transferToken?.id || ''}
+                    onChange={(e) => setTransferTokenId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {transferCoinOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.symbol} — {t.name} (Spot Bal: {t.balance.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1 text-xs text-slate-400">
+                  <span>Transfer Amount</span>
+                  <span className="text-[10px] text-slate-400">
+                    Avail:{' '}
+                    <strong className="text-amber-300 font-mono">
+                      {(transferDirection === 'to_p2p' ? spotTransferBalance : p2pTransferBalance).toLocaleString()}{' '}
+                      {transferToken?.symbol}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="number"
+                      step="any"
+                      value={transferAmount}
+                      onChange={(e) => setTransferAmount(e.target.value)}
+                      placeholder={`Amount in ${transferToken?.symbol || ''}`}
+                      className="w-full pl-3.5 pr-12 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                    />
                     <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition"
+                      type="button"
+                      onClick={() =>
+                        setTransferAmount(
+                          String(transferDirection === 'to_p2p' ? spotTransferBalance : p2pTransferBalance)
+                        )
+                      }
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-amber-400 hover:text-amber-300"
                     >
-                      Transfer
+                      MAX
                     </button>
                   </div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition"
+                  >
+                    Transfer
+                  </button>
                 </div>
               </div>
             </form>
@@ -1048,21 +1278,54 @@ export const P2PView: React.FC<P2PViewProps> = ({
               </div>
             </div>
 
-            {user.isMerchant ? (
+            {merchantStatus === 'approved' ? (
               <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  <span>You are a Verified Dcoine Merchant! Security Pledge: {user.merchantSecurityPledge} USDT</span>
+                  <span>
+                    You are a Verified Dcoine Merchant! Security Pledge:{' '}
+                    {merchantApp?.securityPledgeUsdt ?? user.merchantSecurityPledge} USDT
+                  </span>
                 </div>
                 <span className="font-bold text-emerald-400">ACTIVE BADGE</span>
               </div>
+            ) : merchantStatus === 'pending' ? (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Clock className="w-5 h-5 text-amber-400 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Application under admin review</span>
+                    <span className="text-[11px] text-slate-400">
+                      {merchantApp?.businessName || merchantForm.businessName} · submitted{' '}
+                      {merchantApp ? new Date(merchantApp.submittedAt).toLocaleString() : 'just now'}
+                    </span>
+                  </div>
+                </div>
+                <span className="font-bold text-amber-400 whitespace-nowrap">PENDING</span>
+              </div>
             ) : (
-              <button
-                onClick={() => setShowMerchantApplyModal(true)}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 hover:from-amber-400 transition"
-              >
-                Apply for Verified Merchant Status ($500 Security Deposit)
-              </button>
+              <div className="space-y-2.5">
+                {merchantStatus === 'rejected' && merchantApp && (
+                  <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs space-y-1">
+                    <span className="font-bold block">Application rejected</span>
+                    <span className="text-[11px] text-slate-400">
+                      {merchantApp.adminNotes || 'No reviewer note was provided.'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 block">
+                      You can update your details and re-apply below.
+                    </span>
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    setMerchantError(null);
+                    setShowMerchantApplyModal(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 hover:from-amber-400 transition"
+                >
+                  Apply for Verified Merchant Status ($500 Security Deposit)
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -1078,9 +1341,26 @@ export const P2PView: React.FC<P2PViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-white">{user.username}</h2>
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
-                  KYC Verified
+                <span
+                  className={`text-[10px] border px-2 py-0.5 rounded-full font-semibold ${
+                    user.kycStatus === 'verified'
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                      : user.kycStatus === 'pending'
+                      ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                      : 'bg-slate-800 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  {user.kycStatus === 'verified'
+                    ? 'KYC Verified'
+                    : user.kycStatus === 'pending'
+                    ? 'KYC Pending'
+                    : 'KYC Unverified'}
                 </span>
+                {merchantStatus === 'approved' && (
+                  <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold">
+                    Merchant
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-400 font-mono">UID: {user.id}</p>
             </div>
@@ -1089,32 +1369,26 @@ export const P2PView: React.FC<P2PViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
               <span className="text-[10px] text-slate-400">Total Trades</span>
-              <span className="text-base font-bold text-white block mt-0.5 font-mono">148</span>
+              <span className="text-base font-bold text-white block mt-0.5 font-mono">{myTrades.length}</span>
             </div>
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
               <span className="text-[10px] text-slate-400">Completion Rate</span>
-              <span className="text-base font-bold text-emerald-400 block mt-0.5 font-mono">100%</span>
+              <span className="text-base font-bold text-emerald-400 block mt-0.5 font-mono">{completionRate}%</span>
             </div>
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-              <span className="text-[10px] text-slate-400">Avg Pay Time</span>
-              <span className="text-base font-bold text-amber-300 block mt-0.5 font-mono">1.8 Min</span>
+              <span className="text-[10px] text-slate-400">Active Ads</span>
+              <span className="text-base font-bold text-amber-300 block mt-0.5 font-mono">{myActiveAds}</span>
             </div>
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-              <span className="text-[10px] text-slate-400">Positive Feedback</span>
-              <span className="text-base font-bold text-white block mt-0.5 font-mono">99.8%</span>
+              <span className="text-[10px] text-slate-400">Released Escrows</span>
+              <span className="text-base font-bold text-white block mt-0.5 font-mono">{completedTrades.length}</span>
             </div>
           </div>
 
           <div className="border-t border-slate-800 pt-3">
             <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Trader Reviews</h3>
-            <div className="space-y-2 text-xs">
-              <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-slate-300">
-                <div className="flex items-center justify-between text-slate-400 text-[10px] mb-1">
-                  <span className="text-amber-400 font-medium">CryptoWhale_88</span>
-                  <span>Yesterday</span>
-                </div>
-                <p>Lightning fast payment confirmation! Escrow released immediately without delay.</p>
-              </div>
+            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-slate-400 text-xs">
+              No reviews yet. Reviews appear here after completed P2P trades.
             </div>
           </div>
         </div>
@@ -1315,7 +1589,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   Beneficiary Name: <strong className="text-white">{activeTrade.sellerName}</strong>
                 </div>
                 <div className="text-slate-400">
-                  Account/Email/IBAN: <strong className="text-amber-400 font-mono">pay.merchant.dcoine@bank.com</strong>
+                  Payment details: <strong className="text-amber-400">Confirm the merchant&apos;s account in chat before sending funds.</strong>
                 </div>
                 <div className="text-[11px] text-slate-500">
                   Important: Include trade reference <strong>#{activeTrade.id.slice(-6)}</strong> in remarks. Do not mention crypto/bitcoin to prevent bank flags.
@@ -1463,19 +1737,21 @@ export const P2PView: React.FC<P2PViewProps> = ({
                     </span>
                   </div>
                   <select
-                    value={adForm.crypto}
+                    value={adForm.cryptoId}
                     onChange={(e) => {
-                      const newSym = e.target.value;
-                      const matched = tokens.find((t) => t.symbol.toUpperCase() === newSym.toUpperCase());
+                      const newId = e.target.value;
+                      const matched = tokens.find((t) => t.id === newId);
                       setAdForm((prev) => {
-                        const fiatRate =
-                          prev.fiat === 'EUR' ? 0.92 : prev.fiat === 'GBP' ? 0.79 : prev.fiat === 'INR' ? 86 : prev.fiat === 'BDT' ? 122 : 1;
-                        const suggestedPrice = matched && matched.priceUsd > 0
-                          ? (matched.priceUsd * fiatRate).toFixed(matched.priceUsd < 1 ? 4 : 2)
-                          : prev.price;
+                        const fiatRate = fiatRateFor(prev.fiat);
+                        const suggestedPrice =
+                          matched && matched.priceUsd > 0
+                            ? (matched.priceUsd * fiatRate).toFixed(matched.priceUsd < 1 ? 4 : 2)
+                            : prev.price;
                         return {
                           ...prev,
-                          crypto: newSym,
+                          cryptoId: newId,
+                          crypto: matched?.symbol || prev.crypto,
+                          network: matched?.network || prev.network,
                           price: suggestedPrice,
                           availableAmount:
                             prev.type === 'sell' && matched && matched.balance > 0
@@ -1489,16 +1765,19 @@ export const P2PView: React.FC<P2PViewProps> = ({
                     {tokensWithBalance.length > 0 && (
                       <optgroup label="💼 In Your Active Wallet (Live Balance)">
                         {tokensWithBalance.map((t) => (
-                          <option key={t.id} value={t.symbol}>
-                            {t.symbol} — {t.name} (Bal: {t.balance.toLocaleString()} {t.symbol})
+                          <option key={t.id} value={t.id}>
+                            {t.symbol}
+                            {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name} (Bal: {t.balance.toLocaleString()} {t.symbol})
                           </option>
                         ))}
                       </optgroup>
                     )}
                     <optgroup label="🌐 All Supported Wallet Coins & Tokens">
-                      {(tokensWithBalance.length === 0 ? tokens : otherTokens).map((t) => (
-                        <option key={t.id} value={t.symbol}>
-                          {t.symbol} — {t.name} {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : '(no live price)'}
+                      {(tokensWithBalance.length === 0 ? p2pTradableTokens : otherTokens).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.symbol}
+                          {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name}{' '}
+                          {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : '(no live price)'}
                         </option>
                       ))}
                     </optgroup>
@@ -1580,8 +1859,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         type="button"
                         disabled={!(selectedAdToken.priceUsd > 0)}
                         onClick={() => {
-                          const fiatRate =
-                            adForm.fiat === 'EUR' ? 0.92 : adForm.fiat === 'GBP' ? 0.79 : adForm.fiat === 'INR' ? 86 : adForm.fiat === 'BDT' ? 122 : 1;
+                          const fiatRate = fiatRateFor(adForm.fiat);
                           setAdForm((prev) => ({
                             ...prev,
                             price: (selectedAdToken.priceUsd * fiatRate).toFixed(selectedAdToken.priceUsd < 1 ? 4 : 2),
@@ -1634,9 +1912,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   <select
                     value={adForm.fiat}
                     onChange={(e) => {
-                      const newFiat = e.target.value as any;
-                      const fiatRate =
-                        newFiat === 'EUR' ? 0.92 : newFiat === 'GBP' ? 0.79 : newFiat === 'INR' ? 86 : newFiat === 'BDT' ? 122 : 1;
+                      const newFiat = e.target.value as P2PFiat;
+                      const fiatRate = fiatRateFor(newFiat);
                       setAdForm({
                         ...adForm,
                         fiat: newFiat,
@@ -1647,12 +1924,11 @@ export const P2PView: React.FC<P2PViewProps> = ({
                     }}
                     className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
                   >
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                    <option value="INR">INR (₹)</option>
-                    <option value="BDT">BDT (৳)</option>
-                    <option value="CAD">CAD (C$)</option>
+                    {FIAT_OPTIONS.map((fiat) => (
+                      <option key={fiat} value={fiat}>
+                        {fiat === 'USDT' ? 'USDT (stable)' : fiat}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1713,35 +1989,137 @@ export const P2PView: React.FC<P2PViewProps> = ({
       {/* MERCHANT APPLY MODAL */}
       {showMerchantApplyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white">Merchant Security Pledge</h3>
+              <div>
+                <h3 className="text-base font-bold text-white">Merchant Application</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Submitted for admin review. You are not a merchant until approved.
+                </p>
+              </div>
               <button onClick={() => setShowMerchantApplyModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <p className="text-xs text-slate-300">
-              To guarantee escrow safety for all retail traders, merchants lock a refundable security deposit of <strong>500 USDT</strong> in the protocol escrow vault.
+              To guarantee escrow safety for all retail traders, approved merchants lock a refundable
+              security deposit of <strong>500 USDT</strong> in the protocol escrow vault.
             </p>
 
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs space-y-1">
-              <div className="flex justify-between text-slate-400">
-                <span>Security Deposit:</span>
-                <span className="text-amber-400 font-mono font-bold">500.00 USDT</span>
+            <form onSubmit={handleSubmitMerchantApplication} className="space-y-3">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Business / Trading Name *</label>
+                <input
+                  type="text"
+                  value={merchantForm.businessName}
+                  onChange={(e) => setMerchantForm({ ...merchantForm, businessName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                />
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Merchant Status:</span>
-                <span className="text-emerald-400">Instant Verification</span>
-              </div>
-            </div>
 
-            <button
-              onClick={handleApplyMerchant}
-              className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition"
-            >
-              Confirm Deposit & Activate Merchant
-            </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Country *</label>
+                  <input
+                    type="text"
+                    value={merchantForm.country}
+                    onChange={(e) => setMerchantForm({ ...merchantForm, country: e.target.value })}
+                    placeholder="e.g. United Arab Emirates"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Contact Phone *</label>
+                  <input
+                    type="tel"
+                    value={merchantForm.contactPhone}
+                    onChange={(e) => setMerchantForm({ ...merchantForm, contactPhone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Telegram / Handle</label>
+                  <input
+                    type="text"
+                    value={merchantForm.telegram}
+                    onChange={(e) => setMerchantForm({ ...merchantForm, telegram: e.target.value })}
+                    placeholder="@username"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Monthly Volume (USD)</label>
+                  <input
+                    type="number"
+                    value={merchantForm.monthlyVolumeUsd}
+                    onChange={(e) => setMerchantForm({ ...merchantForm, monthlyVolumeUsd: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Payment Methods (comma separated)</label>
+                <input
+                  type="text"
+                  value={merchantForm.paymentMethods}
+                  onChange={(e) => setMerchantForm({ ...merchantForm, paymentMethods: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Security Pledge (USDT)</label>
+                <input
+                  type="number"
+                  value={merchantForm.securityPledgeUsdt}
+                  onChange={(e) => setMerchantForm({ ...merchantForm, securityPledgeUsdt: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Trading Experience</label>
+                <textarea
+                  rows={3}
+                  value={merchantForm.experience}
+                  onChange={(e) => setMerchantForm({ ...merchantForm, experience: e.target.value })}
+                  placeholder="Describe your P2P trading history, liquidity and settlement process."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500 resize-none"
+                />
+              </div>
+
+              {merchantError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
+                  {merchantError}
+                </div>
+              )}
+
+              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-[11px] space-y-1">
+                <div className="flex justify-between text-slate-400">
+                  <span>Security Deposit:</span>
+                  <span className="text-amber-400 font-mono font-bold">
+                    {parseFloat(merchantForm.securityPledgeUsdt) || 0} USDT
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Review:</span>
+                  <span className="text-amber-400">Manual admin approval</span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={merchantSubmitting}
+                className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition disabled:opacity-60"
+              >
+                {merchantSubmitting ? 'Submitting Application…' : 'Submit Application for Review'}
+              </button>
+            </form>
           </div>
         </div>
       )}

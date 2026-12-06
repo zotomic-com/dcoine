@@ -38,6 +38,8 @@ import {
   LiveMinerTelemetry,
   AdsManagementConfig,
   AdSlotConfig,
+  MerchantApplication,
+  MerchantApplicationStatus,
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
 import { ServerSync } from './serverSync';
@@ -124,6 +126,17 @@ export const NETWORKS: BlockchainNetwork[] = [
     badgeColor: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
     iconUrl: '/sda.png',
   },
+  {
+    id: 'tron',
+    name: 'TRON',
+    symbol: 'TRX',
+    rpcUrl: 'https://api.trongrid.io',
+    chainId: 728126428,
+    explorerUrl: 'https://tronscan.org',
+    iconBg: 'bg-red-500/20 text-red-400 border-red-500/40',
+    badgeColor: 'text-red-400 bg-red-500/10 border-red-500/30',
+    evm: false,
+  },
 ];
 
 // Production initial tokens with 0 balance
@@ -179,6 +192,92 @@ const INITIAL_TOKENS: TokenItem[] = [
     name: 'BNB Chain',
     network: 'bsc',
     decimals: 18,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'usdt-bsc',
+    symbol: 'USDT',
+    name: 'Tether USD (BEP20)',
+    network: 'bsc',
+    contractAddress: '0x55d398326f99059ff775485246999027b3197955',
+    decimals: 18,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'pol',
+    symbol: 'POL',
+    name: 'Polygon',
+    network: 'polygon',
+    decimals: 18,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'usdt-polygon',
+    symbol: 'USDT',
+    name: 'Tether USD (Polygon)',
+    network: 'polygon',
+    contractAddress: '0xc2132d05d31c914a87c6611c10748aeb04b58e8f',
+    decimals: 6,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'arb',
+    symbol: 'ARB',
+    name: 'Arbitrum',
+    network: 'arbitrum',
+    contractAddress: '0x912ce59144191c1204e64559fe8253a0e49e6548',
+    decimals: 18,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'usdt-arbitrum',
+    symbol: 'USDT',
+    name: 'Tether USD (Arbitrum)',
+    network: 'arbitrum',
+    contractAddress: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9',
+    decimals: 6,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'usdt-base',
+    symbol: 'USDT',
+    name: 'Tether USD (Base)',
+    network: 'base',
+    contractAddress: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
+    decimals: 6,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'trx',
+    symbol: 'TRX',
+    name: 'TRON',
+    network: 'tron',
+    decimals: 6,
+    balance: 0.0,
+    priceUsd: 0,
+    change24h: 0,
+  },
+  {
+    id: 'usdt-tron',
+    symbol: 'USDT',
+    name: 'Tether USD (TRC20)',
+    network: 'tron',
+    contractAddress: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+    decimals: 6,
     balance: 0.0,
     priceUsd: 0,
     change24h: 0,
@@ -1150,6 +1249,79 @@ export class StorageService {
         .slice(0, 50)
         .forEach((t) => void ServerSync.pushP2PTrade(user.id, t));
     }
+  }
+
+  /** Escrow funding balances, keyed by token id so USDT variants stay separate. */
+  public static getP2PBalances(userId?: string): Record<string, number> {
+    const uid = userId || this.getUser()?.id;
+    if (!uid) return {};
+    const all = this.getItem<Record<string, Record<string, number>>>('p2p_balances', {});
+    const own = all[uid];
+    return own && typeof own === 'object' ? own : {};
+  }
+
+  public static saveP2PBalances(balances: Record<string, number>, userId?: string): void {
+    const uid = userId || this.getUser()?.id;
+    if (!uid) return;
+    const all = this.getItem<Record<string, Record<string, number>>>('p2p_balances', {});
+    all[uid] = balances;
+    this.setItem('p2p_balances', all);
+  }
+
+  // ============================================================================
+  // MERCHANT APPLICATIONS (real pending / approved / rejected workflow)
+  // ============================================================================
+
+  public static getMerchantApplications(): MerchantApplication[] {
+    const list = this.getItem<MerchantApplication[]>('merchant_applications', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  public static saveMerchantApplications(apps: MerchantApplication[]): void {
+    this.setItem('merchant_applications', apps);
+    const user = this.getUser();
+    if (user?.role === 'admin') return;
+    if (user) {
+      const own = apps.filter((a) => a.userId === user.id);
+      own.slice(0, 5).forEach((a) => void ServerSync.pushMerchantApplication(user.id, a));
+    }
+  }
+
+  public static getMerchantApplicationForUser(userId: string): MerchantApplication | null {
+    const own = this.getMerchantApplications()
+      .filter((a) => a.userId === userId)
+      .sort((a, b) => b.submittedAt - a.submittedAt);
+    return own[0] || null;
+  }
+
+  public static upsertMerchantApplication(app: MerchantApplication): MerchantApplication[] {
+    const list = this.getMerchantApplications();
+    const idx = list.findIndex((a) => a.id === app.id);
+    if (idx >= 0) list[idx] = app;
+    else list.unshift(app);
+    this.saveMerchantApplications(list);
+    return list;
+  }
+
+  public static updateMerchantApplicationStatus(
+    id: string,
+    status: MerchantApplicationStatus,
+    adminNotes?: string,
+    reviewedBy?: string
+  ): MerchantApplication[] {
+    const list = this.getMerchantApplications().map((a) =>
+      a.id === id
+        ? {
+            ...a,
+            status,
+            adminNotes: adminNotes ?? a.adminNotes,
+            reviewedBy: reviewedBy ?? a.reviewedBy,
+            reviewedAt: Date.now(),
+          }
+        : a
+    );
+    this.setItem('merchant_applications', list);
+    return list;
   }
 
   // ============================================================================

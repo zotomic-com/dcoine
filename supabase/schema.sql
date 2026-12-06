@@ -1490,6 +1490,97 @@ grant all on all sequences in schema public to service_role;
 grant all on all routines in schema public to service_role;
 
 -- ==============================================================================
+-- 33. MERCHANTS, MULTI-CHAIN TOKENS & SINGLE-WALLET CHAIN ADDRESSES
+-- ==============================================================================
+
+-- One wallet supports every chain: EVM chains reuse `address`, non-EVM families
+-- (solana, tron) are stored in `chain_addresses`.
+alter table public.wallets
+    add column if not exists chain_addresses jsonb not null default '{}'::jsonb;
+
+-- Settlement chain for an advertised/traded asset.
+alter table public.p2p_orders add column if not exists network text;
+alter table public.p2p_trades add column if not exists network text;
+
+-- Admins need to read every profile and update merchant/KYC fields.
+drop policy if exists "Admins can read all profiles" on public.profiles;
+create policy "Admins can read all profiles" on public.profiles for select
+    using (public.is_admin());
+
+drop policy if exists "Admins can update all profiles" on public.profiles;
+create policy "Admins can update all profiles" on public.profiles for update
+    using (public.is_admin())
+    with check (public.is_admin());
+
+-- Real merchant onboarding requests reviewed by an administrator.
+create table if not exists public.merchant_applications (
+    id text primary key,
+    user_id text not null references public.profiles(id) on delete cascade,
+    username text not null,
+    email text not null,
+    business_name text not null,
+    country text not null,
+    contact_phone text not null,
+    telegram text,
+    payment_methods jsonb not null default '[]'::jsonb,
+    monthly_volume_usd numeric(18, 2) not null default 0.00,
+    security_pledge_usdt numeric(18, 2) not null default 0.00,
+    experience text not null default '',
+    status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+    admin_notes text,
+    reviewed_by text,
+    reviewed_at timestamptz,
+    submitted_at timestamptz not null default now(),
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_merchant_apps_user on public.merchant_applications(user_id);
+create index if not exists idx_merchant_apps_status on public.merchant_applications(status);
+create index if not exists idx_merchant_apps_submitted on public.merchant_applications(submitted_at desc);
+
+alter table public.merchant_applications enable row level security;
+
+drop policy if exists "Users read own merchant application" on public.merchant_applications;
+create policy "Users read own merchant application" on public.merchant_applications for select
+    using (auth.uid()::text = user_id);
+
+drop policy if exists "Users insert own merchant application" on public.merchant_applications;
+create policy "Users insert own merchant application" on public.merchant_applications for insert
+    with check (auth.uid()::text = user_id and status = 'pending');
+
+drop policy if exists "Admins read all merchant applications" on public.merchant_applications;
+create policy "Admins read all merchant applications" on public.merchant_applications for select
+    using (public.is_admin());
+
+drop policy if exists "Admins update merchant applications" on public.merchant_applications;
+create policy "Admins update merchant applications" on public.merchant_applications for update
+    using (public.is_admin())
+    with check (public.is_admin());
+
+grant select, insert, update on public.merchant_applications to authenticated;
+grant all on public.merchant_applications to service_role;
+
+-- Stablecoin and native coin variants across BSC, TRON, Polygon, Arbitrum, Base.
+insert into public.tokens (id, symbol, name, network, contract_address, decimals, balance, price_usd, change_24h, icon_url, enabled_in_swap, locked_balance)
+values
+    ('usdt-bsc', 'USDT', 'Tether USD (BEP20)', 'bsc', '0x55d398326f99059ff775485246999027b3197955', 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdt-tron', 'USDT', 'Tether USD (TRC20)', 'tron', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdt-polygon', 'USDT', 'Tether USD (Polygon)', 'polygon', '0xc2132d05d31c914a87c6611c10748aeb04b58e8f', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdt-arbitrum', 'USDT', 'Tether USD (Arbitrum)', 'arbitrum', '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdt-base', 'USDT', 'Tether USD (Base)', 'base', '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('trx', 'TRX', 'TRON', 'tron', null, 6, 0.00, 0.00, 0.00, null, true, 0.00)
+on conflict (id) do nothing;
+
+-- Ensure the native coins for the newly exposed chains exist (idempotent).
+insert into public.tokens (id, symbol, name, network, contract_address, decimals, balance, price_usd, change_24h, icon_url, enabled_in_swap, locked_balance)
+values
+    ('pol', 'POL', 'Polygon', 'polygon', '0x455e53CBB86018Ac2B8092FdCd39d8444aFF8167', 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('arb', 'ARB', 'Arbitrum', 'arbitrum', '0x912CE59144191C1204E64559FE8253a0e49E6548', 18, 0.00, 0.00, 0.00, null, true, 0.00)
+on conflict (id) do nothing;
+
+grant select on public.merchant_applications to authenticated;
+
+-- ==============================================================================
 -- DONE! Complete production schema, tables, triggers, RLS, and seeds are ready.
 -- ==============================================================================
 

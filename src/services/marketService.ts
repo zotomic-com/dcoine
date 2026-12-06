@@ -23,6 +23,7 @@ const VALID_NETWORKS: NetworkId[] = [
   'arbitrum',
   'base',
   'sidra',
+  'tron',
 ];
 
 const COINGECKO_IDS: Record<string, string> = {
@@ -36,6 +37,7 @@ const COINGECKO_IDS: Record<string, string> = {
   pol: 'polygon-ecosystem-token',
   arb: 'arbitrum',
   matic: 'matic-network',
+  trx: 'tron',
 };
 
 const LAST_SYNC_KEY = 'dcoine_market_last_sync';

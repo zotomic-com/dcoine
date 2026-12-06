@@ -402,7 +402,7 @@ export default function App() {
       {/* P2P sub-navigation lives directly under the ticker */}
       {currentTab === 'p2p' && (
         <div className="w-full bg-slate-950/95 border-b border-slate-800/80 backdrop-blur">
-          <div className="max-w-7xl mx-auto px-2 sm:px-4 py-2 flex items-center gap-1 overflow-x-auto">
+          <div className="max-w-7xl mx-auto px-2 sm:px-4 py-2 flex flex-wrap items-center justify-center gap-1">
             {[
               { id: 'market', label: 'Market' },
               { id: 'orders', label: 'Orders' },

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   WalletCards,
   Plus,
@@ -83,7 +83,7 @@ interface WalletViewProps {
 const ASSET_CHAIN_MAP: Record<string, NetworkId[]> = {
   DCOIN: ['dcoine'],
   ETH: ['ethereum', 'arbitrum', 'base'],
-  USDT: ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base'],
+  USDT: ['ethereum', 'bsc', 'tron', 'polygon', 'arbitrum', 'base'],
   USDC: ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base'],
   BNB: ['bsc'],
   SOL: ['solana'],
@@ -91,17 +91,170 @@ const ASSET_CHAIN_MAP: Record<string, NetworkId[]> = {
   SDA: ['sidra'],
   POL: ['polygon'],
   ARB: ['arbitrum'],
+  TRX: ['tron'],
 };
 
+const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+function generateBase58(length: number): string {
+  const values = new Uint32Array(length);
+  crypto.getRandomValues(values);
+  let out = '';
+  for (let i = 0; i < length; i += 1) out += BASE58_ALPHABET[values[i] % BASE58_ALPHABET.length];
+  return out;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
+  const digest = await crypto.subtle.digest('SHA-256', toArrayBuffer(bytes));
+  return new Uint8Array(digest);
+}
+
+function base58Encode(bytes: Uint8Array): string {
+  let leadingZeros = 0;
+  while (leadingZeros < bytes.length && bytes[leadingZeros] === 0) leadingZeros += 1;
+
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+
+  let out = '';
+  while (value > 0n) {
+    out = BASE58_ALPHABET[Number(value % 58n)] + out;
+    value /= 58n;
+  }
+  return '1'.repeat(leadingZeros) + out;
+}
+
+function base58Decode(input: string): Uint8Array | null {
+  let value = 0n;
+  for (const char of input) {
+    const index = BASE58_ALPHABET.indexOf(char);
+    if (index < 0) return null;
+    value = value * 58n + BigInt(index);
+  }
+
+  const bytes: number[] = [];
+  while (value > 0n) {
+    bytes.unshift(Number(value % 256n));
+    value /= 256n;
+  }
+
+  let leadingZeros = 0;
+  while (leadingZeros < input.length && input[leadingZeros] === '1') leadingZeros += 1;
+  return new Uint8Array([...new Array(leadingZeros).fill(0), ...bytes]);
+}
+
+/**
+ * A TRON address is the wallet's 20-byte address prefixed with 0x41 and
+ * protected by a double-SHA-256 base58check checksum. TRON reuses the same
+ * 20-byte account id as EVM chains, so we derive the TRC20 address from the
+ * wallet address instead of inventing random bytes. Both networks therefore
+ * share the same key material and the TRON address is checksum-valid.
+ */
+async function deriveTronAddressFromEvm(evmAddress: string): Promise<string> {
+  const clean = evmAddress.replace(/^0x/i, '').toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(clean)) {
+    // No usable 20-byte account id: fall back to a random base58 body.
+    return `T${generateBase58(33)}`;
+  }
+
+  const payload = new Uint8Array(21);
+  payload[0] = 0x41;
+  for (let i = 0; i < 20; i += 1) {
+    payload[i + 1] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+
+  const checksum = (await sha256(await sha256(payload))).slice(0, 4);
+  const full = new Uint8Array(25);
+  full.set(payload, 0);
+  full.set(checksum, 21);
+  return base58Encode(full);
+}
+
+async function isValidTronAddress(address: string): Promise<boolean> {
+  if (!TRON_ADDRESS_RE.test(address)) return false;
+  const decoded = base58Decode(address);
+  if (!decoded || decoded.length !== 25 || decoded[0] !== 0x41) return false;
+
+  const payload = decoded.slice(0, 21);
+  const checksum = decoded.slice(21);
+  const expected = (await sha256(await sha256(payload))).slice(0, 4);
+  return checksum.every((byte, index) => byte === expected[index]);
+}
+
+function generateSolanaAddress(): string {
+  return generateBase58(44);
+}
+
+type AddressFamily = 'evm' | 'solana' | 'tron';
+
+function networkAddressFamily(network: BlockchainNetwork): AddressFamily {
+  if (network.id === 'solana') return 'solana';
+  if (network.id === 'tron') return 'tron';
+  return 'evm';
+}
+
+/**
+ * One wallet works on every chain. EVM chains share the wallet's EVM address;
+ * Solana/TRON receiving addresses are stored in `chainAddresses`.
+ */
+function walletAddressForNetwork(wallet: UserWallet, network: BlockchainNetwork): string {
+  const family = networkAddressFamily(network);
+  if (family === 'evm' && EVM_ADDRESS_RE.test(wallet.address)) return wallet.address;
+  if (family === 'solana' && SOLANA_ADDRESS_RE.test(wallet.address)) return wallet.address;
+  if (family === 'tron' && TRON_ADDRESS_RE.test(wallet.address)) return wallet.address;
+  return wallet.chainAddresses?.[family] || '';
+}
+
+/** Fill in any missing address families so every wallet supports every chain. */
+async function withAllChainAddresses(
+  wallet: UserWallet
+): Promise<{ wallet: UserWallet; changed: boolean }> {
+  const chainAddresses = { ...(wallet.chainAddresses || {}) };
+  let changed = false;
+
+  if (!EVM_ADDRESS_RE.test(wallet.address) && !chainAddresses.evm) {
+    chainAddresses.evm = generateAddress();
+    changed = true;
+  }
+  if (!SOLANA_ADDRESS_RE.test(wallet.address) && !chainAddresses.solana) {
+    chainAddresses.solana = generateSolanaAddress();
+    changed = true;
+  }
+  if (!TRON_ADDRESS_RE.test(wallet.address)) {
+    const existingValid = chainAddresses.tron
+      ? await isValidTronAddress(chainAddresses.tron)
+      : false;
+    if (!existingValid) {
+      const evmSource = EVM_ADDRESS_RE.test(wallet.address)
+        ? wallet.address
+        : chainAddresses.evm || wallet.address;
+      chainAddresses.tron = await deriveTronAddressFromEvm(evmSource);
+      changed = true;
+    }
+  }
+
+  return changed ? { wallet: { ...wallet, chainAddresses }, changed } : { wallet, changed };
+}
+
 function isEvmNetwork(network: BlockchainNetwork): boolean {
-  return network.evm !== false && network.id !== 'solana';
+  return network.evm !== false && network.id !== 'solana' && network.id !== 'tron';
 }
 
 function isValidChainAddress(address: string, network: BlockchainNetwork): boolean {
   const value = address.trim();
   if (!value) return false;
-  if (network.id === 'solana') return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
-  if (isEvmNetwork(network)) return /^0x[a-fA-F0-9]{40}$/.test(value);
+  if (network.id === 'solana') return SOLANA_ADDRESS_RE.test(value);
+  if (network.id === 'tron') return TRON_ADDRESS_RE.test(value);
+  if (isEvmNetwork(network)) return EVM_ADDRESS_RE.test(value);
   return value.length >= 20;
 }
 
@@ -195,29 +348,64 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const dcoinBalance = dcoinToken?.balance || 0;
   const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && t.balance > 0);
 
-  const chainsForToken = (token?: TokenItem): BlockchainNetwork[] => {
-    if (!token) return allNetworks;
-    const ids = ASSET_CHAIN_MAP[token.symbol.toUpperCase()] || [token.network];
-    const matched = allNetworks.filter((n) => ids.includes(n.id));
-    if (matched.length > 0) return matched;
-    return allNetworks.filter((n) => n.id === token.network);
+  /** Unique coin symbols so USDT variants on several chains appear once. */
+  const coinSymbols = Array.from(new Set(tokens.map((t) => t.symbol)));
+  const coinOptions = coinSymbols.map((symbol) => {
+    const variants = tokens.filter((t) => t.symbol === symbol);
+    const preferred = variants.find((t) => t.id === 'dcoin' || t.id === 'usdt') || variants[0];
+    return preferred || tokens[0];
+  }).filter(Boolean);
+
+  const chainsForSymbol = (symbol: string): BlockchainNetwork[] => {
+    const tokenChains = tokens
+      .filter((t) => t.symbol.toUpperCase() === symbol.toUpperCase())
+      .map((t) => t.network);
+    const mapped = ASSET_CHAIN_MAP[symbol.toUpperCase()] || [];
+    const ids = Array.from(new Set([...tokenChains, ...mapped]));
+    return allNetworks.filter((n) => ids.includes(n.id));
   };
 
-  const depositToken = tokens.find((t) => t.symbol === depositCoin) || tokens[0];
-  const depositTokenChains = chainsForToken(depositToken);
+  const tokenForSymbolOnChain = (symbol: string, chainId: NetworkId): TokenItem | undefined =>
+    tokens.find((t) => t.symbol === symbol && t.network === chainId) ||
+    tokens.find((t) => t.symbol === symbol);
+
+  const depositTokenChains = chainsForSymbol(depositCoin);
   const depositNetwork =
     depositTokenChains.find((n) => n.id === depositChain) ||
     depositTokenChains[0] ||
     allNetworks[0];
-  const depositWallet = wallets.find((w) => w.network === depositNetwork.id);
-  const depositAddress = depositWallet?.address || '';
+  const depositToken =
+    tokenForSymbolOnChain(depositCoin, depositNetwork.id) || tokens[0];
+  const depositAddress = activeWallet
+    ? walletAddressForNetwork(activeWallet, depositNetwork)
+    : '';
 
-  const withdrawToken = tokens.find((t) => t.symbol === selectedWithdrawToken) || tokens[0];
-  const withdrawTokenChains = chainsForToken(withdrawToken);
+  const withdrawTokenChains = chainsForSymbol(selectedWithdrawToken);
   const withdrawNetwork =
     withdrawTokenChains.find((n) => n.id === withdrawChain) ||
     withdrawTokenChains[0] ||
     allNetworks[0];
+  const withdrawToken =
+    tokenForSymbolOnChain(selectedWithdrawToken, withdrawNetwork.id) || tokens[0];
+
+  // Every wallet supports every chain: make sure it has an address for each family.
+  useEffect(() => {
+    if (!activeWallet) return;
+    let cancelled = false;
+    (async () => {
+      const { wallet: normalized, changed } = await withAllChainAddresses(activeWallet);
+      if (cancelled || !changed) return;
+      const updated = wallets.some((w) => w.id === normalized.id)
+        ? wallets.map((w) => (w.id === normalized.id ? normalized : w))
+        : [...wallets, normalized];
+      onUpdateWallets(updated);
+      StorageService.saveWallets(updated);
+      onSelectWallet(normalized);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWallet?.id, activeWallet?.address, wallets.length]);
 
   const handleCopyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
@@ -629,7 +817,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     e.preventDefault();
     if (!depositToken) return;
     if (!depositAddress) {
-      alert(`Create a ${depositNetwork.name} wallet first to get a receiving address.`);
+      alert(`Your ${depositNetwork.name} receiving address is still being derived for this wallet. Please try again in a moment.`);
       return;
     }
     const amountNum = parseFloat(depositAmount);
@@ -661,7 +849,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setDepositSubmitted(true);
   };
 
-  // 6. Add Chain: register a custom EVM network + create a wallet on it
+  // 6. Add Chain: enable a custom EVM network for the SAME wallet (no new wallet)
   const handleAddCustomChain = (e: React.FormEvent) => {
     e.preventDefault();
     const name = customChainName.trim();
@@ -706,23 +894,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const updatedTokens = StorageService.addToken(nativeToken);
     onUpdateTokens(updatedTokens);
 
-    const chainWallet: UserWallet = {
-      id: `w-${network.id}-${Date.now()}`,
-      name: `${name} Wallet`,
-      address: generateAddress(),
-      network: network.id,
-      createdAt: Date.now(),
-    };
-    const updatedWallets = [...wallets, chainWallet];
-    onUpdateWallets(updatedWallets);
-    StorageService.saveWallets(updatedWallets);
-
     StorageService.logActivity('wallet_add_chain', `Chain added · ${name} (${symbol})`, {
       chainId,
       symbol,
       rpcUrl,
       explorerUrl: network.explorerUrl,
-      walletAddress: chainWallet.address,
+      walletAddress: walletAddressForNetwork(activeWallet, network) || activeWallet.address,
     });
 
     onNetworksChanged();
@@ -740,15 +917,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
     confetti({ particleCount: 45, spread: 55 });
   };
 
-  // Quick-add one of the built-in chains (creates a chain wallet + native token)
+  // Enable a built-in chain + its native token on the existing single wallet.
   const handleAddBuiltInChain = (network: BlockchainNetwork) => {
     const nativeSymbol = network.symbol;
     const tokenId = `native-${network.id}`;
     const hasToken = tokens.some((t) => t.network === network.id && t.symbol === nativeSymbol)
       || tokens.some((t) => t.id === tokenId);
-    let updatedTokens = tokens;
     if (!hasToken) {
-      updatedTokens = StorageService.addToken({
+      const updatedTokens = StorageService.addToken({
         id: tokenId,
         symbol: nativeSymbol,
         name: `${network.name} Native`,
@@ -762,24 +938,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
       onUpdateTokens(updatedTokens);
     }
 
-    const hasWallet = wallets.some((w) => w.network === network.id);
-    if (!hasWallet) {
-      const chainWallet: UserWallet = {
-        id: `w-${network.id}-${Date.now()}`,
-        name: `${network.name} Wallet`,
-        address: generateAddress(),
-        network: network.id,
-        createdAt: Date.now(),
-      };
-      const updatedWallets = [...wallets, chainWallet];
-      onUpdateWallets(updatedWallets);
-      StorageService.saveWallets(updatedWallets);
-      StorageService.logActivity('wallet_add_chain', `Chain added · ${network.name} (${network.symbol})`, {
-        chainId: network.chainId,
-        symbol: network.symbol,
-        walletAddress: chainWallet.address,
-      });
-    }
+    StorageService.logActivity('wallet_add_chain', `Chain enabled · ${network.name} (${network.symbol})`, {
+      chainId: network.chainId,
+      symbol: network.symbol,
+      walletAddress: walletAddressForNetwork(activeWallet, network) || activeWallet.address,
+      singleWallet: true,
+    });
 
     onSelectNetwork(network);
     setShowAddChainModal(false);
@@ -1644,13 +1808,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       onChange={(e) => {
                         const symbol = e.target.value;
                         setDepositCoin(symbol);
-                        const t = tokens.find((tok) => tok.symbol === symbol);
-                        const chains = chainsForToken(t);
-                        setDepositChain(chains[0]?.id || t?.network || 'dcoine');
+                        const chains = chainsForSymbol(symbol);
+                        setDepositChain(chains[0]?.id || 'dcoine');
                       }}
                       className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
                     >
-                      {tokens.map((t) => (
+                      {coinOptions.map((t) => (
                         <option key={t.id} value={t.symbol}>
                           {t.symbol} — {t.name}
                         </option>
@@ -1677,6 +1840,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   Selected: <span className="text-amber-400 font-bold">{depositToken?.symbol}</span> on{' '}
                   <span className="text-amber-400 font-bold">{depositNetwork.name}</span>
                 </div>
+
+                {depositToken?.symbol === 'USDT' && (
+                  <div className="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/25 text-[11px] text-teal-300">
+                    USDT is supported on {depositTokenChains.map((n) => n.name).join(', ')}. Your
+                    receiving address is the same wallet address for every EVM chain; send USDT only on
+                    the chain selected above.
+                  </div>
+                )}
 
                 {/* QR Code Container */}
                 <div className="flex justify-center">
@@ -1719,16 +1890,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   ) : (
                     <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 space-y-2">
                       <p>
-                        You do not have a {depositNetwork.name} wallet yet. Create one to receive{' '}
-                        {depositToken?.symbol} on this chain.
+                        Your single wallet is being prepared for {depositNetwork.name}. The same wallet
+                        will receive {depositToken?.symbol} on this chain — no second wallet is created.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => handleAddBuiltInChain(depositNetwork)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition"
-                      >
-                        Create {depositNetwork.name} Wallet
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1810,13 +1974,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     onChange={(e) => {
                       const symbol = e.target.value;
                       setSelectedWithdrawToken(symbol);
-                      const t = tokens.find((tok) => tok.symbol === symbol);
-                      const chains = chainsForToken(t);
-                      setWithdrawChain(chains[0]?.id || t?.network || 'dcoine');
+                      const chains = chainsForSymbol(symbol);
+                      setWithdrawChain(chains[0]?.id || 'dcoine');
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
                   >
-                    {tokens.map((t) => (
+                    {coinOptions.map((t) => (
                       <option key={t.id} value={t.symbol}>
                         {t.symbol} — {t.name} (Bal: {t.balance.toFixed(4)})
                       </option>
@@ -1839,6 +2002,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </div>
               </div>
 
+              {withdrawToken?.symbol === 'USDT' && (
+                <div className="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/25 text-[11px] text-teal-300">
+                  USDT withdrawal is available on {withdrawTokenChains.map((n) => n.name).join(', ')}.
+                  Confirm the destination address matches the selected network.
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-medium text-slate-300 block mb-1">
                   {withdrawNetwork.name} Destination Address *
@@ -1848,7 +2018,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   required
                   value={withdrawAddress}
                   onChange={(e) => setWithdrawAddress(e.target.value)}
-                  placeholder={withdrawNetwork.id === 'solana' ? 'Base58 Solana address' : '0x... recipient address'}
+                  placeholder={
+                    withdrawNetwork.id === 'solana'
+                      ? 'Base58 Solana address'
+                      : withdrawNetwork.id === 'tron'
+                      ? 'T... TRON (TRC20) address'
+                      : '0x... recipient address'
+                  }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
@@ -1946,7 +2122,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">Add Chain</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Enable a network and create a wallet address on it.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Enable a network on your existing wallet. No new wallet is created.
+                </p>
               </div>
               <button onClick={() => setShowAddChainModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -1957,7 +2135,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Supported chains</span>
               <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
                 {allNetworks.map((network) => {
-                  const hasWallet = wallets.some((w) => w.network === network.id);
+                  const enabled = tokens.some(
+                    (t) => t.network === network.id && t.symbol.toUpperCase() === network.symbol.toUpperCase()
+                  );
                   return (
                     <div
                       key={network.id}
@@ -1981,14 +2161,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddBuiltInChain(network)}
-                        disabled={hasWallet}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
-                          hasWallet
-                            ? 'bg-slate-800 text-slate-500 cursor-default'
+                          enabled && activeNetwork.id === network.id
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : enabled
+                            ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
                             : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                         }`}
                       >
-                        {hasWallet ? 'Added' : 'Add'}
+                        {enabled && activeNetwork.id === network.id ? 'Active' : enabled ? 'Switch' : 'Enable'}
                       </button>
                     </div>
                   );
@@ -2072,7 +2253,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   type="submit"
                   className="w-full py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs shadow-md transition"
                 >
-                  Add Chain &amp; Create Wallet
+                  Enable Chain on This Wallet
                 </button>
               </form>
             </div>

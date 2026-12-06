@@ -1,6 +1,8 @@
 import { supabase } from './supabaseClient';
 import {
   AppNotification,
+  MerchantApplication,
+  MerchantApplicationStatus,
   MiningSession,
   P2POrder,
   P2PTrade,
@@ -66,6 +68,7 @@ interface WalletRow {
   locked_balance: number;
   provider: string;
   created_at: string;
+  chain_addresses?: Record<string, string> | null;
 }
 
 interface MiningRow {
@@ -132,6 +135,26 @@ interface ReferralRow {
   joined_at: string;
 }
 
+interface MerchantApplicationRow {
+  id: string;
+  user_id: string;
+  username: string;
+  email: string;
+  business_name: string;
+  country: string;
+  contact_phone: string;
+  telegram: string | null;
+  payment_methods: string[] | null;
+  monthly_volume_usd: number;
+  security_pledge_usdt: number;
+  experience: string;
+  status: string;
+  admin_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  submitted_at: string;
+}
+
 export interface ServerState {
   profile: UserProfile;
   wallets: UserWallet[];
@@ -139,6 +162,7 @@ export interface ServerState {
   transactions: TransactionRecord[];
   miningSession: MiningSession;
   notifications: AppNotification[];
+  merchantApplication?: MerchantApplication | null;
 }
 
 export const ServerSync = {
@@ -211,6 +235,7 @@ export const ServerSync = {
           is_native: Boolean(w.isNative),
           locked_balance: w.lockedBalance ?? 0,
           provider: w.provider || 'internal',
+          chain_addresses: w.chainAddresses || {},
           created_at: toIso(w.createdAt) || new Date().toISOString(),
         })),
         { onConflict: 'id' }
@@ -351,6 +376,7 @@ export const ServerSync = {
           terms: order.terms || null,
           status: order.status === 'paused' ? 'paused' : order.status,
           avg_release_time_minutes: order.avgReleaseTimeMinutes,
+          network: order.network || null,
           created_at: toIso(order.createdAt) || new Date().toISOString(),
           updated_at: new Date().toISOString(),
         },
@@ -381,6 +407,7 @@ export const ServerSync = {
           escrow_locked_at: toIso(trade.escrowLockedAt),
           expires_at: toIso(trade.expiresAt),
           escrow_tx_hash: trade.escrowTxHash || null,
+          network: trade.network || null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'id' }
@@ -397,6 +424,87 @@ export const ServerSync = {
         await supabase!.from('p2p_trade_messages').upsert(messages, { onConflict: 'id' });
       }
     } catch {}
+  },
+
+  /** Persist a merchant application so admins can review it from any device. */
+  async pushMerchantApplication(userId: string, app: MerchantApplication): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('merchant_applications').upsert(
+        {
+          id: app.id,
+          user_id: app.userId || userId,
+          username: app.username,
+          email: app.email,
+          business_name: app.businessName,
+          country: app.country,
+          contact_phone: app.contactPhone,
+          telegram: app.telegram || null,
+          payment_methods: app.paymentMethods,
+          monthly_volume_usd: app.monthlyVolumeUsd,
+          security_pledge_usdt: app.securityPledgeUsdt,
+          experience: app.experience,
+          status: app.status,
+          admin_notes: app.adminNotes || null,
+          reviewed_by: app.reviewedBy || null,
+          reviewed_at: toIso(app.reviewedAt),
+          submitted_at: toIso(app.submittedAt) || new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    } catch {}
+  },
+
+  /** Admins see every application; users see only their own (RLS enforced). */
+  async fetchMerchantApplications(): Promise<MerchantApplication[] | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('merchant_applications')
+        .select('*')
+        .order('submitted_at', { ascending: false })
+        .limit(500);
+      if (error || !data) return null;
+      return (data as MerchantApplicationRow[]).map(rowToMerchantApplication);
+    } catch {
+      return null;
+    }
+  },
+
+  /** Approve or reject an application and sync the applicant's merchant flag. */
+  async reviewMerchantApplication(
+    app: MerchantApplication,
+    status: MerchantApplicationStatus,
+    adminNotes: string,
+    reviewedBy: string
+  ): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const reviewedAt = new Date().toISOString();
+      const { error } = await supabase
+        .from('merchant_applications')
+        .update({
+          status,
+          admin_notes: adminNotes || null,
+          reviewed_by: reviewedBy,
+          reviewed_at: reviewedAt,
+        })
+        .eq('id', app.id);
+      if (error) return false;
+
+      await supabase
+        .from('profiles')
+        .update({
+          is_merchant: status === 'approved',
+          merchant_security_pledge: status === 'approved' ? app.securityPledgeUsdt : 0,
+          role: status === 'approved' ? 'merchant' : 'user',
+          updated_at: reviewedAt,
+        })
+        .eq('id', app.userId);
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   async pushMiningSession(userId: string, session: MiningSession): Promise<void> {
@@ -473,7 +581,7 @@ export const ServerSync = {
         .maybeSingle<ProfileRow>();
       if (error || !profileRow) return null;
 
-      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes] =
+      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes] =
         await Promise.all([
           supabase.from('wallets').select('*').eq('user_id', userId),
           supabase
@@ -496,6 +604,12 @@ export const ServerSync = {
             .or(`user_id.eq.${userId},user_id.is.null`)
             .order('created_at', { ascending: false })
             .limit(200),
+          supabase
+            .from('merchant_applications')
+            .select('*')
+            .eq('user_id', userId)
+            .order('submitted_at', { ascending: false })
+            .limit(1),
         ]);
 
       const referees: Referee[] = ((referralRes.data || []) as ReferralRow[]).map((r) => ({
@@ -530,6 +644,8 @@ export const ServerSync = {
         transactions: ((txRes.data || []) as TransactionRow[]).map(rowToTransaction),
         miningSession: rowToMining(((miningRes.data || []) as MiningRow[])[0]),
         notifications,
+        merchantApplication:
+          ((merchantRes.data || []) as MerchantApplicationRow[]).map(rowToMerchantApplication)[0] || null,
       };
     } catch {
       return null;
@@ -618,6 +734,29 @@ export const ServerSync = {
   },
 };
 
+function rowToMerchantApplication(row: MerchantApplicationRow): MerchantApplication {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    username: row.username,
+    email: row.email,
+    businessName: row.business_name,
+    country: row.country,
+    contactPhone: row.contact_phone,
+    telegram: row.telegram || undefined,
+    paymentMethods: row.payment_methods || [],
+    monthlyVolumeUsd: num(row.monthly_volume_usd),
+    securityPledgeUsdt: num(row.security_pledge_usdt),
+    experience: row.experience,
+    status:
+      row.status === 'approved' || row.status === 'rejected' ? row.status : 'pending',
+    adminNotes: row.admin_notes || undefined,
+    reviewedBy: row.reviewed_by || undefined,
+    reviewedAt: fromIso(row.reviewed_at) || undefined,
+    submittedAt: fromIso(row.submitted_at) || Date.now(),
+  };
+}
+
 function rowToProfile(row: ProfileRow, referees: Referee[]): UserProfile {
   return {
     id: row.id,
@@ -657,6 +796,7 @@ function rowToWallet(row: WalletRow): UserWallet {
     lockedBalance: num(row.locked_balance),
     provider: row.provider,
     createdAt: fromIso(row.created_at) || Date.now(),
+    chainAddresses: row.chain_addresses || undefined,
   };
 }
 

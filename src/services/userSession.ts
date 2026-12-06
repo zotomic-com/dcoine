@@ -63,9 +63,31 @@ function applyServerState(state: ServerState, isAdmin: boolean) {
   const wallets: UserWallet[] =
     state.wallets.length > 0 ? state.wallets : StorageService.getWallets();
 
+  const app = state.merchantApplication;
+  if (app) {
+    const profile = state.profile;
+    if (app.status === 'approved') {
+      profile.isMerchant = true;
+      profile.merchantStatus = 'approved';
+      profile.merchantSecurityPledge = app.securityPledgeUsdt;
+      profile.merchantApplicationId = app.id;
+      profile.merchantBusinessName = app.businessName;
+    } else {
+      profile.isMerchant = false;
+      profile.merchantStatus = app.status;
+      profile.merchantApplicationId = app.id;
+      profile.merchantBusinessName = app.businessName;
+    }
+  }
+
   ServerSync.setHydrating(true);
   try {
     StorageService.saveUser(state.profile);
+    if (app) {
+      const existing = StorageService.getMerchantApplications();
+      const remaining = existing.filter((a) => a.id !== app.id);
+      StorageService.saveMerchantApplications([app, ...remaining]);
+    }
     StorageService.saveWallets(wallets);
     StorageService.saveTokens(tokens);
     StorageService.saveMiningSession(state.miningSession);
