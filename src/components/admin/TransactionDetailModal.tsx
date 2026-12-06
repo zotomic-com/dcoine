@@ -147,7 +147,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 From (Sender)
               </span>
               <div className="font-semibold text-white mt-1">
-                {transaction.fromUserName || 'Alex Vance'}
+                {transaction.fromUserName || '—'}
               </div>
               <div className="text-slate-400 font-mono text-[11px] mt-0.5">
                 {transaction.fromUserEmail || 'alex.vance@cryptomail.org'}

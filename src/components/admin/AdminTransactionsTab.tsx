@@ -272,7 +272,7 @@ export const AdminTransactionsTab: React.FC<AdminTransactionsTabProps> = ({
                     {/* User Details */}
                     <td className="py-3.5 px-4">
                       <div className="text-white font-medium flex items-center gap-1.5">
-                        <span>{tx.fromUserName || 'Alex Vance'}</span>
+                        <span>{tx.fromUserName || '—'}</span>
                         <ArrowRight className="w-3 h-3 text-slate-500" />
                         <span>{tx.toUserName || 'Dcoine Vault'}</span>
                       </div>

@@ -60,6 +60,7 @@ export const ExplorerView: React.FC = () => {
     type: 'tx' | 'address' | 'block';
     hash: string;
     details: Record<string, string>;
+    note?: string;
   } | null>(null);
 
   // Quick Bookmarks for Web3 Browser
@@ -178,65 +179,107 @@ export const ExplorerView: React.FC = () => {
       return;
     }
 
-    // 2. Blockchain Explorer Mode: Tx Hash
-    if (query.startsWith('0x') && query.length >= 44) {
+    // 2. Own wallet address (any chain format: 0x…, bc1…, base58…) — real wallet data
+    const ownWallet = StorageService.getWallets().find(
+      (w) => w.address && w.address.toLowerCase() === query.toLowerCase()
+    );
+    if (ownWallet) {
       setActiveMode('explorer');
-      setLookupResult({
-        found: true,
-        type: 'tx',
-        hash: query,
-        details: {
-          Status: 'Success (Confirmed by 48 validators)',
-          'Block Height': '19,482,109',
-          Network: 'Dcoine Mainnet (EVM)',
-          Timestamp: '12 seconds ago',
-          From: '0x9fa4b2e817c6e0018a99cde3194a02be9761e05a8d90',
-          To: '0x7b1c4e912384a9ff001cda87204918ef12847a9e1029',
-          Value: '125.00 DCOIN ($185.00 USD)',
-          'Gas Fee': '0.00045 DCOIN ($0.00067)',
-          'Gas Price': '14.2 Gwei',
-          Nonce: '68',
-        },
-      });
+      const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 8 });
+      const holdings = StorageService.getTokens()
+        .filter((t) => (t.balance || 0) > 0 || (t.lockedBalance || 0) > 0)
+        .map(
+          (t) =>
+            `${fmt(t.balance || 0)} ${t.symbol}${
+              t.lockedBalance ? ` (+${fmt(t.lockedBalance)} locked)` : ''
+            }`
+        );
+
+      const details: Record<string, string> = {
+        'Wallet Name': ownWallet.name,
+        Network: String(ownWallet.network),
+        Type: ownWallet.isNative
+          ? 'Native platform wallet'
+          : ownWallet.isExternal
+            ? 'External wallet'
+            : 'Local wallet',
+        'Token Holdings': holdings.length > 0 ? holdings.join(', ') : 'No balances yet',
+      };
+      if (ownWallet.createdAt) details.Created = new Date(ownWallet.createdAt).toLocaleDateString();
+
+      setLookupResult({ found: true, type: 'address', hash: ownWallet.address, details });
       return;
     }
 
-    // 3. Blockchain Explorer Mode: Address / Contract
+    // 3. Blockchain Explorer Mode: Tx Hash — resolved from real account history
+    if (query.startsWith('0x') && query.length >= 44) {
+      setActiveMode('explorer');
+      const tx = StorageService.getTransactions().find(
+        (t) => t.hash && t.hash.toLowerCase() === query.toLowerCase()
+      );
+
+      if (!tx) {
+        setLookupResult({
+          found: false,
+          type: 'tx',
+          hash: query,
+          details: {},
+          note:
+            'No transaction with this hash exists in your account history. The public DCOIN chain indexer is not live until mainnet launch.',
+        });
+        return;
+      }
+
+      const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 8 });
+      const shortAddr = (addr?: string) =>
+        addr ? `${addr.slice(0, 10)}...${addr.slice(-6)}` : '';
+
+      const details: Record<string, string> = {
+        Status:
+          tx.status === 'completed'
+            ? 'Confirmed'
+            : tx.status === 'pending'
+              ? 'Pending'
+              : 'Failed',
+        Type: tx.type.replace(/_/g, ' '),
+        Network: String(tx.network),
+        Amount: `${fmt(tx.amount)} ${tx.symbol}`,
+      };
+      if (tx.fromUserName || tx.from) details.From = tx.fromUserName || shortAddr(tx.from);
+      if (tx.toUserName || tx.to) details.To = tx.toUserName || shortAddr(tx.to);
+      if (typeof tx.fee === 'number' && tx.fee > 0) details.Fee = `${fmt(tx.fee)} ${tx.symbol}`;
+      if (tx.blockNumber) details.Block = String(tx.blockNumber);
+      if (tx.gasUsed) details['Gas Used'] = tx.gasUsed;
+      details.Timestamp = new Date(tx.timestamp).toLocaleString();
+
+      setLookupResult({ found: true, type: 'tx', hash: tx.hash, details });
+      return;
+    }
+
+    // 4. Blockchain Explorer Mode: 0x address that is not one of yours
     if (query.startsWith('0x') && query.length >= 38) {
       setActiveMode('explorer');
       setLookupResult({
-        found: true,
+        found: false,
         type: 'address',
         hash: query,
-        details: {
-          'DCOIN Balance': '1,420.50 DCOIN ($2,102.34)',
-          'Portfolio Value': '$5,380.20 USD',
-          'Token Holdings': 'USDT (2,450.00), ETH (0.85), BTC (0.02)',
-          Transactions: '84 total transactions',
-          Network: 'Multi-Chain EVM (Dcoine, Ethereum, BSC)',
-          'Contract Type': 'EOA (External Owned Wallet)',
-          'First Seen': '218 days ago',
-        },
+        details: {},
+        note:
+          'This address is not one of your wallets. Only your own wallets are indexed until the public chain indexer goes live.',
       });
       return;
     }
 
-    // 4. Blockchain Explorer Mode: Block Number
+    // 5. Blockchain Explorer Mode: Block Number — no public indexer yet
     if (/^\d+$/.test(query)) {
       setActiveMode('explorer');
       setLookupResult({
-        found: true,
+        found: false,
         type: 'block',
         hash: `Block #${query}`,
-        details: {
-          'Block Height': query,
-          'Block Hash': `0x8f2a4b910c...${query.slice(-4)}`,
-          Validator: 'Dcoine-Staking-Pool-Alpha',
-          'Tx Count': '142 transactions included',
-          Reward: '2.00 DCOIN + 0.042 tips',
-          'Gas Used': '14,892,100 / 30,000,000 (49.6%)',
-          Timestamp: 'Just now (Finalized)',
-        },
+        details: {},
+        note:
+          'Block indexing is not available yet. DCOIN mainnet is pre-launch — block records will appear here once the public indexer is live.',
       });
       return;
     }
@@ -358,12 +401,26 @@ export const ExplorerView: React.FC = () => {
 
         {/* Blockchain Lookup Result Card */}
         {lookupResult && activeMode === 'explorer' && (
-          <div className="p-4 rounded-2xl bg-slate-950 border border-amber-500/30 text-xs space-y-3 animate-in fade-in duration-200">
+          <div
+            className={`p-4 rounded-2xl bg-slate-950 border text-xs space-y-3 animate-in fade-in duration-200 ${
+              lookupResult.found ? 'border-amber-500/30' : 'border-rose-500/30'
+            }`}
+          >
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span className="font-bold text-white uppercase tracking-wide">
-                  Verified On-Chain {lookupResult.type} Details
+                {lookupResult.found ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-400" />
+                )}
+                <span
+                  className={`font-bold uppercase tracking-wide ${
+                    lookupResult.found ? 'text-white' : 'text-rose-300'
+                  }`}
+                >
+                  {lookupResult.found
+                    ? `On-Chain ${lookupResult.type} Details`
+                    : `No ${lookupResult.type} record found`}
                 </span>
               </div>
               <button
@@ -400,6 +457,13 @@ export const ExplorerView: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            {lookupResult.note && (
+              <p className="flex items-start gap-1.5 p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                <span>{lookupResult.note}</span>
+              </p>
+            )}
           </div>
         )}
       </div>

@@ -66,7 +66,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
   // Create / Edit Ad Order Modal - initialized with user's top wallet token
   const defaultTokenSymbol = tokens[0]?.symbol || 'USDT';
-  const defaultTokenPrice = tokens[0]?.priceUsd ? tokens[0].priceUsd.toString() : '1.00';
+  const defaultTokenPrice = tokens[0]?.priceUsd ? tokens[0].priceUsd.toString() : '';
 
   const [showCreateAdModal, setShowCreateAdModal] = useState(false);
   const [adForm, setAdForm] = useState({
@@ -84,10 +84,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
   // P2P Wallet transfer state
   const [transferToken, setTransferToken] = useState<string>('USDT');
   const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() => ({
-    USDT: 350.0,
-    DCOIN: 120.0,
-    BTC: 0.05,
-    ETH: 0.8,
+    USDT: 0,
+    DCOIN: 0,
+    BTC: 0,
+    ETH: 0,
   }));
   const [transferAmount, setTransferAmount] = useState('');
   const [transferDirection, setTransferDirection] = useState<'to_p2p' | 'to_spot'>('to_p2p');
@@ -106,7 +106,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     network: 'dcoine' as const,
     decimals: 18,
     balance: 0,
-    priceUsd: 1.0,
+    priceUsd: 0,
     change24h: 0,
   };
 
@@ -1505,7 +1505,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       setAdForm((prev) => {
                         const fiatRate =
                           prev.fiat === 'EUR' ? 0.92 : prev.fiat === 'GBP' ? 0.79 : prev.fiat === 'INR' ? 86 : prev.fiat === 'BDT' ? 122 : 1;
-                        const suggestedPrice = matched
+                        const suggestedPrice = matched && matched.priceUsd > 0
                           ? (matched.priceUsd * fiatRate).toFixed(matched.priceUsd < 1 ? 4 : 2)
                           : prev.price;
                         return {
@@ -1533,7 +1533,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                     <optgroup label="🌐 All Supported Wallet Coins & Tokens">
                       {(tokensWithBalance.length === 0 ? tokens : otherTokens).map((t) => (
                         <option key={t.id} value={t.symbol}>
-                          {t.symbol} — {t.name} {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : `(~$${t.priceUsd.toLocaleString()})`}
+                          {t.symbol} — {t.name} {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : '(no live price)'}
                         </option>
                       ))}
                     </optgroup>
@@ -1565,13 +1565,17 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1.5 border-t border-slate-800/80">
                     <span>
                       Holding Value:{' '}
-                      <strong className="text-emerald-400 font-mono">
-                        ${(selectedAdToken.balance * selectedAdToken.priceUsd).toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}{' '}
-                        USD
-                      </strong>
+                      {selectedAdToken.priceUsd > 0 ? (
+                        <strong className="text-emerald-400 font-mono">
+                          ${(selectedAdToken.balance * selectedAdToken.priceUsd).toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          USD
+                        </strong>
+                      ) : (
+                        <strong className="text-slate-400 font-mono">— (unlisted)</strong>
+                      )}
                     </span>
                     {adForm.type === 'sell' && selectedAdToken.balance > 0 ? (
                       <button
@@ -1592,7 +1596,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       </button>
                     ) : (
                       <span className="text-[10px] text-slate-500">
-                        Market: ~${selectedAdToken.priceUsd.toLocaleString()} USD
+                        {selectedAdToken.priceUsd > 0
+                          ? `Market: ~$${selectedAdToken.priceUsd.toLocaleString()} USD`
+                          : 'No live market price (unlisted) — set your own fixed price'}
                       </span>
                     )}
                   </div>
@@ -1607,6 +1613,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                     {selectedAdToken && (
                       <button
                         type="button"
+                        disabled={!(selectedAdToken.priceUsd > 0)}
                         onClick={() => {
                           const fiatRate =
                             adForm.fiat === 'EUR' ? 0.92 : adForm.fiat === 'GBP' ? 0.79 : adForm.fiat === 'INR' ? 86 : adForm.fiat === 'BDT' ? 122 : 1;
@@ -1615,7 +1622,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                             price: (selectedAdToken.priceUsd * fiatRate).toFixed(selectedAdToken.priceUsd < 1 ? 4 : 2),
                           }));
                         }}
-                        className="text-[10px] text-amber-400 hover:underline cursor-pointer"
+                        className="text-[10px] text-amber-400 hover:underline cursor-pointer disabled:text-slate-600 disabled:cursor-not-allowed"
                       >
                         Use Market
                       </button>
@@ -1668,7 +1675,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       setAdForm({
                         ...adForm,
                         fiat: newFiat,
-                        price: (selectedAdToken.priceUsd * fiatRate).toFixed(selectedAdToken.priceUsd < 1 ? 4 : 2),
+                        price: selectedAdToken.priceUsd > 0
+                          ? (selectedAdToken.priceUsd * fiatRate).toFixed(selectedAdToken.priceUsd < 1 ? 4 : 2)
+                          : adForm.price,
                       });
                     }}
                     className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"

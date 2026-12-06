@@ -219,7 +219,7 @@ export const P2PAdDetailModal: React.FC<P2PAdDetailModalProps> = ({
               </div>
               <div className="space-y-1">
                 <div className="font-semibold text-white">
-                  {order.sellerName || (!isBuy ? order.merchantName : 'Elena Rostova')}
+                  {order.sellerName || (!isBuy ? order.merchantName : '—')}
                 </div>
                 <div className="text-slate-300 flex items-center gap-1 font-mono text-[11px]">
                   <Mail className="w-3 h-3 text-slate-400" />

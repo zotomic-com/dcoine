@@ -861,7 +861,7 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                   {/* User Details */}
                   <td className="py-3 px-3">
                     <div className="text-xs text-white font-medium flex items-center gap-1">
-                      <span>{tx.fromUserName || 'Alex Vance'}</span>
+                      <span>{tx.fromUserName || '—'}</span>
                       <ArrowRight className="w-3 h-3 text-slate-500" />
                       <span>{tx.toUserName || 'Dcoine Vault'}</span>
                     </div>

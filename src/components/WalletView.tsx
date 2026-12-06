@@ -605,10 +605,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </span>
             )}
           </div>
-          {dcoinToken?.lockedBalance && dcoinToken.lockedBalance > 0 && (
+          {(dcoinToken?.lockedBalance || 0) > 0 && (
             <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
               <Lock className="w-3 h-3" />
-              {dcoinToken.lockedBalance.toFixed(2)} DC Mined Locked in native wallet
+              {(dcoinToken?.lockedBalance || 0).toFixed(2)} DC Mined Locked in native wallet
             </p>
           )}
           <p className="text-xs text-slate-400 mt-1">
@@ -726,10 +726,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       ? `≈ $${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                       : '—'}
                   </div>
-                  {token.lockedBalance && token.lockedBalance > 0 && (
+                  {(token.lockedBalance || 0) > 0 && (
                     <div className="text-[10px] text-amber-400 font-mono flex items-center justify-end gap-1 mt-0.5" title="Mined DCOIN locked in native platform wallet">
                       <Lock className="w-2.5 h-2.5" />
-                      <span>{token.lockedBalance.toFixed(2)} Locked Mined</span>
+                      <span>{(token.lockedBalance || 0).toFixed(2)} Locked Mined</span>
                     </div>
                   )}
                 </div>
