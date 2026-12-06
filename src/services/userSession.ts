@@ -191,6 +191,24 @@ export const UserSession = {
     }
 
     applyServerState(state, false);
+    void ServerSync.pushActivity(state.profile.id, {
+      actionType: 'signup',
+      title: `Account created · ${state.profile.username}`,
+      metadata: {
+        email: state.profile.email,
+        referralCode: state.profile.referralCode,
+        referredBy: state.profile.referredBy || null,
+        signupBonusDc: 10,
+        source: 'supabase_auth',
+      },
+    });
+    if (state.profile.referredBy) {
+      void ServerSync.pushActivity(state.profile.id, {
+        actionType: 'referral',
+        title: `Referred by ${state.profile.referredBy}`,
+        metadata: { referredBy: state.profile.referredBy },
+      });
+    }
     broadcastSession('USER_LOGGED_IN', state.profile);
     return { success: true, user: state.profile, isAdmin: state.profile.role === 'admin' };
   },
@@ -222,6 +240,11 @@ export const UserSession = {
 
     const isAdmin = state.profile.role === 'admin';
     applyServerState(state, isAdmin);
+    void ServerSync.pushActivity(state.profile.id, {
+      actionType: 'login',
+      title: `User login · ${state.profile.username}`,
+      metadata: { email: state.profile.email, role: state.profile.role },
+    });
     broadcastSession('USER_LOGGED_IN', state.profile);
     return { success: true, user: state.profile, isAdmin };
   },
@@ -264,6 +287,11 @@ export const UserSession = {
     }
 
     applyServerState(state, true);
+    void ServerSync.pushActivity(state.profile.id, {
+      actionType: 'login',
+      title: `Admin login · ${state.profile.username}`,
+      metadata: { email: state.profile.email, role: state.profile.role, adminPortal: true },
+    });
     broadcastSession('USER_LOGGED_IN', state.profile);
     return { success: true, user: state.profile, isAdmin: true };
   },
@@ -358,6 +386,14 @@ export const UserSession = {
   },
 
   async logout(): Promise<void> {
+    const user = StorageService.getUser();
+    if (user) {
+      void ServerSync.pushActivity(user.id, {
+        actionType: 'logout',
+        title: `User logout · ${user.username}`,
+        metadata: { email: user.email },
+      });
+    }
     await AuthService.signOut();
     ServerSync.setAuthUserId(null);
     StorageService.logoutUser();

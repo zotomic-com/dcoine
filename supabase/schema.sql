@@ -270,6 +270,23 @@ create index if not exists idx_transactions_type on public.transactions(type);
 create index if not exists idx_transactions_created_at on public.transactions(created_at);
 
 -- ==============================================================================
+-- 10b. USER ACTIVITY TRAIL (signup, login, mining, deposits, swaps, P2P...)
+-- ==============================================================================
+create table if not exists public.user_activity_logs (
+    id text primary key default ('act_' || gen_random_uuid()),
+    user_id text not null references public.profiles(id) on delete cascade,
+    action_type text not null,
+    title text not null,
+    metadata jsonb not null default '{}'::jsonb,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_activity_user on public.user_activity_logs(user_id);
+create index if not exists idx_activity_type on public.user_activity_logs(action_type);
+create index if not exists idx_activity_created_at on public.user_activity_logs(created_at);
+
+
+-- ==============================================================================
 -- 11. DEX SWAP TRADES (Automated Market Maker Orders)
 -- ==============================================================================
 create table if not exists public.swap_trades (
@@ -561,6 +578,7 @@ alter table public.p2p_trades enable row level security;
 alter table public.p2p_trade_messages enable row level security;
 alter table public.transactions enable row level security;
 alter table public.swap_trades enable row level security;
+alter table public.user_activity_logs enable row level security;
 alter table public.platform_revenue enable row level security;
 alter table public.employees enable row level security;
 alter table public.employee_activity_logs enable row level security;
@@ -629,6 +647,16 @@ create policy "Users can manage own transactions" on public.transactions for all
     using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
 create policy "Users can manage own swap trades" on public.swap_trades for all
     using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+create policy "Users can insert own activity" on public.user_activity_logs for insert
+    with check (auth.uid()::text = user_id);
+create policy "Users can read own activity" on public.user_activity_logs for select
+    using (
+        auth.uid()::text = user_id
+        or exists (
+            select 1 from public.profiles p
+            where p.id = auth.uid()::text and p.role = 'admin'
+        )
+    );
 create policy "Users can manage own transfer requests" on public.coin_transfer_requests for all
     using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
 
@@ -667,15 +695,24 @@ end $$;
 insert into public.tokens (id, symbol, name, network, contract_address, decimals, balance, price_usd, change_24h, icon_url, enabled_in_swap, locked_balance)
 values
     ('dcoin', 'DCOIN', 'Dcoine Native', 'dcoine', '0x99dc01e74f1791a8291a27e7d90f7790b83e4a01', 18, 0.00, 0.00, 0.00, '/logo.png', true, 0.00),
-    ('eth', 'ETH', 'Ethereum', 'ethereum', null, 18, 0.00, 3450.20, 2.4, null, true, 0.00),
-    ('usdt', 'USDT', 'Tether USD', 'ethereum', '0xdac17f958d2ee523a2206206994597c13d831ec7', 6, 0.00, 1.00, 0.01, null, true, 0.00),
-    ('usdc', 'USDC', 'USD Coin', 'ethereum', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 6, 0.00, 1.00, 0.00, null, true, 0.00),
-    ('bnb', 'BNB', 'BNB Chain', 'bsc', null, 18, 0.00, 590.40, -1.2, null, true, 0.00),
-    ('sol', 'SOL', 'Solana', 'solana', null, 9, 0.00, 178.60, 5.8, null, true, 0.00),
-    ('pol', 'POL', 'Polygon', 'polygon', '0x455e53CBB86018Ac2B8092FdCd39d8444aFF8167', 18, 0.00, 0.52, -0.4, null, true, 0.00),
-    ('arb', 'ARB', 'Arbitrum', 'arbitrum', '0x912CE59144191C1204E64559FE8253a0e49E6548', 18, 0.00, 0.88, 3.1, null, true, 0.00),
-    ('btc', 'BTC', 'Bitcoin', 'ethereum', null, 8, 0.00, 0.00, 0.00, null, true, 0.00)
+    -- No hardcoded market prices: every non-DC price is fetched live from
+    -- CoinGecko, and SDA is priced only by P2P sellers.
+    ('eth', 'ETH', 'Ethereum', 'ethereum', null, 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdt', 'USDT', 'Tether USD', 'ethereum', '0xdac17f958d2ee523a2206206994597c13d831ec7', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('usdc', 'USDC', 'USD Coin', 'ethereum', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 6, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('bnb', 'BNB', 'BNB Chain', 'bsc', null, 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('sol', 'SOL', 'Solana', 'solana', null, 9, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('pol', 'POL', 'Polygon', 'polygon', '0x455e53CBB86018Ac2B8092FdCd39d8444aFF8167', 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('arb', 'ARB', 'Arbitrum', 'arbitrum', '0x912CE59144191C1204E64559FE8253a0e49E6548', 18, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('btc', 'BTC', 'Bitcoin', 'ethereum', null, 8, 0.00, 0.00, 0.00, null, true, 0.00),
+    ('sda', 'SDA', 'Sidra Chain', 'sidra', null, 18, 0.00, 0.00, 0.00, '/sda.png', true, 0.00)
 on conflict (id) do nothing;
+
+-- Remove legacy demo prices from already-provisioned databases.
+update public.tokens
+   set price_usd = 0.00, change_24h = 0.00
+ where id in ('eth', 'usdt', 'usdc', 'bnb', 'sol', 'pol', 'arb', 'btc', 'sda');
+
 
 insert into public.coin_tokenomics_config (id)
 values ('tokenomics_main')
@@ -1141,6 +1178,7 @@ grant select, insert, update, delete on
     public.notifications,
     public.kyc_verifications,
     public.swap_trades,
+    public.user_activity_logs,
     public.coin_transfer_requests
 to authenticated;
 

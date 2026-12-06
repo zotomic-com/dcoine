@@ -185,6 +185,13 @@ export const MiningView: React.FC<MiningViewProps> = ({
     };
     onUpdateSession(updated);
     StorageService.saveMiningSession(updated);
+    StorageService.logActivity('mining_start', `24h mining session started · ${baseReward24h} DC base`, {
+      startTime: now,
+      endTime: updated.endTime,
+      baseRatePerHour: updated.baseRatePerHour,
+      boostMultiplier: updated.boostMultiplier,
+      userId: user.id,
+    });
 
     confetti({
       particleCount: 50,

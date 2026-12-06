@@ -113,6 +113,17 @@ export const NETWORKS: BlockchainNetwork[] = [
     iconBg: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40',
     badgeColor: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
   },
+  {
+    id: 'sidra',
+    name: 'Sidra Chain',
+    symbol: 'SDA',
+    rpcUrl: 'https://rpc.sidrachain.com',
+    chainId: 97453,
+    explorerUrl: 'https://scan.sidrachain.com',
+    iconBg: 'bg-teal-500/20 text-teal-400 border-teal-500/40',
+    badgeColor: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
+    iconUrl: '/sda.png',
+  },
 ];
 
 // Production initial tokens with 0 balance
@@ -184,14 +195,26 @@ const INITIAL_TOKENS: TokenItem[] = [
   },
   {
     id: 'btc',
-    symbol: 'WBTC',
-    name: 'Wrapped Bitcoin',
+    symbol: 'BTC',
+    name: 'Bitcoin',
     network: 'ethereum',
     contractAddress: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599',
     decimals: 8,
     balance: 0.0,
     priceUsd: 0,
     change24h: 0,
+  },
+  {
+    id: 'sda',
+    symbol: 'SDA',
+    name: 'Sidra Chain',
+    network: 'sidra',
+    decimals: 18,
+    balance: 0.0,
+    // SDA has no official market price. P2P sellers set the reference price.
+    priceUsd: 0,
+    change24h: 0,
+    iconUrl: '/sda.png',
   },
 ];
 
@@ -926,9 +949,36 @@ export class StorageService {
   }
 
   // Active Network
+  public static getCustomNetworks(): BlockchainNetwork[] {
+    const list = this.getItem<BlockchainNetwork[]>('custom_networks', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  public static saveCustomNetworks(networks: BlockchainNetwork[]): void {
+    this.setItem('custom_networks', networks);
+  }
+
+  public static addCustomNetwork(network: BlockchainNetwork): BlockchainNetwork[] {
+    const list = this.getCustomNetworks();
+    const idx = list.findIndex((n) => n.id === network.id);
+    if (idx === -1) list.push(network);
+    else list[idx] = network;
+    this.saveCustomNetworks(list);
+    return this.getAllNetworks();
+  }
+
+  /** Default networks + any user-added chains (MetaMask-style "Add Chain"). */
+  public static getAllNetworks(): BlockchainNetwork[] {
+    const defaults = NETWORKS.map((n) => ({ ...n }));
+    const custom = this.getCustomNetworks().filter(
+      (n) => n && n.id && !defaults.some((d) => d.id === n.id)
+    );
+    return [...defaults, ...custom];
+  }
+
   public static getActiveNetwork(): BlockchainNetwork {
     const netId = this.getItem<string>('active_network_id', 'dcoine');
-    return NETWORKS.find((n) => n.id === netId) || NETWORKS[0];
+    return this.getAllNetworks().find((n) => n.id === netId) || NETWORKS[0];
   }
 
   public static setActiveNetwork(networkId: string): void {
@@ -938,8 +988,28 @@ export class StorageService {
   // Tokens (All initial balances 0, live prices fetched from market API)
   public static getTokens(): TokenItem[] {
     const list = this.getItem<TokenItem[]>('tokens_list', INITIAL_TOKENS);
+    const byId = new Map<string, TokenItem>((list || []).map((t) => [t.id, t]));
+    let migrated = false;
+
+    // Keep existing users up to date with newly supported assets (e.g. SDA)
+    // without ever touching their real balances.
+    for (const token of INITIAL_TOKENS) {
+      if (!byId.has(token.id)) {
+        byId.set(token.id, { ...token });
+        migrated = true;
+      }
+    }
+    const btc = byId.get('btc');
+    if (btc && btc.symbol !== 'BTC') {
+      byId.set('btc', { ...btc, symbol: 'BTC', name: 'Bitcoin' });
+      migrated = true;
+    }
+
+    const merged = Array.from(byId.values());
+    if (migrated) this.setItem('tokens_list', merged);
+
     // DCOIN has no public market price until minting & public listing. Never show a fake conversion rate.
-    return list.map((t) =>
+    return merged.map((t) =>
       t.id === 'dcoin' ? { ...t, priceUsd: 0, change24h: 0 } : t
     );
   }
@@ -949,6 +1019,27 @@ export class StorageService {
     const user = this.getUser();
     if (user) void ServerSync.pushTokenBalances(user.id, tokens);
   }
+
+  /** Add or update a single token without dropping other holdings. */
+  public static addToken(token: TokenItem): TokenItem[] {
+    const list = this.getTokens();
+    const idx = list.findIndex(
+      (t) => t.id === token.id || (t.symbol === token.symbol && t.network === token.network)
+    );
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        ...token,
+        balance: list[idx].balance,
+        lockedBalance: list[idx].lockedBalance ?? token.lockedBalance ?? 0,
+      };
+    } else {
+      list.push(token);
+    }
+    this.saveTokens(list);
+    return list;
+  }
+
 
   // ============================================================================
   // MINING SESSION (Zero Demo Mined Lifetime)
@@ -1015,6 +1106,14 @@ export class StorageService {
 
   public static saveP2POrders(orders: P2POrder[]): void {
     this.setItem('p2p_orders', orders);
+    const user = this.getUser();
+    if (user) {
+      // Persist only ads owned by the signed-in user (RLS is per-user).
+      orders
+        .filter((o) => o.userId === user.id)
+        .slice(0, 50)
+        .forEach((o) => void ServerSync.pushP2POrder(user.id, o));
+    }
   }
 
   public static addP2POrder(order: P2POrder): void {
@@ -1044,6 +1143,13 @@ export class StorageService {
 
   public static saveP2PTrades(trades: P2PTrade[]): void {
     this.setItem('p2p_trades', trades);
+    const user = this.getUser();
+    if (user) {
+      trades
+        .filter((t) => t.buyerId === user.id || t.sellerId === user.id)
+        .slice(0, 50)
+        .forEach((t) => void ServerSync.pushP2PTrade(user.id, t));
+    }
   }
 
   // ============================================================================
@@ -1070,6 +1176,38 @@ export class StorageService {
     const list = this.getTransactions();
     list.unshift(tx);
     this.setItem('transactions_history', list);
+    const user = this.getUser();
+    if (user) {
+      // Persist the new ledger entry immediately so swaps/withdrawals/mining
+      // claims are never only present in the browser cache.
+      void ServerSync.pushTransactions(user.id, list);
+      void ServerSync.pushActivity(user.id, {
+        actionType: tx.type,
+        title: `${tx.type.replace('_', ' ')} · ${tx.amount} ${tx.symbol}`,
+        metadata: {
+          symbol: tx.symbol,
+          amount: tx.amount,
+          network: tx.network,
+          chain: tx.chain || tx.network,
+          hash: tx.hash,
+          status: tx.status,
+          memo: tx.memo || null,
+          note: tx.note || null,
+          transactionId: tx.id,
+        },
+      });
+    }
+  }
+
+  /** Record a product activity for the signed-in user (server + no local bloat). */
+  public static logActivity(
+    actionType: string,
+    title: string,
+    metadata?: Record<string, unknown>
+  ): void {
+    const user = this.getUser();
+    if (!user) return;
+    void ServerSync.pushActivity(user.id, { actionType, title, metadata });
   }
 
   // ============================================================================

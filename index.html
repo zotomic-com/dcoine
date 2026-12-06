@@ -18,6 +18,20 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
+    <script>
+      // Apply the persisted theme before first paint to avoid a dark flash.
+      (function () {
+        try {
+          var stored = localStorage.getItem('dcoine_theme');
+          var light = stored === 'light';
+          document.documentElement.classList.toggle('light', light);
+          document.documentElement.classList.toggle('dark', !light);
+          document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

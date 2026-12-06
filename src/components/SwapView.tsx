@@ -5,39 +5,45 @@ import {
   Settings,
   Sparkles,
   Info,
-  Check,
   AlertCircle,
   Plus,
   X,
-  ExternalLink,
   ShieldCheck,
   AlertTriangle,
+  Layers,
+  Coins,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem } from '../types';
-import { NETWORKS, StorageService } from '../services/storage';
-import { generateTxHash } from '../utils/crypto';
+import { StorageService } from '../services/storage';
+import { ServerSync } from '../services/serverSync';
+import { generateAddress, generateTxHash } from '../utils/crypto';
 
 interface SwapViewProps {
   tokens: TokenItem[];
   activeNetwork: BlockchainNetwork;
+  networks: BlockchainNetwork[];
   onSelectNetwork: (network: BlockchainNetwork) => void;
   onUpdateTokens: (tokens: TokenItem[]) => void;
+  onNetworksChanged: () => void;
 }
 
 export const SwapView: React.FC<SwapViewProps> = ({
   tokens,
   activeNetwork,
+  networks,
   onSelectNetwork,
   onUpdateTokens,
+  onNetworksChanged,
 }) => {
+  const allNetworks = networks && networks.length > 0 ? networks : StorageService.getAllNetworks();
+
   // Live admin swap configuration
   const [swapConfig, setSwapConfig] = useState<SwapConfig>(() => StorageService.getSwapConfig());
   const [commissionConfig, setCommissionConfig] = useState<PlatformCommissionConfig>(() =>
     StorageService.getCommissionConfig()
   );
 
-  // Listen for storage changes or update on mount
   useEffect(() => {
     setSwapConfig(StorageService.getSwapConfig());
     setCommissionConfig(StorageService.getCommissionConfig());
@@ -69,37 +75,72 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const activeSwapTokens = tokens.filter((t) => t.enabledInSwap !== false);
   const availableTokens = activeSwapTokens.length > 0 ? activeSwapTokens : tokens;
 
-  const [fromTokenSymbol, setFromTokenSymbol] = useState<string>(() => {
-    const defaultFrom = swapConfig.defaultFromToken || 'DCOIN';
-    return availableTokens.some((t) => t.symbol === defaultFrom)
-      ? defaultFrom
-      : availableTokens[0]?.symbol || 'DCOIN';
-  });
+  const initialFrom = availableTokens.find(
+    (t) => t.symbol === (swapConfig.defaultFromToken || 'DCOIN')
+  ) || availableTokens[0] || tokens[0];
+  const initialTo = availableTokens.find(
+    (t) => t.symbol === (swapConfig.defaultToToken || 'USDT')
+  ) || availableTokens.find((t) => t.id !== initialFrom?.id) || availableTokens[0] || tokens[0];
 
-  const [toTokenSymbol, setToTokenSymbol] = useState<string>(() => {
-    const defaultTo = swapConfig.defaultToToken || 'USDT';
-    return availableTokens.some((t) => t.symbol === defaultTo)
-      ? defaultTo
-      : availableTokens[1]?.symbol || availableTokens[0]?.symbol || 'USDT';
-  });
-
+  const [fromTokenId, setFromTokenId] = useState<string>(initialFrom?.id || 'dcoin');
+  const [toTokenId, setToTokenId] = useState<string>(initialTo?.id || 'usdt');
+  const [fromChain, setFromChain] = useState<NetworkId>(initialFrom?.network || activeNetwork.id);
+  const [toChain, setToChain] = useState<NetworkId>(initialTo?.network || activeNetwork.id);
   const [fromAmount, setFromAmount] = useState<string>('50');
   const [slippage, setSlippage] = useState<number>(swapConfig.defaultSlippage || 0.5);
   const [showSettings, setShowSettings] = useState(false);
   const [isSwapping, setIsSwapping] = useState(false);
   const [swapError, setSwapError] = useState<string | null>(null);
 
-  // Custom token import modal for swap
-  const [showImportModal, setShowImportModal] = useState(false);
+  // Unified "Add" modal: Add Token + Add Chain
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addMode, setAddMode] = useState<'token' | 'chain'>('token');
   const [importContract, setImportContract] = useState('');
   const [importSymbol, setImportSymbol] = useState('');
   const [importName, setImportName] = useState('');
   const [importNetwork, setImportNetwork] = useState<NetworkId>(activeNetwork.id);
+  const [newChainName, setNewChainName] = useState('');
+  const [newChainSymbol, setNewChainSymbol] = useState('');
+  const [newChainRpc, setNewChainRpc] = useState('');
+  const [newChainId, setNewChainId] = useState('');
+  const [newChainExplorer, setNewChainExplorer] = useState('');
 
-  const fromToken = availableTokens.find((t) => t.symbol === fromTokenSymbol) || availableTokens[0] || tokens[0];
-  const toToken = availableTokens.find((t) => t.symbol === toTokenSymbol) || availableTokens[1] || availableTokens[0] || tokens[0];
+  const fromToken = availableTokens.find((t) => t.id === fromTokenId) || availableTokens[0] || tokens[0];
+  const toToken = availableTokens.find((t) => t.id === toTokenId) || availableTokens[1] || availableTokens[0] || tokens[0];
+
+  const chainHasTokens = (chainId: NetworkId) => availableTokens.some((t) => t.network === chainId);
+  const fromChainOptions = allNetworks.filter((n) => chainHasTokens(n.id) || n.id === fromToken?.network);
+  const toChainOptions = allNetworks.filter((n) => chainHasTokens(n.id) || n.id === toToken?.network);
+  const fromCoinOptions = availableTokens.filter(
+    (t) => !fromChain || t.network === fromChain
+  );
+  const toCoinOptions = availableTokens.filter((t) => !toChain || t.network === toChain);
 
   const parsedFrom = parseFloat(fromAmount) || 0;
+
+  // SDA is unlisted: use the median active P2P seller price (USD) as reference.
+  const p2pReferenceUsd = (symbol: string): number => {
+    if (symbol.toUpperCase() !== 'SDA') return 0;
+    const orders = StorageService.getP2POrders().filter(
+      (o) =>
+        o.status === 'active' &&
+        o.cryptoSymbol.toUpperCase() === 'SDA' &&
+        o.fiatCurrency.toUpperCase() === 'USD' &&
+        Number(o.price) > 0
+    );
+    if (orders.length === 0) return 0;
+    const prices = orders.map((o) => Number(o.price)).sort((a, b) => a - b);
+    return prices[Math.floor(prices.length / 2)];
+  };
+
+  const effectivePriceUsd = (token: TokenItem): number => {
+    if (token.symbol.toUpperCase() === 'DCOIN') return 0;
+    if (token.priceUsd > 0) return token.priceUsd;
+    return p2pReferenceUsd(token.symbol);
+  };
+
+  const fromPrice = effectivePriceUsd(fromToken);
+  const toPrice = effectivePriceUsd(toToken);
 
   // Commission & fee calculation from admin commissionConfig
   const baseCommissionRate = commissionConfig.swapBuyRatePercent ?? swapConfig.protocolFeePercent ?? 0.15;
@@ -110,22 +151,39 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const protocolFeeAmount = (parsedFrom * effectiveFeePercent) / 100;
   const netFromAmount = Math.max(0, parsedFrom - protocolFeeAmount);
 
-  // Exchange rate calculation — DCOIN is unlisted, so any pair lacking a live price is not tradable
-  const pairTradable = fromToken.priceUsd > 0 && toToken.priceUsd > 0;
-  const exchangeRate = pairTradable ? fromToken.priceUsd / toToken.priceUsd : 0;
+  // Exchange rate — DCOIN stays unlisted, SDA uses the P2P seller reference.
+  const pairTradable = fromPrice > 0 && toPrice > 0 && fromToken.id !== toToken.id;
+  const exchangeRate = pairTradable ? fromPrice / toPrice : 0;
   const calculatedToAmount = pairTradable ? (netFromAmount * exchangeRate).toFixed(4) : '0.0000';
-
-  // Trade volume in USD
-  const tradeVolumeUsd = parsedFrom * fromToken.priceUsd;
+  const tradeVolumeUsd = parsedFrom * fromPrice;
 
   // Filter networks supported in swap according to admin config
-  const swapSupportedNetworks = NETWORKS.filter((n) =>
+  const swapSupportedNetworks = allNetworks.filter((n) =>
     swapConfig.supportedNetworks ? swapConfig.supportedNetworks.includes(n.id) : true
   );
 
   const handleInvert = () => {
-    setFromTokenSymbol(toTokenSymbol);
-    setToTokenSymbol(fromTokenSymbol);
+    const prevFromId = fromTokenId;
+    const prevToId = toTokenId;
+    const prevFromChain = fromChain;
+    setFromTokenId(prevToId);
+    setToTokenId(prevFromId);
+    setFromChain(toChain);
+    setToChain(prevFromChain);
+    setSwapError(null);
+  };
+
+  const handleFromChainChange = (chainId: NetworkId) => {
+    setFromChain(chainId);
+    const next = availableTokens.find((t) => t.network === chainId);
+    if (next && (!fromToken || fromToken.network !== chainId)) setFromTokenId(next.id);
+    setSwapError(null);
+  };
+
+  const handleToChainChange = (chainId: NetworkId) => {
+    setToChain(chainId);
+    const next = availableTokens.find((t) => t.network === chainId);
+    if (next && (!toToken || toToken.network !== chainId)) setToTokenId(next.id);
     setSwapError(null);
   };
 
@@ -137,11 +195,18 @@ export const SwapView: React.FC<SwapViewProps> = ({
       return;
     }
 
+    if (fromToken.id === toToken.id) {
+      setSwapError('Select two different coins to swap.');
+      return;
+    }
+
     if (!pairTradable) {
       setSwapError(
-        fromToken.symbol === 'DCOIN' || toToken.symbol === 'DCOIN'
+        fromToken.symbol === 'DCOIN'
           ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
-          : 'Live price is unavailable for this pair right now. Please try again shortly.'
+          : toToken.symbol === 'DCOIN'
+          ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
+          : `No live price is available for ${fromToken.symbol}/${toToken.symbol}. For SDA, an active P2P seller price is required.`
       );
       return;
     }
@@ -154,7 +219,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
     }
 
     if (tradeVolumeUsd > (swapConfig.maxSwapAmountUsd || 50000)) {
-      setSwapError(`Maximum trade size is $${swapConfig.maxSwapAmountUsd.toLocaleString()} USD.`);
+      setSwapError(`Maximum trade size is $${(swapConfig.maxSwapAmountUsd || 50000).toLocaleString()} USD.`);
       return;
     }
 
@@ -162,7 +227,9 @@ export const SwapView: React.FC<SwapViewProps> = ({
     const availableSwap = Math.max(0, fromToken.balance - lockedMined);
 
     if (parsedFrom > availableSwap) {
-      setSwapError(`Cannot swap locked mined DCOIN. Mined rewards (${lockedMined.toFixed(2)} DCOIN) are locked in your native platform DC wallet. Available to swap: ${availableSwap.toFixed(4)} ${fromToken.symbol}.`);
+      setSwapError(
+        `Cannot swap locked mined DCOIN. Mined rewards (${lockedMined.toFixed(2)} DCOIN) are locked in your native platform DC wallet. Available to swap: ${availableSwap.toFixed(4)} ${fromToken.symbol}.`
+      );
       return;
     }
 
@@ -175,13 +242,15 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
     setTimeout(() => {
       const outputNum = parseFloat(calculatedToAmount);
+      const txHash = generateTxHash();
+      const userId = StorageService.getUser()?.id;
 
       const updated = tokens.map((t) => {
-        if (t.symbol === fromToken.symbol) {
-          return { ...t, balance: parseFloat((t.balance - parsedFrom).toFixed(4)) };
+        if (t.id === fromToken.id) {
+          return { ...t, balance: parseFloat((t.balance - parsedFrom).toFixed(8)) };
         }
-        if (t.symbol === toToken.symbol) {
-          return { ...t, balance: parseFloat((t.balance + outputNum).toFixed(4)) };
+        if (t.id === toToken.id) {
+          return { ...t, balance: parseFloat((t.balance + outputNum).toFixed(8)) };
         }
         return t;
       });
@@ -194,13 +263,40 @@ export const SwapView: React.FC<SwapViewProps> = ({
         type: 'swap',
         symbol: `${fromToken.symbol}➔${toToken.symbol}`,
         amount: parsedFrom,
-        fiatValue: parsedFrom * fromToken.priceUsd,
-        network: activeNetwork.id,
-        hash: generateTxHash(),
+        fiatValue: tradeVolumeUsd,
+        network: fromChain,
+        hash: txHash,
         status: 'completed',
         timestamp: Date.now(),
         fee: protocolFeeAmount,
+        chain: fromChain,
+        note: `Swapped on ${allNetworks.find((n) => n.id === fromChain)?.name || fromChain}`,
       });
+
+      if (userId) {
+        void ServerSync.pushSwapTrade(userId, {
+          id: `swap-${Date.now()}`,
+          fromToken: fromToken.symbol,
+          toToken: toToken.symbol,
+          fromAmount: parsedFrom,
+          toAmount: outputNum,
+          executionRate: exchangeRate,
+          slippagePercent: slippage,
+          protocolFeeUsd: protocolFeeAmount * fromPrice,
+          txHash,
+          network: fromChain,
+          status: 'completed',
+          createdAt: Date.now(),
+        });
+        StorageService.logActivity('swap', `Swap ${parsedFrom} ${fromToken.symbol} → ${outputNum} ${toToken.symbol}`, {
+          fromToken: fromToken.symbol,
+          toToken: toToken.symbol,
+          fromAmount: parsedFrom,
+          toAmount: outputNum,
+          network: fromChain,
+          txHash,
+        });
+      }
 
       setIsSwapping(false);
       setFromAmount('');
@@ -211,10 +307,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
         origin: { y: 0.6 },
         colors: ['#f59e0b', '#3b82f6', '#10b981'],
       });
-    }, 1500);
+    }, 1200);
   };
 
-  const handleImportContract = (e: React.FormEvent) => {
+  const handleAddToken = (e: React.FormEvent) => {
     e.preventDefault();
     if (!importContract.trim() || !importSymbol.trim()) return;
 
@@ -232,21 +328,86 @@ export const SwapView: React.FC<SwapViewProps> = ({
       enabledInSwap: true,
     };
 
-    const updated = [...tokens, imported];
+    const updated = StorageService.addToken(imported);
     onUpdateTokens(updated);
-    StorageService.saveTokens(updated);
-    setToTokenSymbol(imported.symbol);
-    setShowImportModal(false);
+    setToTokenId(imported.id);
+    setToChain(imported.network);
+    StorageService.logActivity('wallet_add_token', `Token added · ${imported.symbol}`, {
+      symbol: imported.symbol,
+      network: imported.network,
+      contractAddress: imported.contractAddress,
+    });
+    setShowAddModal(false);
     setImportContract('');
     setImportSymbol('');
     setImportName('');
+  };
+
+  const handleAddChain = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newChainName.trim();
+    const symbol = newChainSymbol.trim().toUpperCase();
+    const rpcUrl = newChainRpc.trim();
+    const chainId = parseInt(newChainId, 10);
+    if (!name || !symbol || !rpcUrl || !Number.isFinite(chainId)) {
+      alert('Chain name, native symbol, RPC URL and numeric Chain ID are required.');
+      return;
+    }
+
+    const network: BlockchainNetwork = {
+      id: `${symbol.toLowerCase()}-${chainId}`,
+      name,
+      symbol,
+      rpcUrl,
+      chainId,
+      explorerUrl: newChainExplorer.trim(),
+      iconBg: 'bg-teal-500/20 text-teal-400 border-teal-500/40',
+      badgeColor: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
+      isCustom: true,
+      evm: true,
+    };
+
+    StorageService.addCustomNetwork(network);
+    const nativeToken: TokenItem = {
+      id: `native-${network.id}`,
+      symbol,
+      name: `${name} Native`,
+      network: network.id,
+      decimals: 18,
+      balance: 0,
+      priceUsd: 0,
+      change24h: 0,
+      isCustom: true,
+      enabledInSwap: true,
+    };
+    const updated = StorageService.addToken(nativeToken);
+    onUpdateTokens(updated);
+    onNetworksChanged();
+
+    setFromChain(network.id);
+    setToChain(network.id);
+    setFromTokenId(nativeToken.id);
+    setToTokenId(nativeToken.id);
+    StorageService.logActivity('wallet_add_chain', `Chain added · ${name} (${symbol})`, {
+      chainId,
+      symbol,
+      rpcUrl,
+    });
+
+    setShowAddModal(false);
+    setNewChainName('');
+    setNewChainSymbol('');
+    setNewChainRpc('');
+    setNewChainId('');
+    setNewChainExplorer('');
+    confetti({ particleCount: 40, spread: 55 });
   };
 
   return (
     <div className="space-y-4 pb-24 max-w-xl mx-auto px-3 sm:px-4">
       {/* Swap Container Card */}
       <div className="rounded-3xl bg-slate-900 border border-slate-800 p-5 sm:p-6 shadow-2xl relative">
-        {/* Header: Title, Network, Admin Quick Edit & Settings (1st div child) */}
+        {/* Header */}
         <div className="border-b border-slate-800 pb-4 mb-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -264,11 +425,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 relative z-10">
-              {/* Network Selector inside Swap (Configured via Admin) */}
               <select
                 value={activeNetwork.id}
                 onChange={(e) => {
-                  const found = NETWORKS.find((n) => n.id === e.target.value);
+                  const found = allNetworks.find((n) => n.id === e.target.value);
                   if (found) onSelectNetwork(found);
                 }}
                 className="relative z-10 w-full sm:w-auto max-w-full sm:max-w-[210px] px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-xs text-amber-400 font-semibold focus:outline-none focus:border-amber-500 cursor-pointer truncate shadow-sm transition"
@@ -295,7 +455,6 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
           </div>
 
-          {/* Admin Announcement Banner */}
           {swapConfig.announcementBanner && (
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -306,7 +465,6 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
           )}
 
-          {/* Official Platform Commission Rates Banner (When Published by Admin) */}
           {commissionConfig.isPublished && (
             <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-slate-950 to-amber-500/10 border border-amber-500/25 text-xs flex items-center justify-between gap-2 shadow-sm animate-in fade-in">
               <div className="flex items-center gap-2.5">
@@ -334,7 +492,6 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
           )}
 
-          {/* Emergency Circuit Breaker Maintenance Notice */}
           {!swapConfig.enabled && (
             <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -342,7 +499,6 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
           )}
 
-          {/* Slippage Settings Drawer (Nested inside header div to strictly maintain selector index order) */}
           {showSettings && (
             <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs space-y-2.5 animate-in fade-in duration-150">
               <div className="flex items-center justify-between">
@@ -374,13 +530,24 @@ export const SwapView: React.FC<SwapViewProps> = ({
           )}
         </div>
 
-        {/* Pay Box: From Token (2nd div child - Houses CSS Selector 1) */}
+        {/* Pay Box */}
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
             <span>You Pay</span>
-            <span>
-              Balance: <strong className="text-white font-mono">{fromToken.balance.toFixed(4)}</strong>
-            </span>
+            <div className="flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
+              <select
+                value={fromChain}
+                onChange={(e) => handleFromChainChange(e.target.value as NetworkId)}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                {fromChainOptions.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3">
@@ -396,49 +563,40 @@ export const SwapView: React.FC<SwapViewProps> = ({
               className="w-full bg-transparent text-2xl sm:text-3xl font-extrabold font-mono text-white focus:outline-none placeholder-slate-600"
             />
 
-            {/* CSS Selector 1: Targeted by Focus Mode & Managed from Admin Dashboard */}
             <select
-              value={fromTokenSymbol}
+              value={fromToken.id}
               onChange={(e) => {
-                setFromTokenSymbol(e.target.value);
+                setFromTokenId(e.target.value);
                 setSwapError(null);
               }}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-500 max-w-[150px] sm:max-w-[200px] cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500 min-w-[92px] max-w-[150px] cursor-pointer"
             >
-              <optgroup label="In Your Wallet">
-                {availableTokens
-                  .filter((t) => t.balance > 0)
-                  .map((t) => (
-                    <option key={t.id} value={t.symbol}>
-                      {t.symbol} — {t.name} (Bal: {t.balance.toLocaleString()})
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="All Supported Coins">
-                {availableTokens
-                  .filter((t) => !t.balance || t.balance <= 0)
-                  .map((t) => (
-                    <option key={t.id} value={t.symbol}>
-                      {t.symbol} — {t.name} (Bal: 0)
-                    </option>
-                  ))}
-              </optgroup>
+              {fromCoinOptions.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol}
+                </option>
+              ))}
             </select>
           </div>
 
-          <div className="flex justify-between text-[11px] text-slate-500">
-            <span>{fromToken.priceUsd > 0 ? `≈ $${(parsedFrom * fromToken.priceUsd).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
-            <button
-              type="button"
-              onClick={() => setFromAmount(fromToken.balance.toString())}
-              className="text-amber-400 hover:underline font-semibold cursor-pointer"
-            >
-              MAX
-            </button>
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>{fromPrice > 0 ? `≈ $${(parsedFrom * fromPrice).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
+            <span className="flex items-center gap-2">
+              <span>
+                Balance: <strong className="text-slate-200 font-mono">{fromToken.balance.toFixed(4)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setFromAmount(fromToken.balance.toString())}
+                className="text-amber-400 hover:underline font-semibold cursor-pointer"
+              >
+                MAX
+              </button>
+            </span>
           </div>
         </div>
 
-        {/* Invert Button (3rd div child) */}
+        {/* Invert Button */}
         <div className="flex justify-center -my-2.5 relative z-10">
           <button
             type="button"
@@ -450,13 +608,24 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </button>
         </div>
 
-        {/* Receive Box: To Token (4th div child - Houses CSS Selector 2) */}
+        {/* Receive Box */}
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/90 space-y-2 mt-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
             <span>You Receive</span>
-            <span>
-              Balance: <strong className="text-white font-mono">{toToken.balance.toFixed(4)}</strong>
-            </span>
+            <div className="flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
+              <select
+                value={toChain}
+                onChange={(e) => handleToChainChange(e.target.value as NetworkId)}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                {toChainOptions.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3">
@@ -467,50 +636,42 @@ export const SwapView: React.FC<SwapViewProps> = ({
               className="w-full bg-transparent text-2xl sm:text-3xl font-extrabold font-mono text-amber-300 focus:outline-none"
             />
 
-            <div className="flex items-center gap-1.5">
-              {/* CSS Selector 2: Targeted by Focus Mode & Managed from Admin Dashboard */}
-              <select
-                value={toTokenSymbol}
-                onChange={(e) => {
-                  setToTokenSymbol(e.target.value);
-                  setSwapError(null);
-                }}
-                className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-500 max-w-[150px] sm:max-w-[200px] cursor-pointer"
-              >
-                <optgroup label="In Your Wallet">
-                  {availableTokens
-                    .filter((t) => t.balance > 0)
-                    .map((t) => (
-                      <option key={t.id} value={t.symbol}>
-                        {t.symbol} — {t.name} (Bal: {t.balance.toLocaleString()})
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="All Supported Coins">
-                  {availableTokens
-                    .filter((t) => !t.balance || t.balance <= 0)
-                    .map((t) => (
-                      <option key={t.id} value={t.symbol}>
-                        {t.symbol} — {t.name} (Bal: 0)
-                      </option>
-                    ))}
-                </optgroup>
-              </select>
-            </div>
+            <select
+              value={toToken.id}
+              onChange={(e) => {
+                setToTokenId(e.target.value);
+                setSwapError(null);
+              }}
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500 min-w-[92px] max-w-[150px] cursor-pointer"
+            >
+              {toCoinOptions.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>{toToken.priceUsd > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toToken.priceUsd || 0).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
-            {swapConfig.allowCustomTokens && (
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="text-amber-400 hover:text-amber-300 flex items-center gap-1 hover:underline cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Import Token</span>
-              </button>
-            )}
+            <span>{toPrice > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
+            <span className="flex items-center gap-2">
+              <span>
+                Balance: <strong className="text-slate-200 font-mono">{toToken.balance.toFixed(4)}</strong>
+              </span>
+              {swapConfig.allowCustomTokens && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMode('token');
+                    setShowAddModal(true);
+                  }}
+                  className="text-amber-400 hover:text-amber-300 flex items-center gap-1 hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              )}
+            </span>
           </div>
         </div>
 
@@ -522,7 +683,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
         )}
 
-        {/* Swap Details Info (Dev & Protocol Parameters) */}
+        {/* Swap Details */}
         <div className="mt-4 p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 text-xs space-y-1.5">
           <div className="flex justify-between text-slate-400">
             <span>Exchange Rate</span>
@@ -530,6 +691,14 @@ export const SwapView: React.FC<SwapViewProps> = ({
               {pairTradable ? `1 ${fromToken.symbol} = ${exchangeRate.toFixed(4)} ${toToken.symbol}` : 'Not available (unlisted)'}
             </span>
           </div>
+          {fromToken.symbol === 'SDA' || toToken.symbol === 'SDA' ? (
+            <div className="flex justify-between text-slate-400">
+              <span>SDA Price Source</span>
+              <span className="font-mono text-teal-400">
+                {p2pReferenceUsd('SDA') > 0 ? 'P2P seller reference' : 'No active P2P price'}
+              </span>
+            </div>
+          ) : null}
           <div className="flex justify-between text-slate-400">
             <span>Slippage Tolerance</span>
             <span className="font-mono text-amber-400">{slippage}%</span>
@@ -582,99 +751,202 @@ export const SwapView: React.FC<SwapViewProps> = ({
         </button>
       </div>
 
-      {/* Custom Token Import Modal */}
-      {showImportModal && (
+      {/* Unified Add Token / Add Chain Modal */}
+      {showAddModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl space-y-4 animate-in fade-in">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Plus className="w-5 h-5 text-amber-400" />
-                <h3 className="font-bold text-white text-base">Import Custom Token</h3>
+                <h3 className="font-bold text-white text-base">Add to Swap</h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowImportModal(false)}
+                onClick={() => setShowAddModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleImportContract} className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Contract Address *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="0x..."
-                  value={importContract}
-                  onChange={(e) => setImportContract(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-950 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setAddMode('token')}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold transition ${
+                  addMode === 'token' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Coins className="w-3.5 h-3.5" />
+                Add Token
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddMode('chain')}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold transition ${
+                  addMode === 'chain' ? 'bg-teal-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                Add Chain
+              </button>
+            </div>
 
-              <div className="grid grid-cols-2 gap-2">
+            {addMode === 'token' ? (
+              <form onSubmit={handleAddToken} className="space-y-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-300 block mb-1">Symbol *</label>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">Contract Address *</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. PEPE"
-                    value={importSymbol}
-                    onChange={(e) => setImportSymbol(e.target.value.toUpperCase())}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    placeholder="0x..."
+                    value={importContract}
+                    onChange={(e) => setImportContract(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                   />
                 </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Symbol *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. PEPE"
+                      value={importSymbol}
+                      onChange={(e) => setImportSymbol(e.target.value.toUpperCase())}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Token Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Pepe"
+                      value={importName}
+                      onChange={(e) => setImportName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="text-xs font-semibold text-slate-300 block mb-1">Token Name</label>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">Chain / Network</label>
+                  <select
+                    value={importNetwork}
+                    onChange={(e) => setImportNetwork(e.target.value as NetworkId)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {allNetworks.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name} ({n.symbol})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-2">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>Anyone can create a token. Verify the contract on-chain before trading.</span>
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md"
+                  >
+                    Add Token
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleAddChain} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Chain Name *</label>
+                    <input
+                      type="text"
+                      value={newChainName}
+                      onChange={(e) => setNewChainName(e.target.value)}
+                      placeholder="e.g. Sidra Chain"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Native Symbol *</label>
+                    <input
+                      type="text"
+                      value={newChainSymbol}
+                      onChange={(e) => setNewChainSymbol(e.target.value.toUpperCase())}
+                      placeholder="e.g. SDA"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white uppercase focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">RPC URL *</label>
                   <input
-                    type="text"
-                    placeholder="e.g. Pepe"
-                    value={importName}
-                    onChange={(e) => setImportName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    type="url"
+                    value={newChainRpc}
+                    onChange={(e) => setNewChainRpc(e.target.value)}
+                    placeholder="https://rpc.example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Network</label>
-                <select
-                  value={importNetwork}
-                  onChange={(e) => setImportNetwork(e.target.value as NetworkId)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                >
-                  {NETWORKS.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.name} ({n.symbol})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Chain ID *</label>
+                    <input
+                      type="number"
+                      value={newChainId}
+                      onChange={(e) => setNewChainId(e.target.value)}
+                      placeholder="e.g. 97453"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Explorer URL</label>
+                    <input
+                      type="url"
+                      value={newChainExplorer}
+                      onChange={(e) => setNewChainExplorer(e.target.value)}
+                      placeholder="https://scan.example.com"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
 
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-2">
-                <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  Anyone can create a token. Verifying the contract on-chain before trading is advised.
-                </span>
-              </div>
+                <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/20 text-[11px] text-teal-300 flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>Only add EVM-compatible chains with a public RPC you trust.</span>
+                </div>
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowImportModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md"
-                >
-                  Import &amp; Select
-                </button>
-              </div>
-            </form>
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs shadow-md"
+                  >
+                    Add Chain
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -22,6 +22,7 @@ const VALID_NETWORKS: NetworkId[] = [
   'polygon',
   'arbitrum',
   'base',
+  'sidra',
 ];
 
 const COINGECKO_IDS: Record<string, string> = {

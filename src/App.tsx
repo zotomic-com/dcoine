@@ -42,6 +42,15 @@ const DEFAULT_VAULT: UserWallet = {
 export default function App() {
   // Core Application State
   const [user, setUser] = useState<UserProfile | null>(() => StorageService.getUser());
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('dcoine_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [networks, setNetworks] = useState<BlockchainNetwork[]>(() => StorageService.getAllNetworks());
+  const [p2pTab, setP2pTab] = useState<'market' | 'orders' | 'wallet' | 'merchant' | 'profile'>('market');
   const [wallets, setWallets] = useState<UserWallet[]>(() => {
     const list = StorageService.getWallets();
     return list && list.length > 0 ? list : [DEFAULT_VAULT];
@@ -50,6 +59,19 @@ export default function App() {
   const [activeNetwork, setActiveNetwork] = useState<BlockchainNetwork>(() => StorageService.getActiveNetwork() || NETWORKS[0]);
   const [tokens, setTokens] = useState<TokenItem[]>(() => MarketService.normalizeTokens(StorageService.getTokens()));
   const [miningSession, setMiningSession] = useState<MiningSession>(() => StorageService.getMiningSession());
+
+  // Dark / light theme (persisted) — applied at the document root for CSS overrides
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('light', theme === 'light');
+    root.classList.toggle('dark', theme !== 'light');
+    root.style.colorScheme = theme;
+    try {
+      localStorage.setItem('dcoine_theme', theme);
+    } catch {}
+  }, [theme]);
+
+  const refreshNetworks = () => setNetworks(StorageService.getAllNetworks());
 
   // Role-Based Navigation & Mode
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
@@ -337,6 +359,9 @@ export default function App() {
         user={user}
         activeWallet={activeWallet}
         activeNetwork={activeNetwork}
+        networks={networks}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onSelectNetwork={handleSelectNetwork}
         onOpenWalletModal={() => setCurrentTab('wallet')}
         onOpenAuthModal={() => {
@@ -373,6 +398,34 @@ export default function App() {
 
       {/* Live Announcement Ticker Bar */}
       <AnnouncementTicker onNavigateTab={(tab) => handleTabChange(tab as any)} />
+
+      {/* P2P sub-navigation lives directly under the ticker */}
+      {currentTab === 'p2p' && (
+        <div className="w-full bg-slate-950/95 border-b border-slate-800/80 backdrop-blur">
+          <div className="max-w-7xl mx-auto px-2 sm:px-4 py-2 flex items-center gap-1 overflow-x-auto">
+            {[
+              { id: 'market', label: 'Market' },
+              { id: 'orders', label: 'Orders' },
+              { id: 'wallet', label: 'P2P Wallet' },
+              { id: 'merchant', label: 'Merchant' },
+              { id: 'profile', label: 'Profile' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setP2pTab(tab.id as typeof p2pTab)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                  p2pTab === tab.id
+                    ? 'bg-amber-500 text-slate-950 shadow-md'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-5 pb-24 sm:pb-28">
@@ -421,16 +474,20 @@ export default function App() {
             wallets={wallets}
             activeWallet={activeWallet}
             activeNetwork={activeNetwork}
+            networks={networks}
             tokens={tokens}
             onSelectWallet={setActiveWallet}
             onUpdateWallets={setWallets}
             onUpdateTokens={setTokens}
             onSelectNetwork={handleSelectNetwork}
+            onNetworksChanged={refreshNetworks}
           />
         )}
 
         {currentTab === 'p2p' && (
           <P2PView
+            activeSubTab={p2pTab}
+            onSubTabChange={setP2pTab}
             user={user || {
               id: 'guest',
               username: 'Guest Trader',
@@ -460,8 +517,10 @@ export default function App() {
           <SwapView
             tokens={tokens}
             activeNetwork={activeNetwork}
+            networks={networks}
             onSelectNetwork={handleSelectNetwork}
             onUpdateTokens={setTokens}
+            onNetworksChanged={refreshNetworks}
           />
         )}
 

@@ -31,6 +31,8 @@ import { generateTxHash } from '../utils/crypto';
 interface P2PViewProps {
   user: UserProfile;
   tokens: TokenItem[];
+  activeSubTab?: 'market' | 'orders' | 'wallet' | 'merchant' | 'profile';
+  onSubTabChange?: (tab: 'market' | 'orders' | 'wallet' | 'merchant' | 'profile') => void;
   onUpdateTokens: (tokens: TokenItem[]) => void;
   onUpdateUser: (user: UserProfile) => void;
 }
@@ -38,16 +40,19 @@ interface P2PViewProps {
 export const P2PView: React.FC<P2PViewProps> = ({
   user,
   tokens,
+  activeSubTab = 'market',
+  onSubTabChange,
   onUpdateTokens,
   onUpdateUser,
 }) => {
-  // Navigation within P2P
-  const [subTab, setSubTab] = useState<'market' | 'orders' | 'wallet' | 'merchant' | 'profile'>('market');
+  // Navigation lives under the announcement ticker; the parent owns the state.
+  const subTab = activeSubTab;
+  const setSubTab = onSubTabChange || (() => {});
   const [commissionConfig, setCommissionConfig] = useState<PlatformCommissionConfig>(() =>
     StorageService.getCommissionConfig()
   );
   const [tradeType, setTradeType] = useState<'buy' | 'sell'>('buy');
-  const [selectedCrypto, setSelectedCrypto] = useState<string>('USDT');
+  const [selectedCrypto, setSelectedCrypto] = useState<string>('');
   const [selectedFiat, setSelectedFiat] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'BDT' | 'CAD'>('USD');
   const [sortFilter, setSortFilter] = useState<'best_price' | 'fastest' | 'success_rate' | 'liquidity'>('best_price');
   const [searchQuery, setSearchQuery] = useState('');
@@ -111,16 +116,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   };
 
   // Available cryptos for market filtering (including all user wallet tokens & custom coins)
-  const availableMarketCryptos = Array.from(
-    new Set([
-      'USDT',
-      'DCOIN',
-      'BTC',
-      'ETH',
-      ...tokens.map((t) => t.symbol),
-      ...orders.map((o) => o.cryptoSymbol),
-    ])
-  );
+  // kept for the ad form; the coin filter row itself was removed by product request.
 
   // Merchant Application
   const [showMerchantApplyModal, setShowMerchantApplyModal] = useState(false);
@@ -212,7 +208,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     .filter((o) => {
       if (o.status !== 'active') return false;
       if (o.type !== tradeType) return false;
-      if (o.cryptoSymbol !== selectedCrypto) return false;
+      if (selectedCrypto && o.cryptoSymbol !== selectedCrypto) return false;
       if (o.fiatCurrency !== selectedFiat) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -376,16 +372,18 @@ export const P2PView: React.FC<P2PViewProps> = ({
     }
 
     // Save transaction
+    const p2pToken = tokens.find((t) => t.symbol === trade.cryptoSymbol);
     StorageService.addTransaction({
       id: `tx-p2p-${Date.now()}`,
       type: 'p2p_buy',
       symbol: trade.cryptoSymbol,
       amount: trade.cryptoAmount,
       fiatValue: trade.fiatAmount,
-      network: 'dcoine',
+      network: p2pToken?.network || 'dcoine',
       hash: trade.escrowTxHash,
       status: 'completed',
       timestamp: Date.now(),
+      chain: p2pToken?.network || 'dcoine',
     });
 
     confetti({
@@ -455,6 +453,13 @@ export const P2PView: React.FC<P2PViewProps> = ({
   // Create Ad Order
   const handleCreateAdOrder = (e: React.FormEvent) => {
     e.preventDefault();
+    const sellerPrice = parseFloat(adForm.price);
+    if (!Number.isFinite(sellerPrice) || sellerPrice <= 0) {
+      alert(
+        `Set your own ${adForm.fiat} price for ${adForm.crypto}. SDA and DCOIN have no official market price — the P2P seller defines it.`
+      );
+      return;
+    }
     const newOrder: P2POrder = {
       id: `ord-${Date.now()}`,
       userId: user.id,
@@ -464,7 +469,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
       completedOrdersCount: 1,
       cryptoSymbol: adForm.crypto,
       fiatCurrency: adForm.fiat,
-      price: parseFloat(adForm.price) || 1.0,
+      price: sellerPrice,
       minLimit: parseFloat(adForm.minLimit) || 10,
       maxLimit: parseFloat(adForm.maxLimit) || 1000,
       availableAmount: parseFloat(adForm.availableAmount) || 100,
@@ -478,6 +483,14 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const updated = [newOrder, ...orders];
     setOrders(updated);
     StorageService.saveP2POrders(updated);
+    StorageService.logActivity('p2p_ad', `P2P ad created · ${newOrder.type} ${newOrder.cryptoSymbol}`, {
+      orderId: newOrder.id,
+      crypto: newOrder.cryptoSymbol,
+      fiat: newOrder.fiatCurrency,
+      price: newOrder.price,
+      minLimit: newOrder.minLimit,
+      maxLimit: newOrder.maxLimit,
+    });
     setShowCreateAdModal(false);
     broadcastP2PUpdate('ORDERS_UPDATED', updated);
 
@@ -571,29 +584,6 @@ export const P2PView: React.FC<P2PViewProps> = ({
             Trade crypto directly with verified merchants backed by platform escrow smart contracts.
           </p>
         </div>
-
-        {/* Sub-tab Navigation */}
-        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800 self-start sm:self-auto overflow-x-auto max-w-full">
-          {[
-            { id: 'market', label: 'Market' },
-            { id: 'orders', label: 'Orders' },
-            { id: 'wallet', label: 'P2P Wallet' },
-            { id: 'merchant', label: 'Merchant' },
-            { id: 'profile', label: 'Profile' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setSubTab(tab.id as any)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
-                subTab === tab.id
-                  ? 'bg-amber-500 text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* 1. MARKET TAB */}
@@ -660,33 +650,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
               </button>
             </div>
 
-            {/* Crypto Token Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-full">
-              {availableMarketCryptos.map((crypto) => {
-                const heldToken = tokens.find((t) => t.symbol.toUpperCase() === crypto.toUpperCase());
-                return (
-                  <button
-                    key={crypto}
-                    onClick={() => setSelectedCrypto(crypto)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 flex-shrink-0 ${
-                      selectedCrypto === crypto
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-sm'
-                        : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
-                    }`}
-                  >
-                    <span>{crypto}</span>
-                    {heldToken && heldToken.balance > 0 && (
-                      <span className="text-[10px] text-amber-400/90 font-mono font-semibold">
-                        ({heldToken.balance > 1000 ? `${(heldToken.balance / 1000).toFixed(1)}k` : heldToken.balance})
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
             {/* Fiat Currency Selector */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 sm:ml-auto">
               <span className="text-xs text-slate-400 font-medium">Fiat:</span>
               <select
                 value={selectedFiat}

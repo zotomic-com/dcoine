@@ -2,9 +2,12 @@ import { supabase } from './supabaseClient';
 import {
   AppNotification,
   MiningSession,
+  P2POrder,
+  P2PTrade,
   Referee,
   TokenItem,
   TransactionRecord,
+  UserActivityLog,
   UserProfile,
   UserWallet,
 } from '../types';
@@ -257,10 +260,142 @@ export const ServerSync = {
           toUserEmail: tx.toUserEmail,
           blockNumber: tx.blockNumber,
           gasUsed: tx.gasUsed,
+          chain: tx.chain || tx.network,
+          memo: tx.memo || null,
+          note: tx.note || null,
         },
         created_at: toIso(tx.timestamp) || new Date().toISOString(),
       }));
       await supabase!.from('transactions').upsert(rows, { onConflict: 'id' });
+    } catch {}
+  },
+
+  /** Persist a DEX swap row so every swap appears in the platform ledger. */
+  async pushSwapTrade(
+    userId: string,
+    trade: {
+      id: string;
+      fromToken: string;
+      toToken: string;
+      fromAmount: number;
+      toAmount: number;
+      executionRate: number;
+      slippagePercent: number;
+      protocolFeeUsd: number;
+      txHash: string;
+      network: string;
+      status?: 'completed' | 'pending' | 'failed';
+      createdAt?: number;
+    }
+  ): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('swap_trades').upsert(
+        {
+          id: trade.id,
+          user_id: userId,
+          from_token: trade.fromToken,
+          to_token: trade.toToken,
+          from_amount: trade.fromAmount,
+          to_amount: trade.toAmount,
+          execution_rate: trade.executionRate,
+          slippage_percent: trade.slippagePercent,
+          protocol_fee_usd: trade.protocolFeeUsd,
+          tx_hash: trade.txHash,
+          network: trade.network,
+          status: trade.status || 'completed',
+          created_at: toIso(trade.createdAt) || new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    } catch {}
+  },
+
+  /** Append an immutable product-activity record (signup, login, deposit, ...). */
+  async pushActivity(
+    userId: string,
+    activity: Pick<UserActivityLog, 'actionType' | 'title' | 'metadata'>
+  ): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('user_activity_logs').insert({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        user_id: userId,
+        action_type: activity.actionType,
+        title: activity.title,
+        metadata: activity.metadata || {},
+        created_at: new Date().toISOString(),
+      });
+    } catch {}
+  },
+
+  /** Mirror a P2P advertisement to the server so all visitors see the same book. */
+  async pushP2POrder(userId: string, order: P2POrder): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('p2p_orders').upsert(
+        {
+          id: order.id,
+          user_id: order.userId || userId,
+          type: order.type,
+          merchant_name: order.merchantName,
+          merchant_rating: order.merchantRating,
+          completed_orders_count: order.completedOrdersCount,
+          crypto_symbol: order.cryptoSymbol,
+          fiat_currency: order.fiatCurrency,
+          price: order.price,
+          min_limit: order.minLimit,
+          max_limit: order.maxLimit,
+          available_amount: order.availableAmount,
+          payment_methods: order.paymentMethods,
+          terms: order.terms || null,
+          status: order.status === 'paused' ? 'paused' : order.status,
+          avg_release_time_minutes: order.avgReleaseTimeMinutes,
+          created_at: toIso(order.createdAt) || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    } catch {}
+  },
+
+  /** Mirror a P2P escrow trade to the server. */
+  async pushP2PTrade(userId: string, trade: P2PTrade): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('p2p_trades').upsert(
+        {
+          id: trade.id,
+          order_id: trade.orderId,
+          type: trade.type,
+          buyer_id: trade.buyerId,
+          buyer_name: trade.buyerName,
+          seller_id: trade.sellerId,
+          seller_name: trade.sellerName,
+          crypto_symbol: trade.cryptoSymbol,
+          crypto_amount: trade.cryptoAmount,
+          fiat_currency: trade.fiatCurrency,
+          fiat_amount: trade.fiatAmount,
+          payment_method: trade.paymentMethod,
+          status: trade.status,
+          escrow_locked_at: toIso(trade.escrowLockedAt),
+          expires_at: toIso(trade.expiresAt),
+          escrow_tx_hash: trade.escrowTxHash || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+      const messages = (trade.messages || []).map((m) => ({
+        id: m.id,
+        trade_id: trade.id,
+        sender: m.sender,
+        text: m.text,
+        is_system: Boolean(m.isSystem),
+        created_at: toIso(m.timestamp) || new Date().toISOString(),
+      }));
+      if (messages.length > 0) {
+        await supabase!.from('p2p_trade_messages').upsert(messages, { onConflict: 'id' });
+      }
     } catch {}
   },
 
@@ -546,6 +681,9 @@ function rowToTransaction(row: TransactionRow): TransactionRecord {
     toUserEmail: meta.toUserEmail,
     blockNumber: meta.blockNumber,
     gasUsed: meta.gasUsed,
+    chain: meta.chain,
+    memo: meta.memo,
+    note: meta.note,
   };
 }
 

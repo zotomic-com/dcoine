@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet, CoinTransferRequest } from '../types';
-import { NETWORKS, StorageService } from '../services/storage';
+import { StorageService } from '../services/storage';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateTxHash, shortenAddress } from '../utils/crypto';
 import { Web3WalletService, PROVIDER_DOWNLOAD_URLS } from '../services/web3Wallet';
 
@@ -70,23 +70,54 @@ interface WalletViewProps {
   wallets: UserWallet[];
   activeWallet: UserWallet;
   activeNetwork: BlockchainNetwork;
+  networks: BlockchainNetwork[];
   tokens: TokenItem[];
   onSelectWallet: (wallet: UserWallet) => void;
   onUpdateWallets: (wallets: UserWallet[]) => void;
   onUpdateTokens: (tokens: TokenItem[]) => void;
   onSelectNetwork: (network: BlockchainNetwork) => void;
+  onNetworksChanged: () => void;
+}
+
+// Which settlement chains each asset can be deposited/withdrawn on.
+const ASSET_CHAIN_MAP: Record<string, NetworkId[]> = {
+  DCOIN: ['dcoine'],
+  ETH: ['ethereum', 'arbitrum', 'base'],
+  USDT: ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base'],
+  USDC: ['ethereum', 'bsc', 'polygon', 'arbitrum', 'base'],
+  BNB: ['bsc'],
+  SOL: ['solana'],
+  BTC: ['ethereum'],
+  SDA: ['sidra'],
+  POL: ['polygon'],
+  ARB: ['arbitrum'],
+};
+
+function isEvmNetwork(network: BlockchainNetwork): boolean {
+  return network.evm !== false && network.id !== 'solana';
+}
+
+function isValidChainAddress(address: string, network: BlockchainNetwork): boolean {
+  const value = address.trim();
+  if (!value) return false;
+  if (network.id === 'solana') return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+  if (isEvmNetwork(network)) return /^0x[a-fA-F0-9]{40}$/.test(value);
+  return value.length >= 20;
 }
 
 export const WalletView: React.FC<WalletViewProps> = ({
   wallets,
   activeWallet,
   activeNetwork,
+  networks,
   tokens,
   onSelectWallet,
   onUpdateWallets,
   onUpdateTokens,
   onSelectNetwork,
+  onNetworksChanged,
 }) => {
+  const allNetworks = networks && networks.length > 0 ? networks : StorageService.getAllNetworks();
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
@@ -94,6 +125,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [showAddTokenModal, setShowAddTokenModal] = useState(false);
+  const [showAddChainModal, setShowAddChainModal] = useState(false);
   const [showKeyDetailsModal, setShowKeyDetailsModal] = useState(false);
 
   // Search & category filter for external wallets
@@ -121,10 +153,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [newWalletName, setNewWalletName] = useState('');
   const [createdSeed, setCreatedSeed] = useState<{ phrase: string; privateKey: string; address: string } | null>(null);
 
+  // Deposit Form state (multi-chain, coin + chain + standard fields)
+  const [depositCoin, setDepositCoin] = useState<string>('DCOIN');
+  const [depositChain, setDepositChain] = useState<NetworkId>('dcoine');
+  const [depositAmount, setDepositAmount] = useState('');
+  const [depositMemo, setDepositMemo] = useState('');
+  const [depositNote, setDepositNote] = useState('');
+  const [depositSubmitted, setDepositSubmitted] = useState(false);
+
   // Withdraw Form state
   const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<string>('DCOIN');
+  const [withdrawChain, setWithdrawChain] = useState<NetworkId>('dcoine');
   const [withdrawAddress, setWithdrawAddress] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawMemo, setWithdrawMemo] = useState('');
+  const [withdrawNote, setWithdrawNote] = useState('');
   const [isSubmittingWithdraw, setIsSubmittingWithdraw] = useState(false);
 
   // Custom Token Form state
@@ -133,6 +176,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [customTokenSymbol, setCustomTokenSymbol] = useState('');
   const [customTokenName, setCustomTokenName] = useState('');
   const [customTokenDecimals, setCustomTokenDecimals] = useState('18');
+
+  // Add Chain form state
+  const [customChainName, setCustomChainName] = useState('');
+  const [customChainSymbol, setCustomChainSymbol] = useState('');
+  const [customChainRpc, setCustomChainRpc] = useState('');
+  const [customChainId, setCustomChainId] = useState('');
+  const [customChainExplorer, setCustomChainExplorer] = useState('');
+  const [customChainDecimals, setCustomChainDecimals] = useState('18');
 
   // Filter transactions
   const [txHistory, setTxHistory] = useState<TransactionRecord[]>(() => StorageService.getTransactions());
@@ -143,6 +194,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const dcoinToken = tokens.find((t) => t.id === 'dcoin');
   const dcoinBalance = dcoinToken?.balance || 0;
   const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && t.balance > 0);
+
+  const chainsForToken = (token?: TokenItem): BlockchainNetwork[] => {
+    if (!token) return allNetworks;
+    const ids = ASSET_CHAIN_MAP[token.symbol.toUpperCase()] || [token.network];
+    const matched = allNetworks.filter((n) => ids.includes(n.id));
+    if (matched.length > 0) return matched;
+    return allNetworks.filter((n) => n.id === token.network);
+  };
+
+  const depositToken = tokens.find((t) => t.symbol === depositCoin) || tokens[0];
+  const depositTokenChains = chainsForToken(depositToken);
+  const depositNetwork =
+    depositTokenChains.find((n) => n.id === depositChain) ||
+    depositTokenChains[0] ||
+    allNetworks[0];
+  const depositWallet = wallets.find((w) => w.network === depositNetwork.id);
+  const depositAddress = depositWallet?.address || '';
+
+  const withdrawToken = tokens.find((t) => t.symbol === selectedWithdrawToken) || tokens[0];
+  const withdrawTokenChains = chainsForToken(withdrawToken);
+  const withdrawNetwork =
+    withdrawTokenChains.find((n) => n.id === withdrawChain) ||
+    withdrawTokenChains[0] ||
+    allNetworks[0];
 
   const handleCopyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
@@ -309,18 +384,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // 3. Withdraw Action with DC Coin Circuit Breaker, 60% Migration Quota & KYC Verification Hold
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const token = tokens.find((t) => t.symbol === selectedWithdrawToken);
+    const token = withdrawToken;
     const amountNum = parseFloat(withdrawAmount);
 
     if (!token || isNaN(amountNum) || amountNum <= 0) return;
 
-    if (!withdrawAddress.startsWith('0x') && withdrawAddress.length < 24) {
-      alert('Please enter a valid destination blockchain address.');
+    if (!isValidChainAddress(withdrawAddress, withdrawNetwork)) {
+      alert(`Please enter a valid ${withdrawNetwork.name} (${withdrawNetwork.symbol}) destination address.`);
       return;
     }
 
     // SPECIAL HANDLING FOR NATIVE DC COIN
     if (token.symbol === 'DCOIN') {
+      if (withdrawNetwork.id !== 'dcoine') {
+        alert('DCOIN can only be withdrawn on the Dcoine Mainnet.');
+        return;
+      }
       const coinConfig = StorageService.getCoinTokenomicsConfig();
 
       // 1. MASTER CIRCUIT BREAKER CHECK
@@ -418,16 +497,37 @@ export const WalletView: React.FC<WalletViewProps> = ({
       const currentReqs = StorageService.getCoinTransferRequests();
       StorageService.saveCoinTransferRequests([pendingReq, ...currentReqs]);
 
+      StorageService.addTransaction({
+        id: `tx-wd-${Date.now()}`,
+        type: 'withdraw',
+        symbol: 'DCOIN',
+        amount: amountNum,
+        fiatValue: 0,
+        network: 'dcoine',
+        hash: pendingReq.ledgerHash,
+        from: activeWallet.address,
+        to: withdrawAddress,
+        status: 'pending',
+        timestamp: Date.now(),
+        fee: 0,
+        chain: 'dcoine',
+        memo: withdrawMemo.trim() || undefined,
+        note: withdrawNote.trim() || undefined,
+      });
+      setTxHistory(StorageService.getTransactions());
+
       alert(
         `✓ TRANSFER SUBMITTED TO SECURE QUEUE!\n\nYour transfer of ${amountNum.toLocaleString()} DC Coin has passed 2FA and 60% migration verification.\nCryptographic Ledger Receipt: ${pendingReq.ledgerHash.slice(0, 16)}...\n\nYour transfer is now in the Admin Confirmation Queue awaiting review.`
       );
       setShowWithdrawModal(false);
       setWithdrawAmount('');
       setWithdrawAddress('');
+      setWithdrawMemo('');
+      setWithdrawNote('');
       return;
     }
 
-    // Standard tokens (ETH, USDT, etc.)
+    // Standard tokens (ETH, USDT, SDA, etc.)
     if (amountNum > token.balance) {
       alert(`Insufficient ${token.symbol} balance.`);
       return;
@@ -438,7 +538,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setTimeout(() => {
       // Deduct balance
       const updatedTokens = tokens.map((t) => {
-        if (t.symbol === token.symbol) {
+        if (t.id === token.id) {
           return { ...t, balance: parseFloat((t.balance - amountNum).toFixed(4)) };
         }
         return t;
@@ -453,13 +553,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
         symbol: token.symbol,
         amount: amountNum,
         fiatValue: amountNum * token.priceUsd,
-        network: activeNetwork.id,
+        network: withdrawNetwork.id,
         hash: generateTxHash(),
         from: activeWallet.address,
         to: withdrawAddress,
         status: 'completed',
         timestamp: Date.now(),
         fee: 0.002,
+        chain: withdrawNetwork.id,
+        memo: withdrawMemo.trim() || undefined,
+        note: withdrawNote.trim() || undefined,
       };
 
       StorageService.addTransaction(tx);
@@ -469,6 +572,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setShowWithdrawModal(false);
       setWithdrawAmount('');
       setWithdrawAddress('');
+      setWithdrawMemo('');
+      setWithdrawNote('');
 
       confetti({
         particleCount: 50,
@@ -498,9 +603,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
       isCustom: true,
     };
 
-    const updatedTokens = [...tokens, newToken];
+    const updatedTokens = StorageService.addToken(newToken);
     onUpdateTokens(updatedTokens);
-    StorageService.saveTokens(updatedTokens);
+
+    StorageService.logActivity('wallet_add_token', `Token added · ${newToken.symbol}`, {
+      symbol: newToken.symbol,
+      name: newToken.name,
+      network: newToken.network,
+      contractAddress: newToken.contractAddress,
+    });
 
     setShowAddTokenModal(false);
     setCustomTokenContract('');
@@ -511,6 +622,169 @@ export const WalletView: React.FC<WalletViewProps> = ({
       particleCount: 40,
       spread: 50,
     });
+  };
+
+  // 5. Deposit request: coin + chain + amount + standard memo/note fields
+  const handleDepositSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!depositToken) return;
+    if (!depositAddress) {
+      alert(`Create a ${depositNetwork.name} wallet first to get a receiving address.`);
+      return;
+    }
+    const amountNum = parseFloat(depositAmount);
+    if (isNaN(amountNum) || amountNum <= 0) {
+      alert('Please enter the amount you are depositing.');
+      return;
+    }
+
+    const tx: TransactionRecord = {
+      id: `tx-dp-${Date.now()}`,
+      type: 'deposit',
+      symbol: depositToken.symbol,
+      amount: amountNum,
+      fiatValue: depositToken.priceUsd > 0 ? amountNum * depositToken.priceUsd : undefined,
+      network: depositNetwork.id,
+      hash: generateTxHash(),
+      from: 'external_wallet',
+      to: depositAddress,
+      status: 'pending',
+      timestamp: Date.now(),
+      fee: 0,
+      chain: depositNetwork.id,
+      memo: depositMemo.trim() || undefined,
+      note: depositNote.trim() || undefined,
+    };
+
+    StorageService.addTransaction(tx);
+    setTxHistory(StorageService.getTransactions());
+    setDepositSubmitted(true);
+  };
+
+  // 6. Add Chain: register a custom EVM network + create a wallet on it
+  const handleAddCustomChain = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = customChainName.trim();
+    const symbol = customChainSymbol.trim().toUpperCase();
+    const rpcUrl = customChainRpc.trim();
+    const chainId = parseInt(customChainId, 10);
+
+    if (!name || !symbol || !rpcUrl || !Number.isFinite(chainId)) {
+      alert('Chain name, native symbol, RPC URL and numeric Chain ID are required.');
+      return;
+    }
+    if (StorageService.getAllNetworks().some((n) => n.chainId === chainId && n.name.toLowerCase() === name.toLowerCase())) {
+      alert('This chain is already in your wallet.');
+      return;
+    }
+
+    const network: BlockchainNetwork = {
+      id: `${symbol.toLowerCase()}-${chainId}`,
+      name,
+      symbol,
+      rpcUrl,
+      chainId,
+      explorerUrl: customChainExplorer.trim(),
+      iconBg: 'bg-teal-500/20 text-teal-400 border-teal-500/40',
+      badgeColor: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
+      isCustom: true,
+      evm: true,
+    };
+
+    StorageService.addCustomNetwork(network);
+    const nativeToken: TokenItem = {
+      id: `native-${network.id}`,
+      symbol,
+      name: `${name} Native`,
+      network: network.id,
+      decimals: parseInt(customChainDecimals, 10) || 18,
+      balance: 0,
+      priceUsd: 0,
+      change24h: 0,
+      isCustom: true,
+    };
+    const updatedTokens = StorageService.addToken(nativeToken);
+    onUpdateTokens(updatedTokens);
+
+    const chainWallet: UserWallet = {
+      id: `w-${network.id}-${Date.now()}`,
+      name: `${name} Wallet`,
+      address: generateAddress(),
+      network: network.id,
+      createdAt: Date.now(),
+    };
+    const updatedWallets = [...wallets, chainWallet];
+    onUpdateWallets(updatedWallets);
+    StorageService.saveWallets(updatedWallets);
+
+    StorageService.logActivity('wallet_add_chain', `Chain added · ${name} (${symbol})`, {
+      chainId,
+      symbol,
+      rpcUrl,
+      explorerUrl: network.explorerUrl,
+      walletAddress: chainWallet.address,
+    });
+
+    onNetworksChanged();
+    onSelectNetwork(network);
+    setShowAddChainModal(false);
+    setCustomChainName('');
+    setCustomChainSymbol('');
+    setCustomChainRpc('');
+    setCustomChainId('');
+    setCustomChainExplorer('');
+    setCustomChainDecimals('18');
+    setDepositChain(network.id);
+    setWithdrawChain(network.id);
+
+    confetti({ particleCount: 45, spread: 55 });
+  };
+
+  // Quick-add one of the built-in chains (creates a chain wallet + native token)
+  const handleAddBuiltInChain = (network: BlockchainNetwork) => {
+    const nativeSymbol = network.symbol;
+    const tokenId = `native-${network.id}`;
+    const hasToken = tokens.some((t) => t.network === network.id && t.symbol === nativeSymbol)
+      || tokens.some((t) => t.id === tokenId);
+    let updatedTokens = tokens;
+    if (!hasToken) {
+      updatedTokens = StorageService.addToken({
+        id: tokenId,
+        symbol: nativeSymbol,
+        name: `${network.name} Native`,
+        network: network.id,
+        decimals: 18,
+        balance: 0,
+        priceUsd: 0,
+        change24h: 0,
+        isCustom: true,
+      });
+      onUpdateTokens(updatedTokens);
+    }
+
+    const hasWallet = wallets.some((w) => w.network === network.id);
+    if (!hasWallet) {
+      const chainWallet: UserWallet = {
+        id: `w-${network.id}-${Date.now()}`,
+        name: `${network.name} Wallet`,
+        address: generateAddress(),
+        network: network.id,
+        createdAt: Date.now(),
+      };
+      const updatedWallets = [...wallets, chainWallet];
+      onUpdateWallets(updatedWallets);
+      StorageService.saveWallets(updatedWallets);
+      StorageService.logActivity('wallet_add_chain', `Chain added · ${network.name} (${network.symbol})`, {
+        chainId: network.chainId,
+        symbol: network.symbol,
+        walletAddress: chainWallet.address,
+      });
+    }
+
+    onSelectNetwork(network);
+    setShowAddChainModal(false);
+    setDepositChain(network.id);
+    setWithdrawChain(network.id);
   };
 
   // Filtered transactions
@@ -662,13 +936,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <p className="text-xs text-slate-400">Tokens on your multi-chain address</p>
           </div>
 
-          <button
-            onClick={() => setShowAddTokenModal(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 text-xs font-semibold transition cursor-pointer"
-          >
-            <Coins className="w-3.5 h-3.5 flex-shrink-0" />
-            <span>+ Add Token</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setShowAddChainModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 hover:border-teal-500/40 hover:text-teal-300 text-xs font-semibold transition cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>+ Add Chain</span>
+            </button>
+            <button
+              onClick={() => setShowAddTokenModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 text-xs font-semibold transition cursor-pointer"
+            >
+              <Coins className="w-3.5 h-3.5 flex-shrink-0" />
+              <span>+ Add Token</span>
+            </button>
+          </div>
         </div>
 
         {/* Token Table / Cards */}
@@ -1297,110 +1580,297 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
       )}
 
-      {/* 4. MODAL: Deposit QR Code */}
+      {/* 4. MODAL: Multi-chain Deposit */}
       {showDepositModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4 text-center">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white">Deposit Crypto</h3>
-              <button onClick={() => setShowDepositModal(false)} className="text-slate-400 hover:text-white">
+              <div>
+                <h3 className="text-base font-bold text-white">Deposit Crypto</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">Choose coin, chain and the standard exchange fields.</p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowDepositModal(false);
+                  setDepositSubmitted(false);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300">
-              Selected Network:{' '}
-              <span className="text-amber-400 font-bold">{activeNetwork.name} ({activeNetwork.symbol})</span>
-            </div>
-
-            {/* QR Code Container */}
-            <div className="p-4 bg-white rounded-2xl inline-block shadow-lg mx-auto">
-              <div className="w-44 h-44 flex flex-col items-center justify-center relative">
-                {/* SVG QR Code Simulation */}
-                <div className="grid grid-cols-6 gap-1 w-36 h-36 p-1">
-                  {Array.from({ length: 36 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className={`rounded-xs ${
-                        (i % 2 === 0 || i % 7 === 0 || i < 8 || i > 28) ? 'bg-slate-950' : 'bg-transparent'
-                      }`}
-                    />
-                  ))}
+            {depositSubmitted ? (
+              <div className="space-y-4 text-center py-3">
+                <div className="w-14 h-14 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                  <Check className="w-7 h-7 text-emerald-400" />
                 </div>
-                <img
-                  src="/logo.png"
-                  alt="Dcoine"
-                  className="absolute w-8 h-8 rounded-full bg-white p-0.5 shadow-md"
-                />
-              </div>
-            </div>
-
-            <div>
-              <span className="text-[11px] text-slate-400 block mb-1">Your {activeNetwork.name} Receiving Address</span>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300 break-all">
-                <span>{activeWallet.address}</span>
+                <div>
+                  <h4 className="text-sm font-bold text-white">Deposit request recorded</h4>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {depositAmount} {depositToken?.symbol} on {depositNetwork.name} is pending network confirmation.
+                    Your balance updates after the required confirmations.
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
+                  <span className="text-[10px] uppercase tracking-wide text-slate-500">Deposit address</span>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs font-mono text-amber-300 break-all">
+                    <span>{depositAddress}</span>
+                    <button onClick={() => handleCopyAddress(depositAddress)} className="p-1 hover:text-white">
+                      {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
                 <button
-                  onClick={() => handleCopyAddress(activeWallet.address)}
-                  className="p-1 hover:text-white ml-2 flex-shrink-0"
+                  onClick={() => {
+                    setShowDepositModal(false);
+                    setDepositSubmitted(false);
+                    setDepositAmount('');
+                    setDepositMemo('');
+                    setDepositNote('');
+                  }}
+                  className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm"
                 >
-                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  Done
                 </button>
               </div>
-            </div>
+            ) : (
+              <form onSubmit={handleDepositSubmit} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
+                    <select
+                      value={depositCoin}
+                      onChange={(e) => {
+                        const symbol = e.target.value;
+                        setDepositCoin(symbol);
+                        const t = tokens.find((tok) => tok.symbol === symbol);
+                        const chains = chainsForToken(t);
+                        setDepositChain(chains[0]?.id || t?.network || 'dcoine');
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+                    >
+                      {tokens.map((t) => (
+                        <option key={t.id} value={t.symbol}>
+                          {t.symbol} — {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
+                    <select
+                      value={depositNetwork.id}
+                      onChange={(e) => setDepositChain(e.target.value as NetworkId)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+                    >
+                      {depositTokenChains.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name} ({n.symbol})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
-            <p className="text-[11px] text-slate-500">
-              Send only {activeNetwork.symbol} and standard supported tokens to this address. Incoming transfers arrive after 1 confirmation.
-            </p>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300">
+                  Selected: <span className="text-amber-400 font-bold">{depositToken?.symbol}</span> on{' '}
+                  <span className="text-amber-400 font-bold">{depositNetwork.name}</span>
+                </div>
+
+                {/* QR Code Container */}
+                <div className="flex justify-center">
+                  <div className="p-4 bg-white rounded-2xl inline-block shadow-lg">
+                    <div className="w-40 h-40 flex flex-col items-center justify-center relative">
+                      <div className="grid grid-cols-6 gap-1 w-32 h-32 p-1">
+                        {Array.from({ length: 36 }).map((_, i) => (
+                          <div
+                            key={i}
+                            className={`rounded-xs ${
+                              i % 2 === 0 || i % 7 === 0 || i < 8 || i > 28 ? 'bg-slate-950' : 'bg-transparent'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <img
+                        src={depositToken?.iconUrl || depositNetwork.iconUrl || '/logo.png'}
+                        alt={depositToken?.symbol || 'Coin'}
+                        className="absolute w-8 h-8 rounded-full bg-white p-0.5 shadow-md object-contain"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-[11px] text-slate-400 block mb-1">
+                    Your {depositNetwork.name} receiving address
+                  </span>
+                  {depositAddress ? (
+                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300 break-all">
+                      <span>{depositAddress}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyAddress(depositAddress)}
+                        className="p-1 hover:text-white ml-2 flex-shrink-0"
+                      >
+                        {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 space-y-2">
+                      <p>
+                        You do not have a {depositNetwork.name} wallet yet. Create one to receive{' '}
+                        {depositToken?.symbol} on this chain.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleAddBuiltInChain(depositNetwork)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition"
+                      >
+                        Create {depositNetwork.name} Wallet
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Deposit Amount ({depositToken?.symbol}) *</label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={depositAmount}
+                    onChange={(e) => setDepositAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Memo / Tag (if required)</label>
+                    <input
+                      type="text"
+                      value={depositMemo}
+                      onChange={(e) => setDepositMemo(e.target.value)}
+                      placeholder="Destination tag, memo, reference"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Note (optional)</label>
+                    <input
+                      type="text"
+                      value={depositNote}
+                      onChange={(e) => setDepositNote(e.target.value)}
+                      placeholder="e.g. sender name or exchange"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Send only {depositToken?.symbol} on {depositNetwork.name}. Wrong-chain or wrong-token deposits can be
+                  permanently lost. Deposits credit after 1 network confirmation.
+                </p>
+
+                <button
+                  type="submit"
+                  disabled={!depositAddress}
+                  className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 disabled:opacity-50"
+                >
+                  I Have Sent the Deposit
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
 
-      {/* 5. MODAL: Withdrawal */}
+      {/* 5. MODAL: Multi-chain Withdrawal */}
       {showWithdrawModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-white">Withdraw Crypto</h3>
+              <div>
+                <h3 className="text-base font-bold text-white">Withdraw Crypto</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">Coin, chain, destination and standard exchange fields.</p>
+              </div>
               <button onClick={() => setShowWithdrawModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleWithdrawSubmit} className="space-y-4">
-              <div>
-                <label className="text-xs font-medium text-slate-300 block mb-1">Select Asset</label>
-                <select
-                  value={selectedWithdrawToken}
-                  onChange={(e) => setSelectedWithdrawToken(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-                >
-                  {tokens.map((t) => (
-                    <option key={t.id} value={t.symbol}>
-                      {t.symbol} — {t.name} (Bal: {t.balance.toFixed(2)})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
+                  <select
+                    value={selectedWithdrawToken}
+                    onChange={(e) => {
+                      const symbol = e.target.value;
+                      setSelectedWithdrawToken(symbol);
+                      const t = tokens.find((tok) => tok.symbol === symbol);
+                      const chains = chainsForToken(t);
+                      setWithdrawChain(chains[0]?.id || t?.network || 'dcoine');
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {tokens.map((t) => (
+                      <option key={t.id} value={t.symbol}>
+                        {t.symbol} — {t.name} (Bal: {t.balance.toFixed(4)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
+                  <select
+                    value={withdrawNetwork.id}
+                    onChange={(e) => setWithdrawChain(e.target.value as NetworkId)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+                  >
+                    {withdrawTokenChains.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name} ({n.symbol})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-300 block mb-1">Destination Address</label>
+                <label className="text-xs font-medium text-slate-300 block mb-1">
+                  {withdrawNetwork.name} Destination Address *
+                </label>
                 <input
                   type="text"
                   required
                   value={withdrawAddress}
                   onChange={(e) => setWithdrawAddress(e.target.value)}
-                  placeholder="0x... or recipient public address"
+                  placeholder={withdrawNetwork.id === 'solana' ? 'Base58 Solana address' : '0x... recipient address'}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
+                <label className="text-xs font-medium text-slate-300 block mb-1">Memo / Tag / Reference (if required)</label>
+                <input
+                  type="text"
+                  value={withdrawMemo}
+                  onChange={(e) => setWithdrawMemo(e.target.value)}
+                  placeholder="Destination tag or exchange memo"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-medium text-slate-300">Amount</span>
+                  <span className="font-medium text-slate-300">Amount ({withdrawToken?.symbol}) *</span>
                   <button
                     type="button"
                     onClick={() => {
-                      const t = tokens.find((tok) => tok.symbol === selectedWithdrawToken);
+                      const t = withdrawToken;
                       if (t) {
                         const locked = t.symbol === 'DCOIN' ? (t.lockedBalance || 0) : 0;
                         const avail = Math.max(0, t.balance - locked);
@@ -1431,10 +1901,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 />
               </div>
 
+              <div>
+                <label className="text-xs font-medium text-slate-300 block mb-1">Note (optional)</label>
+                <input
+                  type="text"
+                  value={withdrawNote}
+                  onChange={(e) => setWithdrawNote(e.target.value)}
+                  placeholder="e.g. withdrawal purpose or sender note"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
               <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs space-y-1">
                 <div className="flex justify-between text-slate-400">
+                  <span>Network</span>
+                  <span className="text-slate-200 font-mono">{withdrawNetwork.name}</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
                   <span>Network Gas Fee:</span>
-                  <span className="text-slate-200 font-mono">≈ 0.002 {activeNetwork.symbol} ($0.15)</span>
+                  <span className="text-slate-200 font-mono">≈ 0.002 {withdrawNetwork.symbol}</span>
                 </div>
                 <div className="flex justify-between text-slate-400">
                   <span>Estimated Arrival:</span>
@@ -1454,7 +1939,148 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
       )}
 
-      {/* 6. MODAL: Add Custom Token */}
+      {/* 6. MODAL: Add Chain */}
+      {showAddChainModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Add Chain</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">Enable a network and create a wallet address on it.</p>
+              </div>
+              <button onClick={() => setShowAddChainModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Supported chains</span>
+              <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+                {allNetworks.map((network) => {
+                  const hasWallet = wallets.some((w) => w.network === network.id);
+                  return (
+                    <div
+                      key={network.id}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-slate-950 border border-slate-800"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {network.iconUrl ? (
+                          <img src={network.iconUrl} alt={network.symbol} className="w-7 h-7 rounded-full object-contain" />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] font-bold text-amber-400">
+                            {network.symbol.slice(0, 3)}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{network.name}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {network.symbol} · Chain ID {network.chainId}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddBuiltInChain(network)}
+                        disabled={hasWallet}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                          hasWallet
+                            ? 'bg-slate-800 text-slate-500 cursor-default'
+                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {hasWallet ? 'Added' : 'Add'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border-t border-slate-800 pt-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Add a custom EVM chain</span>
+              <form onSubmit={handleAddCustomChain} className="space-y-3 mt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-300 block mb-1">Chain Name *</label>
+                    <input
+                      type="text"
+                      value={customChainName}
+                      onChange={(e) => setCustomChainName(e.target.value)}
+                      placeholder="e.g. Sidra Chain"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-300 block mb-1">Native Symbol *</label>
+                    <input
+                      type="text"
+                      value={customChainSymbol}
+                      onChange={(e) => setCustomChainSymbol(e.target.value.toUpperCase())}
+                      placeholder="e.g. SDA"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white uppercase focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-slate-300 block mb-1">RPC URL *</label>
+                  <input
+                    type="url"
+                    value={customChainRpc}
+                    onChange={(e) => setCustomChainRpc(e.target.value)}
+                    placeholder="https://rpc.example.com"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-300 block mb-1">Chain ID *</label>
+                    <input
+                      type="number"
+                      value={customChainId}
+                      onChange={(e) => setCustomChainId(e.target.value)}
+                      placeholder="e.g. 97453"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-300 block mb-1">Decimals</label>
+                    <input
+                      type="number"
+                      value={customChainDecimals}
+                      onChange={(e) => setCustomChainDecimals(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-slate-300 block mb-1">Block Explorer URL</label>
+                  <input
+                    type="url"
+                    value={customChainExplorer}
+                    onChange={(e) => setCustomChainExplorer(e.target.value)}
+                    placeholder="https://scan.example.com"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/20 text-[11px] text-teal-300 flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>Only add EVM-compatible chains with a public RPC you trust. Test with a small amount first.</span>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs shadow-md transition"
+                >
+                  Add Chain &amp; Create Wallet
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. MODAL: Add Custom Token */}
       {showAddTokenModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
@@ -1473,7 +2099,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   onChange={(e) => setCustomTokenNetwork(e.target.value as NetworkId)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none"
                 >
-                  {NETWORKS.map((n) => (
+                  {allNetworks.map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name}
                     </option>

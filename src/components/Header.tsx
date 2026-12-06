@@ -6,6 +6,8 @@ import {
   Bell,
   LogIn,
   User,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { BlockchainNetwork, UserProfile, UserWallet } from '../types';
 import { NETWORKS } from '../services/storage';
@@ -16,6 +18,9 @@ interface HeaderProps {
   user: UserProfile | null;
   activeWallet: UserWallet;
   activeNetwork: BlockchainNetwork;
+  networks?: BlockchainNetwork[];
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
   onSelectNetwork: (network: BlockchainNetwork) => void;
   onOpenWalletModal: () => void;
   onOpenAuthModal: () => void;
@@ -34,6 +39,9 @@ export const Header: React.FC<HeaderProps> = ({
   user,
   activeWallet,
   activeNetwork,
+  networks = NETWORKS,
+  theme = 'dark',
+  onToggleTheme,
   onSelectNetwork,
   onOpenWalletModal,
   onOpenAuthModal,
@@ -151,6 +159,19 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Action Tools */}
         <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink min-w-0 justify-end">
+          {/* Dark / Light Theme Toggle */}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="relative flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-slate-900 border border-slate-800 hover:border-amber-500/40 text-slate-300 hover:text-amber-400 transition flex-shrink-0 cursor-pointer"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle color theme"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+          )}
+
           {/* PWA Install */}
           <PWAInstallButton compact={true} />
 
@@ -176,7 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
                   Select Blockchain
                 </div>
                 <div className="space-y-0.5">
-                  {NETWORKS.map((network) => (
+                  {networks.map((network) => (
                     <button
                       key={network.id}
                       onClick={() => {

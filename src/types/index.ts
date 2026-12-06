@@ -1,4 +1,13 @@
-export type NetworkId = 'dcoine' | 'ethereum' | 'bsc' | 'solana' | 'polygon' | 'arbitrum' | 'base';
+export type NetworkId =
+  | 'dcoine'
+  | 'ethereum'
+  | 'bsc'
+  | 'solana'
+  | 'polygon'
+  | 'arbitrum'
+  | 'base'
+  | 'sidra'
+  | (string & {});
 
 export interface BlockchainNetwork {
   id: NetworkId;
@@ -9,6 +18,9 @@ export interface BlockchainNetwork {
   explorerUrl: string;
   iconBg: string;
   badgeColor: string;
+  iconUrl?: string;
+  isCustom?: boolean;
+  evm?: boolean;
 }
 
 export interface TokenItem {
@@ -169,6 +181,33 @@ export interface TransactionRecord {
   toUserEmail?: string;
   blockNumber?: number;
   gasUsed?: string;
+  chain?: string;
+  memo?: string;
+  note?: string;
+}
+
+/** Immutable product activity trail (signup, login, mining, deposits, swaps, P2P...). */
+export interface UserActivityLog {
+  id: string;
+  userId: string;
+  actionType:
+    | 'signup'
+    | 'login'
+    | 'logout'
+    | 'referral'
+    | 'mining_start'
+    | 'mining_claim'
+    | 'deposit'
+    | 'withdraw'
+    | 'swap'
+    | 'p2p_ad'
+    | 'p2p_trade'
+    | 'wallet_add_chain'
+    | 'wallet_add_token'
+    | string;
+  title: string;
+  metadata?: Record<string, unknown>;
+  createdAt: number;
 }
 
 export interface RevenueRecord {
