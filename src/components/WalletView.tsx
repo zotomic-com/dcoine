@@ -54,6 +54,7 @@ import {
 } from '../services/chainWallet';
 import { Web3WalletService, PROVIDER_DOWNLOAD_URLS, buildWalletDeepLink, isMobileWalletBrowser } from '../services/web3Wallet';
 import { QRScannerModal } from './QRScannerModal';
+import { WalletPasswordModal } from './WalletPasswordModal';
 import { CoinIcon } from './CoinIcon';
 import { resolveTokenIcon } from '../services/tokenIcons';
 import { friendlyError } from '../utils/friendlyError';
@@ -346,6 +347,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showAddChainModal, setShowAddChainModal] = useState(false);
   const [showKeyDetailsModal, setShowKeyDetailsModal] = useState(false);
   const [showQrScanner, setShowQrScanner] = useState(false);
+  const [walletAuthAction, setWalletAuthAction] = useState<{ label: string; run: () => void } | null>(
+    null
+  );
+
+  /** Every value-moving wallet action must pass through the wallet password. */
+  const requireWalletAuth = (label: string, run: () => void) => {
+    setWalletAuthAction({ label, run });
+  };
 
   // Search & category filter for external wallets
   const [walletSearchQuery, setWalletSearchQuery] = useState('');
@@ -1779,14 +1788,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
             </button>
 
             {!activeWallet.isExternal && (
-              <button
-                onClick={() => setShowKeyDetailsModal(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-xs text-amber-400 font-medium transition cursor-pointer"
-                title="View Seed Phrase and Private Keys"
-              >
-                <Key className="w-3.5 h-3.5 flex-shrink-0" />
-                <span className="hidden sm:inline">Keys</span>
-              </button>
+              <>
+                <button
+                  onClick={() =>
+                    requireWalletAuth('Confirm your wallet password to open recovery keys.', () =>
+                      setShowKeyDetailsModal(true)
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-xs text-amber-400 font-medium transition cursor-pointer"
+                  title={
+                    activeWallet.passwordHash
+                      ? 'Wallet password is active — view seed phrase and keys'
+                      : 'Set a separate wallet password and view seed phrase'
+                  }
+                >
+                  <Key className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span className="hidden sm:inline">{activeWallet.passwordHash ? 'Keys' : 'Set Password'}</span>
+                </button>
+                {activeWallet.passwordHash && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
+                    title="Wallet password is set and required for every transaction"
+                  >
+                    <Lock className="w-3 h-3" />
+                    Locked
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -3149,7 +3177,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => void executeWithdraw()}
+                onClick={() =>
+                  requireWalletAuth('Confirm your wallet password to authorize this withdrawal.', () =>
+                    void executeWithdraw()
+                  )
+                }
                 disabled={!withdrawAddressChecked || !withdrawRiskChecked}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -3497,6 +3529,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
         onDetect={(value) => {
           setWithdrawAddress(value);
           setShowQrScanner(false);
+        }}
+      />
+      <WalletPasswordModal
+        isOpen={Boolean(walletAuthAction)}
+        wallet={activeWallet}
+        actionLabel={walletAuthAction?.label || 'Confirm this transaction.'}
+        onClose={() => setWalletAuthAction(null)}
+        onVerified={() => {
+          const fresh = StorageService.getWalletById(activeWallet.id);
+          if (fresh) {
+            onUpdateWallets(StorageService.getWallets());
+            onSelectWallet(fresh);
+          }
+          const action = walletAuthAction;
+          setWalletAuthAction(null);
+          action?.run();
         }}
       />
     </div>

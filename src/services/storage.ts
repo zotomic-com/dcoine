@@ -1086,8 +1086,17 @@ export class StorageService {
 
   public static getWallets(): UserWallet[] {
     const existing = this.getItem<UserWallet[]>('user_wallets', []);
+    const records = this.getWalletPasswordRecords();
+    const attachPassword = (list: UserWallet[]) =>
+      list.map((w) => {
+        const record = records[w.id];
+        return record && (!w.passwordHash || w.passwordSalt !== record.salt)
+          ? { ...w, passwordHash: record.hash, passwordSalt: record.salt, passwordSetAt: record.setAt }
+          : w;
+      });
+
     if (existing.length > 0) {
-      const reconciled = this.reconcileWallets(existing);
+      const reconciled = attachPassword(this.reconcileWallets(existing));
       const changed =
         reconciled.length !== existing.length ||
         reconciled.some((w, i) => w.id !== existing[i]?.id || w.address !== existing[i]?.address);
@@ -1103,7 +1112,11 @@ export class StorageService {
   public static saveWallets(wallets: UserWallet[]): void {
     // Enforce the single-vault rule on every write (including server hydration)
     // so duplicate vaults can never be created or re-hydrated again.
-    const reconciled = this.reconcileWallets(wallets);
+    const records = this.getWalletPasswordRecords();
+    const reconciled = this.reconcileWallets(wallets).map((w) => {
+      const record = records[w.id];
+      return record ? { ...w, passwordHash: record.hash, passwordSalt: record.salt, passwordSetAt: record.setAt } : w;
+    });
     this.setItem('user_wallets', reconciled);
     const user = this.getUser();
     if (user) {
@@ -1136,6 +1149,87 @@ export class StorageService {
     const all = this.getItem<Record<string, Record<string, number>>>('wallet_onchain_balances', {});
     all[walletId] = { ...(all[walletId] || {}), ...balances };
     this.setItem('wallet_onchain_balances', all);
+  }
+
+  // ============================================================================
+  // WALLET TRANSACTION PASSWORD (separate from the login password)
+  // ============================================================================
+
+  public static getWalletById(walletId: string): UserWallet | null {
+    return this.getWallets().find((w) => w.id === walletId) || null;
+  }
+
+  /** Password records stay local so server hydration can never wipe them. */
+  private static getWalletPasswordRecords(): Record<
+    string,
+    { hash: string; salt: string; setAt: number }
+  > {
+    return this.getItem<Record<string, { hash: string; salt: string; setAt: number }>>(
+      'wallet_passwords',
+      {}
+    );
+  }
+
+  public static getWalletPassword(
+    walletId: string
+  ): { hash: string; salt: string; setAt: number } | null {
+    const record = this.getWalletPasswordRecords()[walletId];
+    if (record?.hash && record?.salt) return record;
+    const wallet = this.getWallets().find((w) => w.id === walletId);
+    if (wallet?.passwordHash && wallet.passwordSalt) {
+      return {
+        hash: wallet.passwordHash,
+        salt: wallet.passwordSalt,
+        setAt: wallet.passwordSetAt || 0,
+      };
+    }
+    return null;
+  }
+
+  public static setWalletPassword(
+    walletId: string,
+    passwordHash: string,
+    passwordSalt: string
+  ): UserWallet | null {
+    const records = this.getWalletPasswordRecords();
+    records[walletId] = { hash: passwordHash, salt: passwordSalt, setAt: Date.now() };
+    this.setItem('wallet_passwords', records);
+
+    const list = this.getWallets();
+    const updated = list.map((w) =>
+      w.id === walletId
+        ? { ...w, passwordHash, passwordSalt, passwordSetAt: records[walletId].setAt }
+        : w
+    );
+    this.saveWallets(updated);
+    return updated.find((w) => w.id === walletId) || null;
+  }
+
+  public static hasWalletPassword(walletId: string): boolean {
+    return Boolean(this.getWalletPassword(walletId));
+  }
+
+  // ============================================================================
+  // DELISTED-COIN P2P PLATFORM VAULT
+  // ============================================================================
+
+  /**
+   * Delisted coins are settled through the platform treasury vault instead of
+   * a direct wallet-to-wallet transfer. The vault is keyed by token id.
+   */
+  public static getP2PPlatformVault(): Record<string, number> {
+    return this.getItem<Record<string, number>>('p2p_platform_vault', {});
+  }
+
+  public static saveP2PPlatformVault(vault: Record<string, number>): void {
+    this.setItem('p2p_platform_vault', vault);
+  }
+
+  public static adjustP2PPlatformVault(tokenId: string, delta: number): Record<string, number> {
+    const vault = this.getP2PPlatformVault();
+    vault[tokenId] = Math.max(0, Number(((vault[tokenId] || 0) + delta).toFixed(8)));
+    this.saveP2PPlatformVault(vault);
+    return vault;
   }
 
   // ============================================================================

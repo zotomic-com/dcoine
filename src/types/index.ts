@@ -104,6 +104,10 @@ export interface UserWallet {
   isNative?: boolean; // Platform native DC wallet
   lockedBalance?: number; // Mined DC locked permanently in native wallet
   isAuthorized?: boolean; // Real Web3 provider authorized
+  /** Separate wallet transaction password (never the account password). */
+  passwordHash?: string;
+  passwordSalt?: string;
+  passwordSetAt?: number;
   /**
    * One wallet supports every chain. EVM chains share `address`; non-EVM
    * families store their derived receiving address here (solana, tron).
@@ -242,6 +246,16 @@ export interface P2PTrade {
   escrowTxHash: string;
   /** Settlement chain of the traded asset when it exists on multiple chains. */
   network?: NetworkId;
+  /** Exact token id that was locked (chain-specific variants stay distinct). */
+  escrowTokenId?: string;
+  /** Gross amount the seller locked before platform commission. */
+  grossAmount?: number;
+  /** Platform commission retained from the trade. */
+  feeAmount?: number;
+  /** Net amount released to the buyer. */
+  netAmount?: number;
+  /** Delisted coins settle through the platform treasury vault. */
+  settlement?: 'onchain_escrow' | 'platform_vault';
   messages: Array<{
     id: string;
     sender: string;

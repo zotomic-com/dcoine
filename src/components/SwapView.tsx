@@ -18,6 +18,7 @@ import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, Tok
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
+import { WalletPasswordModal } from './WalletPasswordModal';
 
 interface SwapViewProps {
   tokens: TokenItem[];
@@ -137,6 +138,9 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const [clock, setClock] = useState<number>(Date.now());
   const [refreshingRates, setRefreshingRates] = useState(false);
   const [showSwapConfirm, setShowSwapConfirm] = useState(false);
+  const [walletAuthAction, setWalletAuthAction] = useState<{ label: string; run: () => void } | null>(
+    null
+  );
   const [confirmNetworkChecked, setConfirmNetworkChecked] = useState(false);
   const [confirmRateChecked, setConfirmRateChecked] = useState(false);
   const lastAutoRefreshRef = React.useRef<number>(0);
@@ -1337,7 +1341,12 @@ export const SwapView: React.FC<SwapViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={executeSwap}
+                onClick={() =>
+                  setWalletAuthAction({
+                    label: `Confirm your wallet password to swap ${fromToken.symbol} for ${toToken.symbol}.`,
+                    run: executeSwap,
+                  })
+                }
                 disabled={!confirmNetworkChecked || !confirmRateChecked}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -1347,6 +1356,17 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
         </div>
       )}
+      <WalletPasswordModal
+        isOpen={Boolean(walletAuthAction)}
+        wallet={activeWallet}
+        actionLabel={walletAuthAction?.label || 'Confirm this swap.'}
+        onClose={() => setWalletAuthAction(null)}
+        onVerified={() => {
+          const action = walletAuthAction;
+          setWalletAuthAction(null);
+          action?.run();
+        }}
+      />
     </div>
   );
 };

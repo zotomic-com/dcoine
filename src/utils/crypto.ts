@@ -159,3 +159,40 @@ export function verifyTwoFactorCode(inputCode: string, _secret?: string): boolea
   }
   return true;
 }
+
+/**
+ * Hash a wallet transaction password with a per-wallet salt (SHA-256).
+ * This is deliberately separate from the account login password: wallet
+ * passwords are never sent to the auth provider and are only used to unlock
+ * local transaction signing.
+ */
+export async function hashWalletPassword(password: string, salt: string): Promise<string> {
+  const payload = `dcoine-wallet-v1:${salt}:${password}`;
+  const bytes = new TextEncoder().encode(payload);
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    // Deterministic fallback for environments without SubtleCrypto.
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < payload.length; i++) {
+      const code = payload.charCodeAt(i);
+      h1 = Math.imul(h1 ^ code, 16777619) >>> 0;
+      h2 = Math.imul(h2 + code, 2246822519) >>> 0;
+    }
+    return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  }
+}
+
+export async function verifyWalletPassword(
+  password: string,
+  salt: string,
+  expectedHash: string
+): Promise<boolean> {
+  if (!expectedHash) return false;
+  const hash = await hashWalletPassword(password, salt);
+  return hash === expectedHash;
+}

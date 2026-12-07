@@ -39,6 +39,7 @@ import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
 import { KycVerificationModal } from './KycVerificationModal';
+import { WalletPasswordModal } from './WalletPasswordModal';
 
 interface P2PViewProps {
   user: UserProfile;
@@ -112,6 +113,14 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() =>
     StorageService.getP2PBalances(user.id)
   );
+  const [walletAuthAction, setWalletAuthAction] = useState<{ label: string; run: () => void } | null>(
+    null
+  );
+
+  /** Confirm every value-moving P2P action with the dedicated wallet password. */
+  const requireWalletAuth = (label: string, run: () => void) => {
+    setWalletAuthAction({ label, run });
+  };
   useEffect(() => {
     setOnChainBalances(StorageService.getOnChainBalances(activeWallet?.id || ''));
     setP2PBalance(StorageService.getP2PBalances(user.id));
@@ -407,42 +416,53 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const netCrypto = parseFloat(Math.max(0, grossCrypto - feeCrypto).toFixed(4));
     const cryptoAmt = netCrypto;
 
-    // Move the seller's crypto from their P2P escrow wallet into the trade
-    // escrow. This is the point where locked funds actually leave the wallet;
-    // the buyer receives the net amount only on release.
+    // Move the seller's crypto into escrow at the moment the buyer places the
+    // order. On-chain coins stay in the wallet escrow ledger; delisted coins are
+    // custodied in the platform treasury vault until release.
     const escrowToken =
       tokens.find(
         (t) =>
           t.symbol === targetOrderForTrade.cryptoSymbol &&
           (!targetOrderForTrade.network || t.network === targetOrderForTrade.network)
       ) || tokens.find((t) => t.symbol === targetOrderForTrade.cryptoSymbol);
-    const sellerIsCurrentUser = targetOrderForTrade.userId === user.id;
-    if (targetOrderForTrade.type === 'sell' && escrowToken && sellerIsCurrentUser) {
-      const escrowAvailable = p2pBalance[escrowToken.id] || 0;
+    const sellerId = targetOrderForTrade.type === 'sell' ? targetOrderForTrade.userId : user.id;
+    const buyerId = targetOrderForTrade.type === 'sell' ? user.id : targetOrderForTrade.userId;
+    const isDelistedSettlement = escrowToken?.listingStatus === 'delisted';
+    const sellerIsCurrentUser = sellerId === user.id;
+
+    if (escrowToken) {
+      const sellerBalances = StorageService.getP2PBalances(sellerId);
+      const escrowAvailable = sellerBalances[escrowToken.id] || 0;
       if (escrowAvailable + 1e-9 < grossCrypto) {
         alert(
-          `Insufficient ${escrowToken.symbol} in your P2P escrow wallet. This trade needs ${grossCrypto.toFixed(6)} ${escrowToken.symbol} but only ${escrowAvailable.toFixed(6)} is available. Add funds in the P2P Wallet tab.`
+          `Seller's ${escrowToken.symbol} P2P escrow is not funded enough for this order (${escrowAvailable.toFixed(6)} available, ${grossCrypto.toFixed(6)} required). Ask the seller to top up their P2P wallet.`
         );
         return;
       }
-      setP2PBalance((prev) => {
-        const next = {
-          ...prev,
-          [escrowToken.id]: parseFloat(Math.max(0, escrowAvailable - grossCrypto).toFixed(6)),
-        };
-        StorageService.saveP2PBalances(next, user.id);
-        return next;
-      });
+      const nextSellerBalances = {
+        ...sellerBalances,
+        [escrowToken.id]: parseFloat(Math.max(0, escrowAvailable - grossCrypto).toFixed(8)),
+      };
+      StorageService.saveP2PBalances(nextSellerBalances, sellerId);
+      if (sellerIsCurrentUser) setP2PBalance(nextSellerBalances);
+
+      // Delisted assets are settled from the platform vault; the gross amount
+      // is deposited now and the commission is retained on release.
+      if (isDelistedSettlement) {
+        StorageService.adjustP2PPlatformVault(escrowToken.id, grossCrypto);
+      }
     }
 
     const newTrade: P2PTrade = {
       id: `escrow-${Date.now()}`,
       orderId: targetOrderForTrade.id,
       type: targetOrderForTrade.type === 'sell' ? 'buy' : 'sell',
-      buyerId: user.id,
-      buyerName: user.username,
-      sellerId: targetOrderForTrade.userId,
-      sellerName: targetOrderForTrade.merchantName,
+      buyerId,
+      buyerName:
+        targetOrderForTrade.type === 'sell' ? user.username : targetOrderForTrade.merchantName,
+      sellerId,
+      sellerName:
+        targetOrderForTrade.type === 'sell' ? targetOrderForTrade.merchantName : user.username,
       cryptoSymbol: targetOrderForTrade.cryptoSymbol,
       cryptoAmount: cryptoAmt,
       fiatCurrency: targetOrderForTrade.fiatCurrency,
@@ -453,11 +473,18 @@ export const P2PView: React.FC<P2PViewProps> = ({
       expiresAt: Date.now() + 15 * 60 * 1000,
       escrowTxHash: generateTxHash(),
       network: targetOrderForTrade.network,
+      escrowTokenId: escrowToken?.id,
+      grossAmount: grossCrypto,
+      feeAmount: feeCrypto,
+      netAmount: netCrypto,
+      settlement: isDelistedSettlement ? 'platform_vault' : 'onchain_escrow',
       messages: [
         {
           id: 'msg-sys-1',
           sender: 'Dcoine Escrow Protocol',
-          text: `Smart contract has securely locked ${grossCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol} in escrow (${commissionRate}% platform commission applied: ${feeCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol}). Buyer please transfer ${fiatAmt} ${targetOrderForTrade.fiatCurrency}.`,
+          text: isDelistedSettlement
+            ? `${grossCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol} moved to the platform settlement vault (${commissionRate}% commission: ${feeCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol}). Buyer please transfer ${fiatAmt} ${targetOrderForTrade.fiatCurrency}.`
+            : `Smart contract has securely locked ${grossCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol} in escrow (${commissionRate}% platform commission applied: ${feeCrypto.toFixed(4)} ${targetOrderForTrade.cryptoSymbol}). Buyer please transfer ${fiatAmt} ${targetOrderForTrade.fiatCurrency}.`,
           timestamp: Date.now(),
           isSystem: true,
         },
@@ -538,23 +565,28 @@ export const P2PView: React.FC<P2PViewProps> = ({
     setTrades(updatedTrades);
     broadcastP2PUpdate('TRADE_UPDATED', finished);
 
-    // Credit the buyer's P2P escrow balance, keyed by the exact token id.
-    // Only the buyer's own session mutates their wallet.
+    // Settle the trade: delisted coins come out of the platform treasury vault;
+    // on-chain coins were already moved from the seller's escrow on order
+    // placement. The buyer receives the net amount after platform commission.
     const releasedToken =
       tokens.find(
         (t) => t.symbol === trade.cryptoSymbol && (!trade.network || t.network === trade.network)
       ) || tokens.find((t) => t.symbol === trade.cryptoSymbol);
-    const balanceKey = releasedToken?.id || trade.cryptoSymbol;
-    if (trade.buyerId === user.id) {
-      setP2PBalance((prev) => {
-        const next = {
-          ...prev,
-          [balanceKey]: parseFloat(((prev[balanceKey] || 0) + trade.cryptoAmount).toFixed(6)),
-        };
-        StorageService.saveP2PBalances(next, user.id);
-        return next;
-      });
+    const balanceKey = trade.escrowTokenId || releasedToken?.id || trade.cryptoSymbol;
+    const netAmount = trade.netAmount ?? trade.cryptoAmount;
+
+    if (trade.settlement === 'platform_vault') {
+      // Leave feeAmount in the vault as platform commission.
+      StorageService.adjustP2PPlatformVault(balanceKey, -netAmount);
     }
+
+    const buyerBalances = StorageService.getP2PBalances(trade.buyerId);
+    const nextBuyerBalances = {
+      ...buyerBalances,
+      [balanceKey]: parseFloat(((buyerBalances[balanceKey] || 0) + netAmount).toFixed(8)),
+    };
+    StorageService.saveP2PBalances(nextBuyerBalances, trade.buyerId);
+    if (trade.buyerId === user.id) setP2PBalance(nextBuyerBalances);
 
     // Save transaction
     StorageService.addTransaction({
@@ -1211,7 +1243,16 @@ export const P2PView: React.FC<P2PViewProps> = ({
             </div>
 
             {/* Transfer form */}
-            <form onSubmit={handleWalletTransfer} className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                requireWalletAuth(
+                  'Confirm your wallet password to move funds between Spot and P2P Escrow.',
+                  () => handleWalletTransfer(e)
+                );
+              }}
+              className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3"
+            >
               <div className="flex items-center justify-between text-xs text-slate-300 font-semibold">
                 <span>
                   Transfer Direction:{' '}
@@ -1616,7 +1657,12 @@ export const P2PView: React.FC<P2PViewProps> = ({
             })()}
 
             <button
-              onClick={handleConfirmLockEscrow}
+              onClick={() =>
+                requireWalletAuth(
+                  'Confirm your wallet password to place this order and lock seller escrow.',
+                  handleConfirmLockEscrow
+                )
+              }
               className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition"
             >
               Lock in Smart Contract Escrow
@@ -1747,7 +1793,12 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleSellerRelease(activeTrade)}
+                      onClick={() =>
+                        requireWalletAuth(
+                          'Confirm your wallet password to release escrow to the buyer.',
+                          () => handleSellerRelease(activeTrade)
+                        )
+                      }
                       className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
                     >
                       Verify &amp; Release Crypto
@@ -1809,7 +1860,18 @@ export const P2PView: React.FC<P2PViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateAdOrder} className="space-y-3.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                requireWalletAuth(
+                  adForm.type === 'sell'
+                    ? 'Confirm your wallet password to publish this sell ad backed by P2P escrow.'
+                    : 'Confirm your wallet password to publish this buy ad.',
+                  () => handleCreateAdOrder(e)
+                );
+              }}
+              className="space-y-3.5"
+            >
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-xs text-slate-400 block mb-1">Ad Type</label>
@@ -2249,6 +2311,17 @@ export const P2PView: React.FC<P2PViewProps> = ({
           }}
         />
       )}
+      <WalletPasswordModal
+        isOpen={Boolean(walletAuthAction)}
+        wallet={activeWallet}
+        actionLabel={walletAuthAction?.label || 'Confirm this P2P transaction.'}
+        onClose={() => setWalletAuthAction(null)}
+        onVerified={() => {
+          const action = walletAuthAction;
+          setWalletAuthAction(null);
+          action?.run();
+        }}
+      />
     </div>
   );
 };
