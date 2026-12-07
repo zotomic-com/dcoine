@@ -61,6 +61,66 @@ export async function supabaseRpc<T = unknown>(
   }
 }
 
+/** Upsert rows with a timeout. Returns true when the database accepted the write. */
+export async function supabaseUpsert<T extends Record<string, unknown>>(
+  table: string,
+  rows: T | T[],
+  conflictColumns = 'id',
+  timeoutMs = 10000
+): Promise<boolean> {
+  if (!supabase) return false;
+
+  try {
+    const request = supabase.from(table).upsert(rows as any, { onConflict: conflictColumns });
+    const timeout = new Promise<false>((resolve) => setTimeout(() => resolve(false), timeoutMs));
+    const result = await Promise.race([request, timeout]);
+    if (!result || (result as any).error) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Insert rows with a timeout. Returns true when the database accepted the write. */
+export async function supabaseInsert<T extends Record<string, unknown>>(
+  table: string,
+  rows: T | T[],
+  timeoutMs = 10000
+): Promise<boolean> {
+  if (!supabase) return false;
+
+  try {
+    const request = supabase.from(table).insert(rows as any);
+    const timeout = new Promise<false>((resolve) => setTimeout(() => resolve(false), timeoutMs));
+    const result = await Promise.race([request, timeout]);
+    if (!result || (result as any).error) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Update rows with a timeout. Returns true when the database accepted the write. */
+export async function supabaseUpdate(
+  table: string,
+  values: Record<string, unknown>,
+  matchColumn: string,
+  matchValue: string,
+  timeoutMs = 10000
+): Promise<boolean> {
+  if (!supabase) return false;
+
+  try {
+    const request = supabase.from(table).update(values as any).eq(matchColumn, matchValue);
+    const timeout = new Promise<false>((resolve) => setTimeout(() => resolve(false), timeoutMs));
+    const result = await Promise.race([request, timeout]);
+    if (!result || (result as any).error) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Current authenticated Supabase user (null when signed out / not configured). */
 export async function getSupabaseUser() {
   if (!supabase) return null;

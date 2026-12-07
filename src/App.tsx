@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Header } from './components/Header';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { MiningView } from './components/MiningView';
@@ -58,6 +58,7 @@ export default function App() {
   const [activeWallet, setActiveWallet] = useState<UserWallet>(() => wallets[0] || DEFAULT_VAULT);
   const [activeNetwork, setActiveNetwork] = useState<BlockchainNetwork>(() => StorageService.getActiveNetwork() || NETWORKS[0]);
   const [tokens, setTokens] = useState<TokenItem[]>(() => MarketService.normalizeTokens(StorageService.getTokens()));
+  const [pricesUpdatedAt, setPricesUpdatedAt] = useState<number>(() => Date.now());
   const [miningSession, setMiningSession] = useState<MiningSession>(() => StorageService.getMiningSession());
 
   // Dark / light theme (persisted) — applied at the document root for CSS overrides
@@ -102,8 +103,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
-    const restore = async () => {
-      const restored = await UserSession.restore();
+    const restore = async () => {      const restored = await UserSession.restore();
       if (cancelled) return;
 
       if (!restored) {
@@ -127,6 +127,19 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Returning from a mobile wallet deep link (?connect=<provider>) must land on
+  // the wallet tab so the auto-connect effect can run inside the wallet browser.
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const provider = new URLSearchParams(window.location.search).get('connect');
+      if (provider) {
+        setIsAdminMode(false);
+        setCurrentTab('wallet');
+      }
+    } catch {}
+  }, [user?.id]);
 
   // Poll the server for new notifications (admin "new user" alerts, etc.)
   useEffect(() => {
@@ -240,19 +253,20 @@ export default function App() {
   }, [user]);
 
   // Live market price sync (real spot prices from CoinGecko, cached ~60s)
+  const refreshLivePrices = useCallback(async (force = false) => {
+    try {
+      const prices = await MarketService.fetchLivePrices(force);
+      if (!prices) return;
+      const current = StorageService.getTokens();
+      const updated = MarketService.applyLivePrices(current, prices);
+      StorageService.saveTokens(updated);
+      setTokens(updated);
+      setPricesUpdatedAt(Date.now());
+    } catch {}
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-
-    const syncPrices = async (force = false) => {
-      try {
-        const prices = await MarketService.fetchLivePrices(force);
-        if (cancelled || !prices) return;
-        const current = StorageService.getTokens();
-        const updated = MarketService.applyLivePrices(current, prices);
-        StorageService.saveTokens(updated);
-        setTokens(updated);
-      } catch {}
-    };
 
     const boot = async () => {
       // Source the supported-asset catalog from Supabase (falls back to local tokens)
@@ -265,17 +279,17 @@ export default function App() {
         }
       } catch {}
 
-      if (!cancelled) await syncPrices(false);
+      if (!cancelled) await refreshLivePrices(false);
     };
 
     boot();
-    const interval = setInterval(() => syncPrices(true), 60000);
+    const interval = setInterval(() => refreshLivePrices(true), 60000);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, []);
+  }, [refreshLivePrices]);
 
   // Handle Network Change
   const handleSelectNetwork = (network: BlockchainNetwork) => {
@@ -521,6 +535,8 @@ export default function App() {
             onSelectNetwork={handleSelectNetwork}
             onUpdateTokens={setTokens}
             onNetworksChanged={refreshNetworks}
+            pricesUpdatedAt={pricesUpdatedAt}
+            onRefreshPrices={() => refreshLivePrices(true)}
           />
         )}
 
@@ -618,6 +634,7 @@ export default function App() {
           onLogout={handleLogout}
           user={user}
           currentTab={currentTab}
+          onUserUpdated={(updated) => setUser(updated)}
         />
       )}
 

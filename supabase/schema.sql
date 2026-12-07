@@ -108,9 +108,19 @@ create table if not exists public.tokens (
     is_custom boolean not null default false,
     enabled_in_swap boolean not null default true,
     locked_balance numeric(28, 8) not null default 0.00,
+    listing_status text not null default 'active' check (listing_status in ('active', 'coming_soon', 'delisted')),
+    platform_sell_price_usd numeric(18, 8) not null default 0.00,
+    platform_buy_price_usd numeric(18, 8) not null default 0.00,
+    purchase_limit_usd numeric(18, 8) not null default 0.00,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
+
+-- Upgrade existing deployments that predate platform listing controls.
+alter table public.tokens add column if not exists listing_status text not null default 'active';
+alter table public.tokens add column if not exists platform_sell_price_usd numeric(18, 8) not null default 0.00;
+alter table public.tokens add column if not exists platform_buy_price_usd numeric(18, 8) not null default 0.00;
+alter table public.tokens add column if not exists purchase_limit_usd numeric(18, 8) not null default 0.00;
 
 create index if not exists idx_tokens_symbol on public.tokens(symbol);
 create index if not exists idx_tokens_network on public.tokens(network);
@@ -326,6 +336,38 @@ create table if not exists public.platform_revenue (
 
 create index if not exists idx_revenue_source on public.platform_revenue(source_type);
 create index if not exists idx_revenue_created_at on public.platform_revenue(created_at);
+
+-- ==============================================================================
+-- 12b. PLATFORM TOKEN LISTING STATS (Global buy limits & procedures)
+-- ==============================================================================
+create table if not exists public.platform_token_stats (
+    token_id text primary key references public.tokens(id) on delete cascade,
+    sold_usd numeric(18, 8) not null default 0.00,   -- total user buys from platform
+    bought_usd numeric(18, 8) not null default 0.00, -- total user sells to platform
+    updated_at timestamptz not null default now()
+);
+
+alter table public.platform_token_stats enable row level security;
+
+create or replace function public.record_platform_swap(
+    p_token_id text,
+    p_sold_usd numeric default 0,
+    p_bought_usd numeric default 0
+) returns public.platform_token_stats
+language plpgsql security definer as $$
+declare
+    result public.platform_token_stats;
+begin
+    insert into public.platform_token_stats (token_id, sold_usd, bought_usd, updated_at)
+    values (p_token_id, greatest(p_sold_usd, 0), greatest(p_bought_usd, 0), now())
+    on conflict (token_id) do update
+      set sold_usd = public.platform_token_stats.sold_usd + greatest(excluded.sold_usd, 0),
+          bought_usd = public.platform_token_stats.bought_usd + greatest(excluded.bought_usd, 0),
+          updated_at = now()
+    returning * into result;
+    return result;
+end;
+$$;
 
 -- ==============================================================================
 -- 13. STAFF RBAC & EMPLOYEES (Admin Multi-Role Access Control)
@@ -621,6 +663,35 @@ create policy "Users can insert own profile" on public.profiles for insert
 
 create policy "Users can manage own KYC" on public.kyc_verifications for all
     using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
+
+-- Admins can review every submitted KYC application.
+drop policy if exists "Admins read all KYC" on public.kyc_verifications;
+create policy "Admins read all KYC" on public.kyc_verifications for select
+    using (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ));
+drop policy if exists "Admins review all KYC" on public.kyc_verifications;
+create policy "Admins review all KYC" on public.kyc_verifications for update
+    using (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ));
+
+-- Platform swap stats: public read, admin-managed. Declared after the policy
+-- reset block above so a full schema re-apply keeps them.
+drop policy if exists "Public read platform token stats" on public.platform_token_stats;
+create policy "Public read platform token stats" on public.platform_token_stats for select using (true);
+drop policy if exists "Admin manage platform token stats" on public.platform_token_stats;
+create policy "Admin manage platform token stats" on public.platform_token_stats for all
+    using (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ))
+    with check (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ));
 create policy "Users can manage own wallets" on public.wallets for all
     using (auth.uid()::text = user_id) with check (auth.uid()::text = user_id);
 create policy "Users can manage own mining" on public.mining_sessions for all
@@ -664,7 +735,15 @@ create policy "Users can manage own transfer requests" on public.coin_transfer_r
 create policy "Staff full access employees" on public.employees for all using (true);
 create policy "Staff read audit logs" on public.employee_activity_logs for all using (true);
 create policy "Staff read revenue" on public.platform_revenue for all using (true);
-create policy "Admin full access tokens" on public.tokens for all using (true);
+create policy "Admin full access tokens" on public.tokens for all
+    using (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ))
+    with check (exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ));
 create policy "Admin full access admin_settings" on public.admin_settings for all using (true);
 create policy "Admin full access announcements" on public.announcements for all using (true);
 create policy "Admin full access emails" on public.admin_emails for all using (true);
@@ -690,6 +769,59 @@ begin
 end $$;
 
 -- ==============================================================================
+-- 22b. KYC REVIEW RPC (admin approval updates both the application and profile)
+-- ==============================================================================
+create or replace function public.admin_review_kyc(
+    p_application_id text,
+    p_status text,
+    p_reviewer text,
+    p_reason text default null,
+    p_notes text default null
+) returns void
+language plpgsql security definer as $$
+declare
+    v_user_id text;
+    v_is_admin boolean;
+    v_profile_flag text;
+begin
+    select exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid()::text and p.role = 'admin'
+    ) into v_is_admin;
+
+    if not v_is_admin then
+        raise exception 'Only administrators can review KYC applications';
+    end if;
+
+    if p_status not in ('approved', 'rejected') then
+        raise exception 'Invalid KYC review status: %', p_status;
+    end if;
+
+    update public.kyc_verifications
+       set status = p_status,
+           reviewed_by = p_reviewer,
+           reviewed_at = now(),
+           rejection_reason = case when p_status = 'rejected' then p_reason else null end,
+           admin_notes = p_notes
+     where id = p_application_id
+     returning user_id into v_user_id;
+
+    if v_user_id is null then
+        raise exception 'KYC application % was not found', p_application_id;
+    end if;
+
+    v_profile_flag := case when p_status = 'approved' then 'verified' else 'unverified' end;
+
+    update public.profiles
+       set kyc_status = v_profile_flag,
+           updated_at = now()
+     where id = v_user_id;
+end;
+$$;
+
+grant execute on function public.admin_review_kyc(text, text, text, text, text) to authenticated;
+
+-- ==============================================================================
 -- 23. PRODUCTION INITIAL SEED DATA
 -- ==============================================================================
 insert into public.tokens (id, symbol, name, network, contract_address, decimals, balance, price_usd, change_24h, icon_url, enabled_in_swap, locked_balance)
@@ -712,6 +844,30 @@ on conflict (id) do nothing;
 update public.tokens
    set price_usd = 0.00, change_24h = 0.00
  where id in ('eth', 'usdt', 'usdc', 'bnb', 'sol', 'pol', 'arb', 'btc', 'sda');
+
+-- Official coin artwork for the system catalog (new and existing databases).
+update public.tokens set icon_url = case id
+    when 'dcoin' then '/logo.png'
+    when 'sda' then '/sda.png'
+    when 'btc' then 'https://assets.coingecko.com/coins/images/1/large/bitcoin.png'
+    when 'eth' then 'https://assets.coingecko.com/coins/images/279/large/ethereum.png'
+    when 'usdt' then 'https://assets.coingecko.com/coins/images/325/large/Tether.png'
+    when 'usdc' then 'https://assets.coingecko.com/coins/images/6319/large/usdc.png'
+    when 'bnb' then 'https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png'
+    when 'sol' then 'https://assets.coingecko.com/coins/images/4128/large/solana.png'
+    when 'pol' then 'https://assets.coingecko.com/coins/images/32440/large/polygon.png'
+    when 'arb' then 'https://assets.coingecko.com/coins/images/16547/large/arb.jpg'
+    when 'trx' then 'https://assets.coingecko.com/coins/images/1094/large/tron-logo.png'
+    else coalesce(icon_url, null)
+  end
+ where id in ('dcoin','sda','btc','eth','usdt','usdc','bnb','sol','pol','arb','trx');
+
+-- Every USDT chain variant uses the same official Tether mark.
+update public.tokens set icon_url = 'https://assets.coingecko.com/coins/images/325/large/Tether.png'
+ where symbol = 'USDT' or id like 'usdt-%';
+
+-- SDA is delisted from market pricing until the admin sets a platform price.
+update public.tokens set listing_status = 'delisted' where id = 'sda';
 
 
 insert into public.coin_tokenomics_config (id)

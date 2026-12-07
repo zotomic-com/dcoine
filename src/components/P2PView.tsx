@@ -6,6 +6,7 @@ import {
   Filter,
   CheckCircle2,
   Clock,
+  ShieldAlert,
   ThumbsUp,
   AlertCircle,
   Plus,
@@ -36,6 +37,7 @@ import {
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
+import { KycVerificationModal } from './KycVerificationModal';
 
 interface P2PViewProps {
   user: UserProfile;
@@ -127,6 +129,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const defaultTokenPrice = defaultToken?.priceUsd ? defaultToken.priceUsd.toString() : '';
 
   const [showCreateAdModal, setShowCreateAdModal] = useState(false);
+  const [showKycModal, setShowKycModal] = useState(false);
   const [adForm, setAdForm] = useState({
     type: 'sell' as 'buy' | 'sell',
     cryptoId: defaultToken?.id || 'usdt-bsc',
@@ -1366,6 +1369,43 @@ export const P2PView: React.FC<P2PViewProps> = ({
             </div>
           </div>
 
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {user.kycStatus === 'verified' ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              ) : user.kycStatus === 'pending' ? (
+                <Clock className="w-5 h-5 text-amber-400" />
+              ) : (
+                <ShieldAlert className="w-5 h-5 text-slate-400" />
+              )}
+              <div>
+                <div className="text-xs font-bold text-white">
+                  {user.kycStatus === 'verified'
+                    ? 'Identity verified'
+                    : user.kycStatus === 'pending'
+                    ? 'Verification under admin review'
+                    : 'Identity verification required'}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {user.kycStatus === 'verified'
+                    ? 'Approved by the compliance team.'
+                    : user.kycStatus === 'pending'
+                    ? 'Your badge activates only after an admin approves your documents.'
+                    : 'Submit your ID and selfie to request the verified badge.'}
+                </div>
+              </div>
+            </div>
+            {user.kycStatus !== 'verified' && user.kycStatus !== 'pending' && (
+              <button
+                type="button"
+                onClick={() => setShowKycModal(true)}
+                className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+              >
+                Verify identity
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
               <span className="text-[10px] text-slate-400">Total Trades</span>
@@ -2122,6 +2162,17 @@ export const P2PView: React.FC<P2PViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {showKycModal && (
+        <KycVerificationModal
+          user={user}
+          onClose={() => setShowKycModal(false)}
+          onUpdated={(updated) => {
+            onUpdateUser(updated);
+            setShowKycModal(false);
+          }}
+        />
       )}
     </div>
   );

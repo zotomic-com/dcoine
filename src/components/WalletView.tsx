@@ -28,8 +28,33 @@ import {
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet, CoinTransferRequest } from '../types';
 import { StorageService } from '../services/storage';
-import { generateAddress, generateMnemonic, generatePrivateKey, generateTxHash, shortenAddress } from '../utils/crypto';
-import { Web3WalletService, PROVIDER_DOWNLOAD_URLS } from '../services/web3Wallet';
+import { ServerSync } from '../services/serverSync';
+import {
+  createEvmWallet,
+  deriveEvmAddress,
+  generateAddress,
+  generateTxHash,
+  shortenAddress,
+} from '../utils/crypto';
+import { keccak256, getBytes } from 'ethers';
+import {
+  canWithdrawOnChain,
+  formatUnits,
+  getTokenOnChainBalance,
+  hasInjectedEvm,
+  hasTronLink,
+  networkSupportsOnChainReads,
+  sendEvmNative,
+  sendEvmToken,
+  sendTronTransfer,
+  verifyEvmDeposit,
+  verifyTronDeposit,
+  waitForEvmReceipt,
+} from '../services/chainWallet';
+import { Web3WalletService, PROVIDER_DOWNLOAD_URLS, buildWalletDeepLink, isMobileWalletBrowser } from '../services/web3Wallet';
+import { QRScannerModal } from './QRScannerModal';
+import { CoinIcon } from './CoinIcon';
+import { resolveTokenIcon } from '../services/tokenIcons';
 
 export interface WalletProviderDef {
   id: string;
@@ -190,8 +215,21 @@ async function isValidTronAddress(address: string): Promise<boolean> {
   return checksum.every((byte, index) => byte === expected[index]);
 }
 
+function detectAddressFamily(address: string): 'evm' | 'solana' | 'tron' | null {
+  const value = address.trim();
+  if (EVM_ADDRESS_RE.test(value)) return 'evm';
+  if (TRON_ADDRESS_RE.test(value)) return 'tron';
+  if (SOLANA_ADDRESS_RE.test(value)) return 'solana';
+  return null;
+}
+
 function generateSolanaAddress(): string {
   return generateBase58(44);
+}
+
+/** Stable key for the last on-chain balance we credited/tracked. */
+function depositCheckpointKey(walletId: string, networkId: string, token: TokenItem): string {
+  return `${walletId}:${networkId}:${(token.contractAddress || 'native').toLowerCase()}:${token.symbol.toUpperCase()}`;
 }
 
 type AddressFamily = 'evm' | 'solana' | 'tron';
@@ -220,29 +258,49 @@ async function withAllChainAddresses(
 ): Promise<{ wallet: UserWallet; changed: boolean }> {
   const chainAddresses = { ...(wallet.chainAddresses || {}) };
   let changed = false;
+  let address = wallet.address;
 
-  if (!EVM_ADDRESS_RE.test(wallet.address) && !chainAddresses.evm) {
-    chainAddresses.evm = generateAddress();
-    changed = true;
-  }
-  if (!SOLANA_ADDRESS_RE.test(wallet.address) && !chainAddresses.solana) {
-    chainAddresses.solana = generateSolanaAddress();
-    changed = true;
-  }
-  if (!TRON_ADDRESS_RE.test(wallet.address)) {
-    const existingValid = chainAddresses.tron
-      ? await isValidTronAddress(chainAddresses.tron)
-      : false;
-    if (!existingValid) {
-      const evmSource = EVM_ADDRESS_RE.test(wallet.address)
-        ? wallet.address
-        : chainAddresses.evm || wallet.address;
-      chainAddresses.tron = await deriveTronAddressFromEvm(evmSource);
+  // Legacy platform wallets were created with an address that did NOT belong to
+  // their private key. Repair it so the exported key really controls the funds.
+  if (!wallet.isExternal && wallet.privateKey) {
+    const derived = deriveEvmAddress(wallet.privateKey);
+    if (derived && derived.toLowerCase() !== address.toLowerCase()) {
+      address = derived;
       changed = true;
     }
   }
 
-  return changed ? { wallet: { ...wallet, chainAddresses }, changed } : { wallet, changed };
+  if (!EVM_ADDRESS_RE.test(address) && !chainAddresses.evm) {
+    const derived = wallet.privateKey ? deriveEvmAddress(wallet.privateKey) : null;
+    chainAddresses.evm = derived || generateAddress();
+    changed = true;
+  }
+
+  // Platform wallets use one secp256k1 key for EVM and TRON (both derive the
+  // same 20-byte account id), so the TRON address is genuinely signable when the
+  // user imports the platform private key into TronLink.
+  if (wallet.privateKey && !wallet.isExternal) {
+    if (!TRON_ADDRESS_RE.test(address)) {
+      const existingValid = chainAddresses.tron
+        ? await isValidTronAddress(chainAddresses.tron)
+        : false;
+      const evmSource = EVM_ADDRESS_RE.test(address) ? address : chainAddresses.evm || address;
+      const derivedTron = await deriveTronAddressFromEvm(evmSource);
+      if (!existingValid || chainAddresses.tron.toLowerCase() !== derivedTron.toLowerCase()) {
+        chainAddresses.tron = derivedTron;
+        changed = true;
+      }
+    }
+    // A fabricated Solana address would not be controllable by this key.
+    if (chainAddresses.solana && !SOLANA_ADDRESS_RE.test(address)) {
+      delete chainAddresses.solana;
+      changed = true;
+    }
+  }
+
+  return changed
+    ? { wallet: { ...wallet, address, chainAddresses }, changed }
+    : { wallet, changed };
 }
 
 function isEvmNetwork(network: BlockchainNetwork): boolean {
@@ -280,6 +338,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showAddTokenModal, setShowAddTokenModal] = useState(false);
   const [showAddChainModal, setShowAddChainModal] = useState(false);
   const [showKeyDetailsModal, setShowKeyDetailsModal] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
 
   // Search & category filter for external wallets
   const [walletSearchQuery, setWalletSearchQuery] = useState('');
@@ -290,6 +349,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [connectingProviderName, setConnectingProviderName] = useState('');
   const [connectWalletError, setConnectWalletError] = useState<string | null>(null);
   const [installGuideModal, setInstallGuideModal] = useState<{ name: string; url: string; providerId: string } | null>(null);
+
+  // Watch-only address import (real address the user already owns)
+  const [watchAddress, setWatchAddress] = useState('');
+  const [watchName, setWatchName] = useState('');
+  const [watchError, setWatchError] = useState<string | null>(null);
 
   // Wallet edit & delete management states
   const [editingWalletId, setEditingWalletId] = useState<string | null>(null);
@@ -312,7 +376,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [depositAmount, setDepositAmount] = useState('');
   const [depositMemo, setDepositMemo] = useState('');
   const [depositNote, setDepositNote] = useState('');
+  const [depositTxHash, setDepositTxHash] = useState('');
   const [depositSubmitted, setDepositSubmitted] = useState(false);
+  const [depositError, setDepositError] = useState<string | null>(null);
+  const [verifyingDeposit, setVerifyingDeposit] = useState(false);
+  const [depositCredit, setDepositCredit] = useState<{
+    amount: number;
+    symbol: string;
+    hash: string;
+    explorerUrl?: string;
+  } | null>(null);
 
   // Withdraw Form state
   const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<string>('DCOIN');
@@ -322,6 +395,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [withdrawMemo, setWithdrawMemo] = useState('');
   const [withdrawNote, setWithdrawNote] = useState('');
   const [isSubmittingWithdraw, setIsSubmittingWithdraw] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
+  const [withdrawAddressChecked, setWithdrawAddressChecked] = useState(false);
+  const [withdrawRiskChecked, setWithdrawRiskChecked] = useState(false);
 
   // Custom Token Form state
   const [customTokenNetwork, setCustomTokenNetwork] = useState<NetworkId>('dcoine');
@@ -407,6 +484,31 @@ export const WalletView: React.FC<WalletViewProps> = ({
     };
   }, [activeWallet?.id, activeWallet?.address, wallets.length]);
 
+  // Capture the on-chain balance before the user sends, so a later verification
+  // credits only the new deposit (not funds that were already there).
+  useEffect(() => {
+    if (!showDepositModal || !depositToken || !depositAddress) return;
+    if (depositNetwork.id === 'dcoine' || depositNetwork.id === 'solana') return;
+    if (!networkSupportsOnChainReads(depositNetwork)) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const onChain = await getTokenOnChainBalance(depositNetwork, depositToken, depositAddress);
+        if (cancelled) return;
+        const checkpoints = StorageService.getChainCheckpoints();
+        const key = depositCheckpointKey(activeWallet.id, depositNetwork.id, depositToken);
+        if (checkpoints[key] === undefined) {
+          checkpoints[key] = onChain.raw.toString();
+          StorageService.saveChainCheckpoints(checkpoints);
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showDepositModal, depositCoin, depositChain, activeWallet.id, depositAddress]);
+
   const handleCopyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
     setCopied(true);
@@ -415,9 +517,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   // 1. Create New Multi-Wallet
   const handleStartCreateWallet = () => {
-    const mnemonic = generateMnemonic();
-    const privateKey = generatePrivateKey();
-    const address = generateAddress();
+    const { mnemonic, privateKey, address } = createEvmWallet();
     setCreatedSeed({ phrase: mnemonic, privateKey, address });
     setNewWalletName(`Vault #${wallets.length + 1}`);
     setShowCreateModal(true);
@@ -494,6 +594,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
       }
 
       if (!result.isRealProvider) {
+        // On phones, the wallet is usually installed as an app rather than an
+        // extension. Open the wallet's dApp browser and auto-connect there
+        // instead of sending the user to the download website.
+        if (isMobileWalletBrowser()) {
+          try {
+            const target = new URL(window.location.href);
+            target.searchParams.set('connect', providerId);
+            const deepLink = buildWalletDeepLink(providerId, target.toString());
+            if (deepLink) {
+              try {
+                sessionStorage.setItem('dcoine_pending_wallet_connect', providerId);
+              } catch {}
+              setConnectWalletError(`Opening ${finalName}… Approve the connection inside the app.`);
+              window.location.href = deepLink;
+              return;
+            }
+          } catch {}
+        }
         setInstallGuideModal({
           name: finalName,
           url: result.installUrl || 'https://metamask.io/download/',
@@ -508,16 +626,51 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  const handleConnectSimulatedFallback = (providerId: string, customDisplayName?: string) => {
-    const generatedAddr = generateAddress();
-    const finalName = customDisplayName || `${providerId} Wallet`;
+  // 2b. Auto-connect after returning from a wallet app deep link.
+  useEffect(() => {
+    let providerId: string | null = null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      providerId = params.get('connect') || sessionStorage.getItem('dcoine_pending_wallet_connect');
+      if (params.has('connect')) {
+        params.delete('connect');
+        const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', next);
+      }
+      if (providerId) sessionStorage.removeItem('dcoine_pending_wallet_connect');
+    } catch {}
+
+    if (!providerId) return;
+    const timer = window.setTimeout(() => {
+      void handleConnectProvider(providerId as string);
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 2b. Add an address the user already owns (real watch-only, no fabricated keys).
+  const handleAddWatchOnlyWallet = () => {
+    const address = watchAddress.trim();
+    const family = detectAddressFamily(address);
+    if (!family) {
+      setWatchError('Enter a valid EVM (0x…), Solana, or TRON (T…) address.');
+      return;
+    }
+    if (wallets.some((w) => w.address.toLowerCase() === address.toLowerCase())) {
+      setWatchError('That wallet address is already in your portfolio.');
+      return;
+    }
+
+    const networkId: NetworkId =
+      family === 'solana' ? 'solana' : family === 'tron' ? 'tron' : activeNetwork.id;
+
     const newWallet: UserWallet = {
-      id: `w-${providerId.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}`,
-      name: finalName,
-      address: generatedAddr,
+      id: `w-watch-${Date.now()}`,
+      name: watchName.trim() || `Watch-only ${family.toUpperCase()} Wallet`,
+      address,
       isExternal: true,
-      provider: providerId,
-      network: activeNetwork.id,
+      provider: 'watch-only',
+      network: networkId,
       isAuthorized: false,
       createdAt: Date.now(),
     };
@@ -525,13 +678,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
     onUpdateWallets(updated);
     StorageService.saveWallets(updated);
     onSelectWallet(newWallet);
-    setInstallGuideModal(null);
+    setWatchAddress('');
+    setWatchName('');
+    setWatchError(null);
     setShowConnectModal(false);
-    confetti({
-      particleCount: 35,
-      spread: 50,
-      origin: { y: 0.6 },
-    });
+    confetti({ particleCount: 35, spread: 50, origin: { y: 0.6 } });
   };
 
   // 2b. Wallet Edit & Delete Management
@@ -563,24 +714,50 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const remaining = wallets.filter((w) => w.id !== walletId);
     onUpdateWallets(remaining);
     StorageService.saveWallets(remaining);
+    // Delete from Supabase too, otherwise server hydration restores it on refresh.
+    const currentUser = StorageService.getUser();
+    if (currentUser) void ServerSync.deleteWallet(currentUser.id, walletId);
     if (activeWallet.id === walletId && remaining.length > 0) {
       onSelectWallet(remaining[0]);
     }
     setDeletingWalletId(null);
   };
 
-  // 3. Withdraw Action with DC Coin Circuit Breaker, 60% Migration Quota & KYC Verification Hold
+  // 3. Withdrawals: validate, explicit review, then sign in the user's wallet.
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setWithdrawError(null);
     const token = withdrawToken;
     const amountNum = parseFloat(withdrawAmount);
 
-    if (!token || isNaN(amountNum) || amountNum <= 0) return;
-
-    if (!isValidChainAddress(withdrawAddress, withdrawNetwork)) {
-      alert(`Please enter a valid ${withdrawNetwork.name} (${withdrawNetwork.symbol}) destination address.`);
+    if (!token || isNaN(amountNum) || amountNum <= 0) {
+      setWithdrawError('Enter a valid amount.');
       return;
     }
+
+    if (!isValidChainAddress(withdrawAddress, withdrawNetwork)) {
+      setWithdrawError(
+        `Please enter a valid ${withdrawNetwork.name} (${withdrawNetwork.symbol}) destination address.`
+      );
+      return;
+    }
+
+    if (token.symbol !== 'DCOIN' && amountNum > token.balance) {
+      setWithdrawError(`Insufficient ${token.symbol} balance.`);
+      return;
+    }
+
+    setWithdrawAddressChecked(false);
+    setWithdrawRiskChecked(false);
+    setShowWithdrawConfirm(true);
+  };
+
+  // Runs only after the user ticks both confirmation boxes in the review modal.
+  const executeWithdraw = async () => {
+    setShowWithdrawConfirm(false);
+    const token = withdrawToken;
+    const amountNum = parseFloat(withdrawAmount);
+    if (!token || isNaN(amountNum) || amountNum <= 0) return;
 
     // SPECIAL HANDLING FOR NATIVE DC COIN
     if (token.symbol === 'DCOIN') {
@@ -715,26 +892,112 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
-    // Standard tokens (ETH, USDT, SDA, etc.)
-    if (amountNum > token.balance) {
-      alert(`Insufficient ${token.symbol} balance.`);
+    // Real on-chain withdrawal (non-custodial). DCOIN is handled above.
+    if (token.symbol === 'DCOIN' || withdrawNetwork.id === 'dcoine') {
+      setWithdrawError('DCOIN transfers are handled by the platform review queue.');
+      return;
+    }
+
+    const fromAddress = walletAddressForNetwork(activeWallet, withdrawNetwork);
+    if (!fromAddress) {
+      setWithdrawError(
+        `This wallet has no ${withdrawNetwork.name} receiving address. Connect ${
+          withdrawNetwork.id === 'tron' ? 'TronLink' : 'MetaMask/Trust'
+        } or import a wallet you control.`
+      );
+      return;
+    }
+
+    if (withdrawNetwork.id === 'solana') {
+      setWithdrawError(
+        'Solana withdrawals are not enabled here yet. Send SOL/USDC directly from your Phantom Solana wallet.'
+      );
+      return;
+    }
+
+    if (withdrawNetwork.id === 'tron' && !hasTronLink()) {
+      setWithdrawError(
+        'TronLink is required to sign TRON withdrawals. Install TronLink or open Dcoine in the TronLink dApp browser.'
+      );
+      return;
+    }
+    if (withdrawNetwork.id !== 'tron' && !hasInjectedEvm()) {
+      setWithdrawError(
+        'MetaMask, Trust, or another Web3 wallet is required to sign this withdrawal. Connect one first.'
+      );
+      return;
+    }
+    if (!canWithdrawOnChain(withdrawNetwork, token)) {
+      setWithdrawError('This network cannot sign withdrawals right now. Connect a compatible wallet.');
       return;
     }
 
     setIsSubmittingWithdraw(true);
+    setWithdrawError(null);
 
-    setTimeout(() => {
-      // Deduct balance
-      const updatedTokens = tokens.map((t) => {
-        if (t.id === token.id) {
-          return { ...t, balance: parseFloat((t.balance - amountNum).toFixed(4)) };
-        }
-        return t;
-      });
+    try {
+      // 1. Only real on-chain funds can be withdrawn.
+      const onChain = await getTokenOnChainBalance(withdrawNetwork, token, fromAddress);
+      if (onChain.formatted + 1e-12 < amountNum) {
+        throw new Error(
+          `On-chain balance is only ${onChain.formatted} ${token.symbol} at ${shortenAddress(
+            fromAddress
+          )}. Deposits must be confirmed on-chain before they can be withdrawn.`
+        );
+      }
+      if (!token.contractAddress && onChain.formatted <= amountNum) {
+        throw new Error(
+          `Leave a small amount of ${withdrawNetwork.symbol} for network gas. You can withdraw at most ${Math.max(
+            0,
+            onChain.formatted - 0.0001
+          ).toFixed(6)}.`
+        );
+      }
+
+      // 2. Sign in the user's own wallet and broadcast a real transaction.
+      let hash = '';
+      let explorerUrl = '';
+      if (withdrawNetwork.id === 'tron') {
+        const result = await sendTronTransfer(
+          withdrawNetwork,
+          fromAddress,
+          withdrawAddress,
+          token,
+          amountNum
+        );
+        hash = result.hash;
+        explorerUrl = result.explorerUrl || '';
+      } else if (token.contractAddress) {
+        const result = await sendEvmToken(
+          withdrawNetwork,
+          fromAddress,
+          withdrawAddress,
+          token,
+          amountNum
+        );
+        hash = result.hash;
+        explorerUrl = result.explorerUrl || '';
+      } else {
+        const result = await sendEvmNative(withdrawNetwork, fromAddress, withdrawAddress, amountNum);
+        hash = result.hash;
+        explorerUrl = result.explorerUrl || '';
+      }
+      if (!hash) throw new Error('The wallet did not return a transaction hash.');
+
+      // 3. Wait for EVM confirmation before touching the internal ledger.
+      if (withdrawNetwork.id !== 'tron') {
+        await waitForEvmReceipt(withdrawNetwork, hash);
+      }
+
+      // 4. Debit only after a successful on-chain send.
+      const updatedTokens = tokens.map((t) =>
+        t.id === token.id
+          ? { ...t, balance: parseFloat(Math.max(0, t.balance - amountNum).toFixed(8)) }
+          : t
+      );
       onUpdateTokens(updatedTokens);
       StorageService.saveTokens(updatedTokens);
 
-      // Record transaction
       const tx: TransactionRecord = {
         id: `tx-wd-${Date.now()}`,
         type: 'withdraw',
@@ -742,19 +1005,34 @@ export const WalletView: React.FC<WalletViewProps> = ({
         amount: amountNum,
         fiatValue: amountNum * token.priceUsd,
         network: withdrawNetwork.id,
-        hash: generateTxHash(),
-        from: activeWallet.address,
+        hash,
+        from: fromAddress,
         to: withdrawAddress,
         status: 'completed',
         timestamp: Date.now(),
-        fee: 0.002,
+        fee: 0,
         chain: withdrawNetwork.id,
         memo: withdrawMemo.trim() || undefined,
-        note: withdrawNote.trim() || undefined,
+        note: [withdrawNote.trim(), explorerUrl].filter(Boolean).join(' · ') || undefined,
       };
 
       StorageService.addTransaction(tx);
       setTxHistory(StorageService.getTransactions());
+
+      // 5. Re-baseline so this withdrawal cannot be counted as a later deposit.
+      try {
+        const after = await getTokenOnChainBalance(withdrawNetwork, token, fromAddress);
+        const checkpoints = StorageService.getChainCheckpoints();
+        checkpoints[depositCheckpointKey(activeWallet.id, withdrawNetwork.id, token)] =
+          after.raw.toString();
+        StorageService.saveChainCheckpoints(checkpoints);
+      } catch {}
+
+      StorageService.logActivity(
+        'withdraw',
+        `Withdrew ${amountNum} ${token.symbol} on ${withdrawNetwork.name}`,
+        { hash, network: withdrawNetwork.id, amount: amountNum, symbol: token.symbol }
+      );
 
       setIsSubmittingWithdraw(false);
       setShowWithdrawModal(false);
@@ -763,11 +1041,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setWithdrawMemo('');
       setWithdrawNote('');
 
-      confetti({
-        particleCount: 50,
-        spread: 60,
-      });
-    }, 1200);
+      confetti({ particleCount: 50, spread: 60 });
+      alert(
+        `✓ WITHDRAWAL BROADCAST\n\n${amountNum} ${token.symbol} sent on ${withdrawNetwork.name}.\nTransaction: ${hash}`
+      );
+    } catch (err) {
+      setIsSubmittingWithdraw(false);
+      setWithdrawError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   // 4. Add Custom Token
@@ -812,41 +1093,168 @@ export const WalletView: React.FC<WalletViewProps> = ({
     });
   };
 
-  // 5. Deposit request: coin + chain + amount + standard memo/note fields
-  const handleDepositSubmit = (e: React.FormEvent) => {
+  // 5. Deposit: credit only after a real on-chain transfer is verified.
+  const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setDepositError(null);
     if (!depositToken) return;
     if (!depositAddress) {
-      alert(`Your ${depositNetwork.name} receiving address is still being derived for this wallet. Please try again in a moment.`);
+      setDepositError(
+        `Your ${depositNetwork.name} receiving address is still being prepared. Try again in a moment.`
+      );
       return;
     }
+
     const amountNum = parseFloat(depositAmount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      alert('Please enter the amount you are depositing.');
+
+    // DCOIN is the platform's internal, pre-launch coin (no public chain).
+    if (depositToken.symbol === 'DCOIN' || depositNetwork.id === 'dcoine') {
+      if (isNaN(amountNum) || amountNum <= 0) {
+        setDepositError('Enter the amount you are depositing.');
+        return;
+      }
+      const tx: TransactionRecord = {
+        id: `tx-dp-${Date.now()}`,
+        type: 'deposit',
+        symbol: depositToken.symbol,
+        amount: amountNum,
+        fiatValue: undefined,
+        network: depositNetwork.id,
+        hash: generateTxHash(),
+        from: 'external_wallet',
+        to: depositAddress,
+        status: 'pending',
+        timestamp: Date.now(),
+        fee: 0,
+        chain: depositNetwork.id,
+        memo: depositMemo.trim() || undefined,
+        note: depositNote.trim() || undefined,
+      };
+      StorageService.addTransaction(tx);
+      setTxHistory(StorageService.getTransactions());
+      setDepositCredit({ amount: amountNum, symbol: depositToken.symbol, hash: tx.hash });
+      setDepositSubmitted(true);
       return;
     }
 
-    const tx: TransactionRecord = {
-      id: `tx-dp-${Date.now()}`,
-      type: 'deposit',
-      symbol: depositToken.symbol,
-      amount: amountNum,
-      fiatValue: depositToken.priceUsd > 0 ? amountNum * depositToken.priceUsd : undefined,
-      network: depositNetwork.id,
-      hash: generateTxHash(),
-      from: 'external_wallet',
-      to: depositAddress,
-      status: 'pending',
-      timestamp: Date.now(),
-      fee: 0,
-      chain: depositNetwork.id,
-      memo: depositMemo.trim() || undefined,
-      note: depositNote.trim() || undefined,
-    };
+    if (depositNetwork.id === 'solana') {
+      setDepositError(
+        'Solana deposits are not verified in-app yet. Receive SOL/USDC directly in your Phantom wallet.'
+      );
+      return;
+    }
+    if (!activeWallet.privateKey && !activeWallet.isExternal) {
+      setDepositError(
+        'This vault has no on-chain key. Create a new wallet or connect your own wallet before depositing real tokens.'
+      );
+      return;
+    }
+    if (!networkSupportsOnChainReads(depositNetwork)) {
+      setDepositError(`${depositNetwork.name} on-chain verification is not available.`);
+      return;
+    }
 
-    StorageService.addTransaction(tx);
-    setTxHistory(StorageService.getTransactions());
-    setDepositSubmitted(true);
+    setVerifyingDeposit(true);
+    try {
+      const hashInput = depositTxHash.trim();
+      const credited = StorageService.getCreditedDeposits();
+      let amount = 0;
+      let hash = '';
+      let explorerUrl: string | undefined;
+      let verifiedByBalance = false;
+
+      if (hashInput) {
+        if (credited[hashInput.toLowerCase()]) {
+          throw new Error('That transaction has already been credited to your balance.');
+        }
+        const verified =
+          depositNetwork.id === 'tron'
+            ? await verifyTronDeposit(depositNetwork, hashInput, depositAddress, depositToken)
+            : await verifyEvmDeposit(depositNetwork, hashInput, depositAddress, depositToken);
+        amount = verified.amount;
+        hash = verified.hash;
+        explorerUrl = verified.explorerUrl;
+      } else {
+        const onChain = await getTokenOnChainBalance(depositNetwork, depositToken, depositAddress);
+        const checkpoints = StorageService.getChainCheckpoints();
+        const key = depositCheckpointKey(activeWallet.id, depositNetwork.id, depositToken);
+        const previous = checkpoints[key];
+
+        if (previous === undefined) {
+          checkpoints[key] = onChain.raw.toString();
+          StorageService.saveChainCheckpoints(checkpoints);
+          throw new Error(
+            'Baseline recorded. Send your deposit, wait for confirmation, then press Verify again. You can also paste the transaction hash to verify instantly.'
+          );
+        }
+
+        const delta = onChain.raw - BigInt(previous);
+        if (delta <= BigInt(0)) {
+          throw new Error(
+            `No new on-chain ${depositToken.symbol} deposit detected yet at ${shortenAddress(
+              depositAddress
+            )}. Wait for network confirmation and retry, or paste the transaction hash.`
+          );
+        }
+
+        amount = formatUnits(delta, depositToken.decimals || 18);
+        checkpoints[key] = onChain.raw.toString();
+        StorageService.saveChainCheckpoints(checkpoints);
+        hash = `deposit:${depositNetwork.id}:${Date.now()}`;
+        verifiedByBalance = true;
+      }
+
+      if (!(amount > 0)) throw new Error('The verified deposit amount is zero.');
+
+      // Credit exactly what the chain proved — never the typed amount.
+      const updatedTokens = tokens.map((t) =>
+        t.id === depositToken.id
+          ? { ...t, balance: parseFloat((t.balance + amount).toFixed(8)) }
+          : t
+      );
+      onUpdateTokens(updatedTokens);
+      StorageService.saveTokens(updatedTokens);
+
+      const tx: TransactionRecord = {
+        id: `tx-dp-${Date.now()}`,
+        type: 'deposit',
+        symbol: depositToken.symbol,
+        amount,
+        fiatValue: depositToken.priceUsd > 0 ? amount * depositToken.priceUsd : undefined,
+        network: depositNetwork.id,
+        hash,
+        from: 'on-chain',
+        to: depositAddress,
+        status: 'completed',
+        timestamp: Date.now(),
+        fee: 0,
+        chain: depositNetwork.id,
+        memo: depositMemo.trim() || undefined,
+        note:
+          [depositNote.trim(), explorerUrl].filter(Boolean).join(' · ') ||
+          (verifiedByBalance ? 'Verified by on-chain balance change' : undefined),
+      };
+
+      StorageService.addTransaction(tx);
+      if (hashInput) StorageService.markDepositCredited(hash);
+      StorageService.logActivity(
+        'deposit',
+        `Deposited ${amount} ${depositToken.symbol} on ${depositNetwork.name}`,
+        { hash, amount, symbol: depositToken.symbol, network: depositNetwork.id }
+      );
+      setTxHistory(StorageService.getTransactions());
+      setDepositCredit({
+        amount,
+        symbol: depositToken.symbol,
+        hash,
+        explorerUrl,
+      });
+      setDepositSubmitted(true);
+    } catch (err) {
+      setDepositError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVerifyingDeposit(false);
+    }
   };
 
   // 6. Add Chain: enable a custom EVM network for the SAME wallet (no new wallet)
@@ -1128,19 +1536,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition"
               >
                 <div className="flex items-center gap-3">
-                  {token.iconUrl ? (
-                    <img src={token.iconUrl} alt={token.symbol} className="w-9 h-9 rounded-full object-contain" />
-                  ) : (
-                    <div className="w-9 h-9 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-xs text-amber-400">
-                      {token.symbol.substring(0, 3)}
-                    </div>
-                  )}
+                  <CoinIcon
+                    symbol={token.symbol}
+                    network={token.network}
+                    iconUrl={token.iconUrl}
+                    contractAddress={token.contractAddress}
+                  />
 
                   <div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-sm font-bold text-white">{token.symbol}</span>
                       {token.isCustom && (
                         <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400">Custom</span>
+                      )}
+                      {token.listingStatus === 'coming_soon' && (
+                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/30">Coming soon</span>
+                      )}
+                      {token.listingStatus === 'delisted' && (
+                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400 border border-slate-700">Delisted</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-400">
@@ -1401,6 +1814,42 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
+            </div>
+
+            {/* Watch-only address import (works on mobile too) */}
+            <div className="p-3 rounded-2xl bg-slate-950 border border-dashed border-amber-500/30 space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                <Plus className="w-3.5 h-3.5" />
+                Add an address you own (watch-only)
+              </div>
+              <input
+                type="text"
+                value={watchName}
+                onChange={(e) => setWatchName(e.target.value)}
+                placeholder="Wallet name (optional)"
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+              />
+              <input
+                type="text"
+                value={watchAddress}
+                onChange={(e) => {
+                  setWatchAddress(e.target.value);
+                  setWatchError(null);
+                }}
+                placeholder="0x… EVM, Solana, or T… TRON address"
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+              />
+              {watchError && (
+                <p className="text-[11px] text-rose-300">{watchError}</p>
+              )}
+              <button
+                type="button"
+                onClick={handleAddWatchOnlyWallet}
+                disabled={!watchAddress.trim()}
+                className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition disabled:opacity-50"
+              >
+                Add Address
+              </button>
             </div>
 
             {/* Category Filter Pills */}
@@ -1757,6 +2206,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 onClick={() => {
                   setShowDepositModal(false);
                   setDepositSubmitted(false);
+                  setDepositCredit(null);
+                  setDepositError(null);
+                  setDepositTxHash('');
                 }}
                 className="text-slate-400 hover:text-white"
               >
@@ -1770,11 +2222,27 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <Check className="w-7 h-7 text-emerald-400" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Deposit request recorded</h4>
+                  <h4 className="text-sm font-bold text-white">
+                    {depositToken?.symbol === 'DCOIN' ? 'Deposit request recorded' : 'Deposit verified & credited'}
+                  </h4>
                   <p className="text-xs text-slate-400 mt-1">
-                    {depositAmount} {depositToken?.symbol} on {depositNetwork.name} is pending network confirmation.
-                    Your balance updates after the required confirmations.
+                    {depositCredit
+                      ? `${depositCredit.amount} ${depositCredit.symbol} on ${depositNetwork.name}`
+                      : `${depositAmount} ${depositToken?.symbol} on ${depositNetwork.name}`}
+                    {depositToken?.symbol === 'DCOIN'
+                      ? ' is pending ledger confirmation.'
+                      : ' was verified on-chain and added to your balance.'}
                   </p>
+                  {depositCredit?.explorerUrl && (
+                    <a
+                      href={depositCredit.explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:underline mt-2"
+                    >
+                      View transaction <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-left">
                   <span className="text-[10px] uppercase tracking-wide text-slate-500">Deposit address</span>
@@ -1789,6 +2257,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   onClick={() => {
                     setShowDepositModal(false);
                     setDepositSubmitted(false);
+                    setDepositCredit(null);
+                    setDepositError(null);
+                    setDepositTxHash('');
                     setDepositAmount('');
                     setDepositMemo('');
                     setDepositNote('');
@@ -1864,7 +2335,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         ))}
                       </div>
                       <img
-                        src={depositToken?.iconUrl || depositNetwork.iconUrl || '/logo.png'}
+                        src={
+                          depositToken
+                            ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || '/logo.png'
+                            : depositNetwork.iconUrl || '/logo.png'
+                        }
                         alt={depositToken?.symbol || 'Coin'}
                         className="absolute w-8 h-8 rounded-full bg-white p-0.5 shadow-md object-contain"
                       />
@@ -1890,22 +2365,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   ) : (
                     <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 space-y-2">
                       <p>
-                        Your single wallet is being prepared for {depositNetwork.name}. The same wallet
-                        will receive {depositToken?.symbol} on this chain — no second wallet is created.
+                        {depositNetwork.id === 'tron'
+                          ? 'This wallet has no TRON address. Connect TronLink with a TRON account, or add a TRON wallet address you control.'
+                          : depositNetwork.id === 'solana'
+                          ? 'This wallet has no Solana address. Connect Phantom or add your Solana wallet address.'
+                          : 'This wallet has no receiving address for this chain yet.'}
                       </p>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-slate-300 block mb-1">Deposit Amount ({depositToken?.symbol}) *</label>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Deposit Amount ({depositToken?.symbol})</label>
                   <input
                     type="number"
                     step="any"
-                    required
                     value={depositAmount}
                     onChange={(e) => setDepositAmount(e.target.value)}
-                    placeholder="0.00"
+                    placeholder="0.00 (verified on-chain, optional)"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-mono text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -1933,17 +2410,63 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   </div>
                 </div>
 
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">
+                    Transaction Hash (recommended)
+                  </label>
+                  <input
+                    type="text"
+                    value={depositTxHash}
+                    onChange={(e) => {
+                      setDepositTxHash(e.target.value);
+                      setDepositError(null);
+                    }}
+                    placeholder={
+                      depositNetwork.id === 'tron'
+                        ? 'TRON tx id (64 hex characters)'
+                        : '0x… transaction hash'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Paste the hash from the sending wallet for instant, exact verification. Leave blank
+                    to verify from the on-chain balance change instead.
+                  </p>
+                </div>
+
+                {activeWallet.privateKey && !activeWallet.isExternal && (
+                  <p className="text-[11px] text-slate-500">
+                    This address is controlled by your platform wallet key. Import that private key into
+                    MetaMask/TronLink (Key Details) to sign withdrawals. Never share the key with anyone.
+                  </p>
+                )}
+
+                {depositError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{depositError}</span>
+                  </div>
+                )}
+
                 <p className="text-[11px] text-slate-500">
-                  Send only {depositToken?.symbol} on {depositNetwork.name}. Wrong-chain or wrong-token deposits can be
-                  permanently lost. Deposits credit after 1 network confirmation.
+                  Send only {depositToken?.symbol} on {depositNetwork.name}. Wrong-chain or wrong-token
+                  deposits can be permanently lost. Your balance is credited only after the transaction is
+                  verified on-chain.
                 </p>
 
                 <button
                   type="submit"
-                  disabled={!depositAddress}
-                  className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 disabled:opacity-50"
+                  disabled={
+                    verifyingDeposit ||
+                    !depositAddress ||
+                    (!activeWallet.privateKey &&
+                      !activeWallet.isExternal &&
+                      depositNetwork.id !== 'dcoine')
+                  }
+                  className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
                 >
-                  I Have Sent the Deposit
+                  {verifyingDeposit && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {verifyingDeposit ? 'Verifying on-chain…' : 'I Have Sent the Deposit — Verify'}
                 </button>
               </form>
             )}
@@ -2013,20 +2536,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <label className="text-xs font-medium text-slate-300 block mb-1">
                   {withdrawNetwork.name} Destination Address *
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={withdrawAddress}
-                  onChange={(e) => setWithdrawAddress(e.target.value)}
-                  placeholder={
-                    withdrawNetwork.id === 'solana'
-                      ? 'Base58 Solana address'
-                      : withdrawNetwork.id === 'tron'
-                      ? 'T... TRON (TRC20) address'
-                      : '0x... recipient address'
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={withdrawAddress}
+                    onChange={(e) => setWithdrawAddress(e.target.value)}
+                    placeholder={
+                      withdrawNetwork.id === 'solana'
+                        ? 'Base58 Solana address'
+                        : withdrawNetwork.id === 'tron'
+                        ? 'T... TRON (TRC20) address'
+                        : '0x... recipient address'
+                    }
+                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-white focus:outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowQrScanner(true)}
+                    className="flex items-center gap-1 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/20 whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    Scan QR
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -2094,23 +2627,154 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <span className="text-slate-200 font-mono">{withdrawNetwork.name}</span>
                 </div>
                 <div className="flex justify-between text-slate-400">
-                  <span>Network Gas Fee:</span>
-                  <span className="text-slate-200 font-mono">≈ 0.002 {withdrawNetwork.symbol}</span>
+                  <span>Network gas</span>
+                  <span className="text-slate-200 font-mono">paid by your wallet</span>
                 </div>
                 <div className="flex justify-between text-slate-400">
-                  <span>Estimated Arrival:</span>
-                  <span className="text-emerald-400">~ 20 seconds</span>
+                  <span>Signing</span>
+                  <span className="text-emerald-400">
+                    {withdrawNetwork.id === 'tron' ? 'TronLink' : 'MetaMask / Web3 wallet'}
+                  </span>
                 </div>
               </div>
+
+              {withdrawNetwork.id !== 'dcoine' &&
+                (withdrawNetwork.id === 'tron' ? !hasTronLink() : !hasInjectedEvm()) && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      {withdrawNetwork.id === 'tron'
+                        ? 'TronLink was not detected. Install TronLink or open Dcoine in the TronLink dApp browser to sign this TRON withdrawal.'
+                        : 'No Web3 wallet detected. Install MetaMask/Trust or open Dcoine inside your wallet browser to sign this withdrawal.'}
+                    </span>
+                  </div>
+                )}
+
+              {withdrawError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{withdrawError}</span>
+                </div>
+              )}
 
               <button
                 type="submit"
                 disabled={isSubmittingWithdraw}
-                className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition disabled:opacity-50"
+                className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
               >
-                {isSubmittingWithdraw ? 'Broadcasting to Blockchain...' : 'Confirm Withdrawal'}
+                {isSubmittingWithdraw && <Loader2 className="w-4 h-4 animate-spin" />}
+                {isSubmittingWithdraw ? 'Signing & broadcasting…' : 'Review Withdrawal'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5b. MODAL: Withdrawal security confirmation */}
+      {showWithdrawConfirm && (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="text-base font-bold text-white">Confirm Withdrawal</h3>
+                  <p className="text-[11px] text-slate-400">
+                    {withdrawToken?.symbol === 'DCOIN'
+                      ? 'Submit this transfer to the platform review queue.'
+                      : 'You will sign this transaction in your own wallet.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowWithdrawConfirm(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Amount</span>
+                <span className="font-mono font-bold text-white">
+                  {withdrawAmount} {withdrawToken?.symbol}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Network</span>
+                <span className="text-slate-200">{withdrawNetwork.name}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400 shrink-0">Destination</span>
+                <span className="font-mono text-slate-200 break-all text-right">
+                  {withdrawAddress}
+                </span>
+              </div>
+              {withdrawMemo.trim() && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-slate-400 shrink-0">Memo / Tag</span>
+                  <span className="text-slate-200 break-all text-right">{withdrawMemo}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-slate-400">Network gas</span>
+                <span className="text-slate-200">
+                  {withdrawToken?.symbol === 'DCOIN' ? 'None (platform ledger)' : 'Paid by your wallet'}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-300 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Withdrawals are irreversible. If the destination address or network is wrong, the funds
+                cannot be recovered.
+              </span>
+            </div>
+
+            <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={withdrawAddressChecked}
+                onChange={(e) => setWithdrawAddressChecked(e.target.checked)}
+                className="mt-0.5 accent-amber-500"
+              />
+              <span>
+                I checked the destination address and the {withdrawNetwork.name} network. I understand
+                that sending on the wrong network can lose the funds.
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={withdrawRiskChecked}
+                onChange={(e) => setWithdrawRiskChecked(e.target.checked)}
+                className="mt-0.5 accent-amber-500"
+              />
+              <span>
+                I authorise this withdrawal
+                {withdrawToken?.symbol === 'DCOIN' ? ' for platform review' : ' to be signed in my wallet'}.
+              </span>
+            </label>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowWithdrawConfirm(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeWithdraw()}
+                disabled={!withdrawAddressChecked || !withdrawRiskChecked}
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {withdrawToken?.symbol === 'DCOIN' ? 'Submit for Review' : 'Sign & Send'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2430,15 +3094,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
 
-              <button
-                type="button"
-                onClick={() =>
-                  handleConnectSimulatedFallback(installGuideModal.providerId, installGuideModal.name)
-                }
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 transition cursor-pointer"
-              >
-                Connect in Simulated Demo Mode
-              </button>
+              <p className="text-[10px] text-slate-500 leading-relaxed">
+                No fabricated wallets are created. After installing, connect the real extension, or add
+                your address above as watch-only.
+              </p>
 
               <button
                 type="button"
@@ -2451,6 +3110,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
         </div>
       )}
+      <QRScannerModal
+        open={showQrScanner}
+        onClose={() => setShowQrScanner(false)}
+        onDetect={(value) => {
+          setWithdrawAddress(value);
+          setShowQrScanner(false);
+        }}
+      />
     </div>
   );
 };

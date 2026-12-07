@@ -18,8 +18,9 @@ import {
   X,
   SlidersHorizontal,
 } from 'lucide-react';
-import { FullSiteSettings } from '../../types';
+import { FullSiteSettings, TokenItem } from '../../types';
 import { StorageService } from '../../services/storage';
+import { TokenListingSettings } from './TokenListingSettings';
 
 interface CustomSettingRow {
   id: string;
@@ -40,7 +41,12 @@ const readCustomSettings = (): CustomSettingRow[] => {
   }
 };
 
-export const AdminSettingsTab: React.FC = () => {
+interface AdminSettingsTabProps {
+  tokens: TokenItem[];
+  onUpdateTokens?: (tokens: TokenItem[]) => void;
+}
+
+export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({ tokens, onUpdateTokens }) => {
   const [settings, setSettings] = useState<FullSiteSettings>(() => StorageService.getSiteSettings());
   const [isSaved, setIsSaved] = useState(false);
   const [customSettings, setCustomSettings] = useState<CustomSettingRow[]>(readCustomSettings);
@@ -460,6 +466,9 @@ export const AdminSettingsTab: React.FC = () => {
           </label>
         </div>
       </div>
+
+      {/* Token Listings & Platform Swap Pricing */}
+      <TokenListingSettings tokens={tokens || StorageService.getTokens()} onUpdateTokens={onUpdateTokens} />
 
       {/* Custom Settings — Add / Edit / Delete */}
       <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { NavTab } from './BottomNav';
 import { UserProfile } from '../types';
+import { KycVerificationModal } from './KycVerificationModal';
 
 interface UserSidebarProps {
   open: boolean;
@@ -28,6 +29,7 @@ interface UserSidebarProps {
   onLogout: () => void;
   user: UserProfile;
   currentTab: string;
+  onUserUpdated: (user: UserProfile) => void;
 }
 
 interface MenuItem {
@@ -97,8 +99,10 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   onLogout,
   user,
   currentTab,
+  onUserUpdated,
 }) => {
   const [copiedRef, setCopiedRef] = useState(false);
+  const [showKycModal, setShowKycModal] = useState(false);
 
   if (!open) return null;
 
@@ -201,7 +205,12 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
               <div className="text-xs text-slate-400 truncate">{user.email}</div>
 
               {/* Status Pills */}
-              <div className="flex items-center gap-1.5 mt-1">
+              <button
+                type="button"
+                onClick={() => setShowKycModal(true)}
+                title="KYC verification"
+                className="flex items-center gap-1.5 mt-1 cursor-pointer hover:opacity-90"
+              >
                 {isKycVerified ? (
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
                     <CheckCircle2 className="w-2.5 h-2.5" />
@@ -223,8 +232,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
                     Merchant
                   </span>
                 )}
-              </div>
-            </div>
+              </button>            </div>
           </div>
 
           {/* Quick Balance Preview */}
@@ -375,6 +383,17 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
         onClick={onClose}
         aria-hidden="true"
       />
+
+      {showKycModal && (
+        <KycVerificationModal
+          user={user}
+          onClose={() => setShowKycModal(false)}
+          onUpdated={(updated) => {
+            onUserUpdated(updated);
+            setShowKycModal(false);
+          }}
+        />
+      )}
     </div>
   );
 };

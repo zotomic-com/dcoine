@@ -68,6 +68,48 @@ export const PROVIDER_DOWNLOAD_URLS: Record<string, string> = {
   sui: 'https://suiwallet.com/',
 };
 
+/** True when the page is running on a phone/tablet browser. */
+export function isMobileWalletBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent);
+}
+
+/**
+ * Universal/deep links that open Dcoine inside an installed wallet's dApp
+ * browser. On devices without the app these URLs fall through to the official
+ * install page, so desktop behaviour is unchanged.
+ */
+export function buildWalletDeepLink(providerId: string, dappUrl: string): string | null {
+  const id = providerId.toLowerCase();
+  const encoded = encodeURIComponent(dappUrl);
+  let hostPath = dappUrl;
+  try {
+    const parsed = new URL(dappUrl);
+    hostPath = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {}
+
+  switch (id) {
+    case 'metamask':
+      return `https://metamask.app.link/dapp/${hostPath.replace(/^\/+/, '')}`;
+    case 'trust':
+      return `https://link.trustwallet.com/open_url?coin_id=60&url=${encoded}`;
+    case 'phantom':
+      return `https://phantom.app/ul/browse/${encoded}?ref=${encodeURIComponent('https://dcoine.vercel.app')}`;
+    case 'coinbase':
+      return `https://go.cb-w.com/dapp?cb_url=${encoded}`;
+    case 'okx':
+      return `https://www.okx.com/web3/dapp?dappUrl=${encoded}`;
+    case 'bitget':
+      return `https://web3.bitget.com/en/dapp?url=${encoded}`;
+    case 'rainbow':
+      return `https://rnbwapp.com/?url=${encoded}`;
+    case 'safepal':
+      return `https://link.safepal.io/open_url?url=${encoded}`;
+    default:
+      return null;
+  }
+}
+
 export class Web3WalletService {
   /**
    * Check if standard EIP-1193 EVM provider is available
@@ -123,7 +165,56 @@ export class Web3WalletService {
       }
     }
 
-    // 2. EVM Ecosystem (MetaMask, Trust, Rabby, Coinbase, OKX, Rainbow, Brave, etc.)
+    // 2. TRON (TronLink)
+    if (providerId === 'tronlink') {
+      const tronLink = (window as unknown as {
+        tronLink?: {
+          request?: (args: { method: string }) => Promise<{ code?: number; message?: string }>;
+        };
+      }).tronLink;
+
+      if (!tronLink?.request && !window.tronWeb?.defaultAddress?.base58) {
+        return {
+          success: false,
+          providerName,
+          isRealProvider: false,
+          error: `${providerName} extension was not detected in this browser. Install TronLink or open Dcoine in the TronLink dApp browser.`,
+          installUrl,
+        };
+      }
+
+      try {
+        if (tronLink?.request) {
+          const res = await tronLink.request({ method: 'tron_requestAccounts' });
+          if (res?.code && res.code !== 200) {
+            throw new Error(res.message || 'TronLink rejected the connection.');
+          }
+        }
+        const address = window.tronWeb?.defaultAddress?.base58;
+        if (!address) throw new Error('TronLink is locked. Unlock the extension and retry.');
+        return {
+          success: true,
+          address,
+          providerName,
+          isRealProvider: true,
+        };
+      } catch (err: any) {
+        const isRejected =
+          err?.code === 4001 ||
+          err?.message?.toLowerCase()?.includes('reject') ||
+          err?.message?.toLowerCase()?.includes('cancel');
+        return {
+          success: false,
+          providerName,
+          isRealProvider: true,
+          error: isRejected
+            ? 'Connection authorization rejected by user in TronLink.'
+            : err?.message || 'Failed to connect TronLink.',
+        };
+      }
+    }
+
+    // 3. EVM Ecosystem (MetaMask, Trust, Rabby, Coinbase, OKX, Rainbow, Brave, etc.)
     if (this.hasEVMProvider()) {
       try {
         // Request accounts - triggers real browser extension permission popup

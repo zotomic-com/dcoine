@@ -14,7 +14,7 @@ import {
   Coins,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem } from '../types';
+import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem, PlatformTokenStat } from '../types';
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
@@ -26,6 +26,8 @@ interface SwapViewProps {
   onSelectNetwork: (network: BlockchainNetwork) => void;
   onUpdateTokens: (tokens: TokenItem[]) => void;
   onNetworksChanged: () => void;
+  pricesUpdatedAt?: number;
+  onRefreshPrices?: () => Promise<void> | void;
 }
 
 export const SwapView: React.FC<SwapViewProps> = ({
@@ -35,6 +37,8 @@ export const SwapView: React.FC<SwapViewProps> = ({
   onSelectNetwork,
   onUpdateTokens,
   onNetworksChanged,
+  pricesUpdatedAt,
+  onRefreshPrices,
 }) => {
   const allNetworks = networks && networks.length > 0 ? networks : StorageService.getAllNetworks();
 
@@ -92,6 +96,63 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const [isSwapping, setIsSwapping] = useState(false);
   const [swapError, setSwapError] = useState<string | null>(null);
 
+  // Global delisted-token buy/sell counters (buy limits live here).
+  const [platformStats, setPlatformStats] = useState<Record<string, PlatformTokenStat>>(
+    () => StorageService.getPlatformTokenStats()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void ServerSync.fetchPlatformTokenStats().then((remote) => {
+      if (cancelled || !remote) return;
+      // Global (server) counters are authoritative for buy limits.
+      setPlatformStats((prev) => ({ ...prev, ...remote }));
+      StorageService.savePlatformTokenStats({ ...StorageService.getPlatformTokenStats(), ...remote });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Rate auto-refresh + confirmation
+  const [clock, setClock] = useState<number>(Date.now());
+  const [refreshingRates, setRefreshingRates] = useState(false);
+  const [showSwapConfirm, setShowSwapConfirm] = useState(false);
+  const [confirmNetworkChecked, setConfirmNetworkChecked] = useState(false);
+  const [confirmRateChecked, setConfirmRateChecked] = useState(false);
+  const lastAutoRefreshRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const rateBase = pricesUpdatedAt || clock;
+  const secondsToRefresh = Math.max(
+    0,
+    60 - Math.floor((clock - rateBase) / 1000)
+  );
+
+  const refreshRates = async () => {
+    if (!onRefreshPrices || refreshingRates) return;
+    setRefreshingRates(true);
+    try {
+      await onRefreshPrices();
+    } finally {
+      setRefreshingRates(false);
+      setClock(Date.now());
+    }
+  };
+
+  useEffect(() => {
+    if (!onRefreshPrices || secondsToRefresh > 0) return;
+    // Trigger at most once every 55s so a slow request cannot loop.
+    if (clock - lastAutoRefreshRef.current < 55000) return;
+    lastAutoRefreshRef.current = clock;
+    void refreshRates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secondsToRefresh, onRefreshPrices]);
+
   // Unified "Add" modal: Add Token + Add Chain
   const [showAddModal, setShowAddModal] = useState(false);
   const [addMode, setAddMode] = useState<'token' | 'chain'>('token');
@@ -118,7 +179,8 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
   const parsedFrom = parseFloat(fromAmount) || 0;
 
-  // SDA is unlisted: use the median active P2P seller price (USD) as reference.
+  // SDA and other delisted assets use the platform price set by the admin;
+  // active assets keep the live market price. DCOIN stays unpriced.
   const p2pReferenceUsd = (symbol: string): number => {
     if (symbol.toUpperCase() !== 'SDA') return 0;
     const orders = StorageService.getP2POrders().filter(
@@ -133,14 +195,48 @@ export const SwapView: React.FC<SwapViewProps> = ({
     return prices[Math.floor(prices.length / 2)];
   };
 
-  const effectivePriceUsd = (token: TokenItem): number => {
+  const listingStatus = (token: TokenItem) => token.listingStatus || 'active';
+  const isComingSoon = (token: TokenItem) => listingStatus(token) === 'coming_soon';
+  const isDelisted = (token: TokenItem) => listingStatus(token) === 'delisted';
+
+  /** USD price for the user's SELL side (platform buy price first). */
+  const sellPriceUsd = (token: TokenItem): number => {
     if (token.symbol.toUpperCase() === 'DCOIN') return 0;
+    const platformPrice = Number(token.platformBuyPriceUsd || 0);
+    if (platformPrice > 0) return platformPrice;
+    if (isDelisted(token)) return 0;
     if (token.priceUsd > 0) return token.priceUsd;
     return p2pReferenceUsd(token.symbol);
   };
 
-  const fromPrice = effectivePriceUsd(fromToken);
-  const toPrice = effectivePriceUsd(toToken);
+  /** USD price for the user's BUY side (platform sell price first). */
+  const buyPriceUsd = (token: TokenItem): number => {
+    if (token.symbol.toUpperCase() === 'DCOIN') return 0;
+    const platformPrice = Number(token.platformSellPriceUsd || 0);
+    if (platformPrice > 0) return platformPrice;
+    if (isDelisted(token)) return 0;
+    if (token.priceUsd > 0) return token.priceUsd;
+    return p2pReferenceUsd(token.symbol);
+  };
+
+  const fromPrice = sellPriceUsd(fromToken);
+  const toPrice = buyPriceUsd(toToken);
+
+  // Platform is the counterparty when a delisted coin has a configured price
+  // for the side the user is trading. Selling a delisted input takes priority
+  // over buying a delisted output so a pair with both prices stays unambiguous.
+  const sellDelistedInput = isDelisted(fromToken) && Number(fromToken.platformBuyPriceUsd || 0) > 0;
+  const buyDelistedOutput = isDelisted(toToken) && Number(toToken.platformSellPriceUsd || 0) > 0;
+  const platformSellActive = buyDelistedOutput && !sellDelistedInput;
+  const platformBuyActive = sellDelistedInput;
+  const platformTrade = platformSellActive || platformBuyActive;
+  const platformToken = platformSellActive ? toToken : fromToken;
+  const platformDirection: 'user_buy' | 'user_sell' = platformSellActive ? 'user_buy' : 'user_sell';
+  const platformBuyLimitUsd = platformSellActive ? Number(toToken.purchaseLimitUsd || 0) : 0;
+  const platformSoldUsd = platformStats[toToken.id]?.soldUsd || 0;
+  const platformLimitRemaining =
+    platformBuyLimitUsd > 0 ? Math.max(0, platformBuyLimitUsd - platformSoldUsd) : null;
+  const platformLimitReached = platformLimitRemaining !== null && platformLimitRemaining <= 0;
 
   // Commission & fee calculation from admin commissionConfig
   const baseCommissionRate = commissionConfig.swapBuyRatePercent ?? swapConfig.protocolFeePercent ?? 0.15;
@@ -151,11 +247,18 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const protocolFeeAmount = (parsedFrom * effectiveFeePercent) / 100;
   const netFromAmount = Math.max(0, parsedFrom - protocolFeeAmount);
 
-  // Exchange rate — DCOIN stays unlisted, SDA uses the P2P seller reference.
-  const pairTradable = fromPrice > 0 && toPrice > 0 && fromToken.id !== toToken.id;
+  // Exchange rate — DCOIN stays unlisted; delisted coins use platform prices.
+  const pairTradable =
+    !isComingSoon(fromToken) &&
+    !isComingSoon(toToken) &&
+    fromPrice > 0 &&
+    toPrice > 0 &&
+    fromToken.id !== toToken.id;
   const exchangeRate = pairTradable ? fromPrice / toPrice : 0;
   const calculatedToAmount = pairTradable ? (netFromAmount * exchangeRate).toFixed(4) : '0.0000';
   const tradeVolumeUsd = parsedFrom * fromPrice;
+  const platformLimitExceeded =
+    platformLimitRemaining !== null && tradeVolumeUsd > platformLimitRemaining;
 
   // Filter networks supported in swap according to admin config
   const swapSupportedNetworks = allNetworks.filter((n) =>
@@ -187,40 +290,74 @@ export const SwapView: React.FC<SwapViewProps> = ({
     setSwapError(null);
   };
 
-  const handleExecuteSwap = () => {
+  const validateSwap = (): boolean => {
     setSwapError(null);
 
     if (!swapConfig.enabled) {
       setSwapError(swapConfig.maintenanceMessage || 'DEX Swap is currently paused for maintenance.');
-      return;
+      return false;
     }
 
     if (fromToken.id === toToken.id) {
       setSwapError('Select two different coins to swap.');
-      return;
+      return false;
+    }
+
+    if (isComingSoon(fromToken) || isComingSoon(toToken)) {
+      const soon = isComingSoon(fromToken) ? fromToken : toToken;
+      setSwapError(`${soon.symbol} is marked "coming soon" and is not tradable yet.`);
+      return false;
+    }
+
+    if (isDelisted(fromToken) && Number(fromToken.platformBuyPriceUsd || 0) <= 0) {
+      setSwapError(
+        `${fromToken.symbol} is delisted. The admin has not set a platform buy price, so it cannot be sold to the platform yet.`
+      );
+      return false;
+    }
+
+    if (isDelisted(toToken) && Number(toToken.platformSellPriceUsd || 0) <= 0) {
+      setSwapError(
+        `${toToken.symbol} is delisted. The admin has not set a platform sell price, so it cannot be bought from the platform yet.`
+      );
+      return false;
+    }
+
+    if (platformSellActive && platformLimitReached) {
+      setSwapError(
+        `The platform buying limit for ${toToken.symbol} has been reached. Buying is disabled until the admin raises the limit.`
+      );
+      return false;
+    }
+
+    if (platformSellActive && platformLimitExceeded && platformLimitRemaining !== null) {
+      setSwapError(
+        `This trade exceeds the remaining platform buy capacity for ${toToken.symbol} ($${platformLimitRemaining.toFixed(2)} left).`
+      );
+      return false;
     }
 
     if (!pairTradable) {
       setSwapError(
-        fromToken.symbol === 'DCOIN'
+        fromToken.symbol === 'DCOIN' || toToken.symbol === 'DCOIN'
           ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
-          : toToken.symbol === 'DCOIN'
-          ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
-          : `No live price is available for ${fromToken.symbol}/${toToken.symbol}. For SDA, an active P2P seller price is required.`
+          : isDelisted(fromToken) || isDelisted(toToken)
+          ? `No platform price is configured for ${isDelisted(fromToken) ? fromToken.symbol : toToken.symbol}. The admin must set a platform buy and/or sell price before this coin can be swapped.`
+          : `No live price is available for ${fromToken.symbol}/${toToken.symbol}.`
       );
-      return;
+      return false;
     }
 
-    if (parsedFrom <= 0) return;
+    if (parsedFrom <= 0) return false;
 
     if (tradeVolumeUsd < (swapConfig.minSwapAmountUsd || 1)) {
       setSwapError(`Minimum trade size is $${swapConfig.minSwapAmountUsd || 1} USD.`);
-      return;
+      return false;
     }
 
     if (tradeVolumeUsd > (swapConfig.maxSwapAmountUsd || 50000)) {
       setSwapError(`Maximum trade size is $${(swapConfig.maxSwapAmountUsd || 50000).toLocaleString()} USD.`);
-      return;
+      return false;
     }
 
     const lockedMined = fromToken.symbol === 'DCOIN' ? (fromToken.lockedBalance || 0) : 0;
@@ -230,15 +367,29 @@ export const SwapView: React.FC<SwapViewProps> = ({
       setSwapError(
         `Cannot swap locked mined DCOIN. Mined rewards (${lockedMined.toFixed(2)} DCOIN) are locked in your native platform DC wallet. Available to swap: ${availableSwap.toFixed(4)} ${fromToken.symbol}.`
       );
-      return;
+      return false;
     }
 
     if (parsedFrom > fromToken.balance) {
       setSwapError(`Insufficient ${fromToken.symbol} balance (${fromToken.balance.toFixed(4)} available).`);
-      return;
+      return false;
     }
 
+    return true;
+  };
+
+  // Step 1: validate, then require an explicit review/confirmation.
+  const handleExecuteSwap = () => {
+    if (!validateSwap()) return;
+    setConfirmNetworkChecked(false);
+    setConfirmRateChecked(false);
+    setShowSwapConfirm(true);
+  };
+
+  // Step 2: executed only after the user confirms every detail.
+  const executeSwap = () => {
     setIsSwapping(true);
+    setShowSwapConfirm(false);
 
     setTimeout(() => {
       const outputNum = parseFloat(calculatedToAmount);
@@ -294,6 +445,72 @@ export const SwapView: React.FC<SwapViewProps> = ({
           fromAmount: parsedFrom,
           toAmount: outputNum,
           network: fromChain,
+          txHash,
+        });
+      }
+
+      // Platform-priced (delisted) swaps settle against the platform treasury.
+      if (platformTrade) {
+        const nextStat = StorageService.incrementPlatformTokenStat(
+          platformToken.id,
+          platformSellActive ? tradeVolumeUsd : 0,
+          platformBuyActive ? tradeVolumeUsd : 0
+        );
+        setPlatformStats((prev) => ({ ...prev, [platformToken.id]: nextStat }));
+
+        StorageService.addPlatformSwapLedgerEntry({
+          id: `psl-${txHash}`,
+          tokenId: platformToken.id,
+          tokenSymbol: platformToken.symbol,
+          direction: platformDirection,
+          usdAmount: tradeVolumeUsd,
+          receivedSymbol: fromToken.symbol,
+          receivedAmount: parsedFrom,
+          userId,
+          userEmail: StorageService.getUser()?.email,
+          txHash,
+          createdAt: Date.now(),
+        });
+
+        StorageService.addRevenueRecord({
+          id: `rev-platform-${txHash}`,
+          type: 'swap_sell',
+          title: `Platform ${platformDirection === 'user_buy' ? 'sold' : 'bought'} ${platformToken.symbol}`,
+          grossAmount: tradeVolumeUsd,
+          platformFeeAmount: 0,
+          feeRatePercent: 0,
+          currency: fromToken.symbol,
+          timestamp: Date.now(),
+          status: 'settled',
+          sourceDetails: {
+            txHash,
+            network: fromChain,
+            userOrMerchant: StorageService.getUser()?.email || 'Platform user',
+          },
+        });
+
+        StorageService.addNotification({
+          recipientRole: 'admin',
+          title: `Platform token settlement · ${platformToken.symbol}`,
+          message: `User ${StorageService.getUser()?.email || 'unknown'} ${
+            platformDirection === 'user_buy' ? 'bought' : 'sold'
+          } ${platformToken.symbol}. Treasury received ${parsedFrom.toFixed(6)} ${fromToken.symbol} (≈ $${tradeVolumeUsd.toFixed(2)}). Tx ${txHash.slice(0, 12)}…`,
+          type: 'success',
+          linkTab: 'earnings',
+          isRead: false,
+        });
+
+        void ServerSync.recordPlatformSwap({
+          tokenId: platformToken.id,
+          tokenSymbol: platformToken.symbol,
+          direction: platformDirection,
+          usdAmount: tradeVolumeUsd,
+          soldUsd: platformSellActive ? tradeVolumeUsd : 0,
+          boughtUsd: platformBuyActive ? tradeVolumeUsd : 0,
+          receivedSymbol: fromToken.symbol,
+          receivedAmount: parsedFrom,
+          userId,
+          userEmail: StorageService.getUser()?.email,
           txHash,
         });
       }
@@ -691,11 +908,43 @@ export const SwapView: React.FC<SwapViewProps> = ({
               {pairTradable ? `1 ${fromToken.symbol} = ${exchangeRate.toFixed(4)} ${toToken.symbol}` : 'Not available (unlisted)'}
             </span>
           </div>
-          {fromToken.symbol === 'SDA' || toToken.symbol === 'SDA' ? (
+          <div className="flex items-center justify-between text-slate-400">
+            <span className="flex items-center gap-1.5">
+              Live rate
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                  secondsToRefresh === 0 ? 'text-amber-300' : 'text-emerald-400'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                {refreshingRates ? 'Refreshing…' : `refreshes in ${secondsToRefresh}s`}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshRates()}
+              disabled={refreshingRates || !onRefreshPrices}
+              className="flex items-center gap-1 text-[11px] font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50"
+            >
+              <Repeat2 className={`w-3 h-3 ${refreshingRates ? 'animate-spin' : ''}`} />
+              Refresh now
+            </button>
+          </div>
+          {platformTrade ? (
             <div className="flex justify-between text-slate-400">
-              <span>SDA Price Source</span>
-              <span className="font-mono text-teal-400">
-                {p2pReferenceUsd('SDA') > 0 ? 'P2P seller reference' : 'No active P2P price'}
+              <span>Platform settlement</span>
+              <span className="font-mono text-amber-300">
+                {platformDirection === 'user_buy'
+                  ? `Buy @ $${toPrice.toFixed(4)} / ${toToken.symbol}`
+                  : `Sell @ $${fromPrice.toFixed(4)} / ${fromToken.symbol}`}
+              </span>
+            </div>
+          ) : null}
+          {platformLimitRemaining !== null ? (
+            <div className="flex justify-between text-slate-400">
+              <span>Platform buy limit</span>
+              <span className={`font-mono ${platformLimitReached ? 'text-rose-400' : 'text-emerald-400'}`}>
+                ${platformSoldUsd.toFixed(2)} / ${platformBuyLimitUsd.toFixed(2)} used
               </span>
             </div>
           ) : null}
@@ -733,7 +982,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
         <button
           type="button"
           onClick={handleExecuteSwap}
-          disabled={isSwapping || parsedFrom <= 0 || !swapConfig.enabled || !pairTradable}
+          disabled={isSwapping || parsedFrom <= 0 || !swapConfig.enabled || !pairTradable || platformLimitReached || platformLimitExceeded}
           className="w-full mt-4 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/25 transition disabled:opacity-50 inline-flex items-center justify-center gap-2 text-center cursor-pointer active:scale-[0.99]"
         >
           {isSwapping ? (
@@ -743,6 +992,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </>
           ) : !swapConfig.enabled ? (
             <span>Swap Temporarily Paused by Admin</span>
+          ) : platformLimitReached ? (
+            <span>Buy Limit Reached — {toToken.symbol} Buying Disabled</span>
+          ) : platformLimitExceeded ? (
+            <span>Amount Exceeds Remaining Platform Buy Limit</span>
           ) : !pairTradable ? (
             <span>Swap Locked — Coin Unlisted</span>
           ) : (
@@ -947,6 +1200,131 @@ export const SwapView: React.FC<SwapViewProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+      {/* Swap Security Confirmation */}
+      {showSwapConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="text-base font-bold text-white">Confirm Swap</h3>
+                  <p className="text-[11px] text-slate-400">Review every detail before execution.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSwapConfirm(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-400">You pay</span>
+                <span className="font-mono font-bold text-white">
+                  {parsedFrom} {fromToken.symbol}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">You receive (est.)</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {calculatedToAmount} {toToken.symbol}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Rate</span>
+                <span className="font-mono text-slate-200">
+                  1 {fromToken.symbol} = {exchangeRate.toFixed(6)} {toToken.symbol}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">From network</span>
+                <span className="text-slate-200">
+                  {allNetworks.find((n) => n.id === fromChain)?.name || fromChain}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">To network</span>
+                <span className="text-slate-200">
+                  {allNetworks.find((n) => n.id === toChain)?.name || toChain}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Commission</span>
+                <span className="font-mono text-slate-200">
+                  {effectiveFeePercent.toFixed(2)}% ({protocolFeeAmount.toFixed(6)} {fromToken.symbol})
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Slippage tolerance</span>
+                <span className="font-mono text-amber-400">{slippage}%</span>
+              </div>
+              {platformTrade && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Platform settlement</span>
+                  <span className="font-mono text-amber-300">
+                    {platformDirection === 'user_buy' ? 'Buy from platform' : 'Sell to platform'} @ $
+                    {platformDirection === 'user_buy' ? toPrice.toFixed(4) : fromPrice.toFixed(4)}
+                  </span>
+                </div>
+              )}
+              {platformLimitRemaining !== null && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Platform buy limit left</span>
+                  <span className={`font-mono ${platformLimitExceeded ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    ${Math.max(0, platformLimitRemaining - tradeVolumeUsd).toFixed(2)} after this trade
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmNetworkChecked}
+                onChange={(e) => setConfirmNetworkChecked(e.target.checked)}
+                className="mt-0.5 accent-amber-500"
+              />
+              <span>
+                I verified the coins, networks and destination. On-chain or ledger transfers cannot be
+                reversed once executed.
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmRateChecked}
+                onChange={(e) => setConfirmRateChecked(e.target.checked)}
+                className="mt-0.5 accent-amber-500"
+              />
+              <span>
+                I accept the current rate, commission and slippage shown above.
+              </span>
+            </label>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSwapConfirm(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeSwap}
+                disabled={!confirmNetworkChecked || !confirmRateChecked}
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Confirm & Swap
+              </button>
+            </div>
           </div>
         </div>
       )}

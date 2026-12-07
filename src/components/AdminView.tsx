@@ -78,6 +78,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onLogout,
   currentSection: propSection,
   onNavigateSection: propNavigate,
+  tokens,
+  onUpdateTokens,
 }) => {
   // Local section fallback if prop not provided
   const [internalSection, setInternalSection] = useState('dashboard');
@@ -408,7 +410,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
         {activeSection === 'staff' && <AdminStaffTab />}
 
         {/* Section 11: Settings */}
-        {activeSection === 'settings' && <AdminSettingsTab />}
+        {activeSection === 'settings' && (
+          <AdminSettingsTab tokens={tokens || []} onUpdateTokens={onUpdateTokens} />
+        )}
 
         {/* Section 12: Integrations */}
         {activeSection === 'integrations' && <AdminIntegrationsTab />}

@@ -1,5 +1,6 @@
-import { NetworkId, TokenItem } from '../types';
-import { supabaseSelect } from './supabaseClient';
+import { NetworkId, TokenItem, TokenListingStatus } from '../types';
+import { supabaseSelect, supabaseUpsert } from './supabaseClient';
+import { withTokenIcon } from './tokenIcons';
 
 /** Row shape of the `tokens` table in Supabase (supabase/schema.sql). */
 interface RemoteTokenRow {
@@ -12,7 +13,13 @@ interface RemoteTokenRow {
   icon_url: string | null;
   is_custom: boolean | null;
   enabled_in_swap: boolean | null;
+  listing_status?: string | null;
+  platform_sell_price_usd?: number | null;
+  platform_buy_price_usd?: number | null;
+  purchase_limit_usd?: number | null;
 }
+
+const LISTING_STATUSES: TokenListingStatus[] = ['active', 'coming_soon', 'delisted'];
 
 const VALID_NETWORKS: NetworkId[] = [
   'dcoine',
@@ -60,13 +67,14 @@ export const MarketService = {
     } catch {}
 
     return tokens.map((token) => {
-      if (token.id === 'dcoin' || token.symbol.toUpperCase() === 'DCOIN') {
-        return { ...token, priceUsd: 0, change24h: 0 };
+      const withIcon = withTokenIcon(token);
+      if (withIcon.id === 'dcoin' || withIcon.symbol.toUpperCase() === 'DCOIN') {
+        return { ...withIcon, priceUsd: 0, change24h: 0 };
       }
       if (!hasLiveSync) {
-        return { ...token, priceUsd: 0, change24h: 0 };
+        return { ...withIcon, priceUsd: 0, change24h: 0 };
       }
-      return token;
+      return withIcon;
     });
   },
 
@@ -77,7 +85,7 @@ export const MarketService = {
   async fetchRemoteTokens(): Promise<TokenItem[] | null> {
     const rows = await supabaseSelect<RemoteTokenRow>(
       'tokens',
-      'id,symbol,name,network,contract_address,decimals,icon_url,is_custom,enabled_in_swap'
+      'id,symbol,name,network,contract_address,decimals,icon_url,is_custom,enabled_in_swap,listing_status,platform_sell_price_usd,platform_buy_price_usd,purchase_limit_usd'
     );
     if (!rows || rows.length === 0) return null;
 
@@ -85,7 +93,10 @@ export const MarketService = {
       const network = (VALID_NETWORKS.includes(row.network as NetworkId)
         ? row.network
         : 'dcoine') as NetworkId;
-      return {
+      const listingStatus = LISTING_STATUSES.includes(row.listing_status as TokenListingStatus)
+        ? (row.listing_status as TokenListingStatus)
+        : 'active';
+      return withTokenIcon({
         id: row.id,
         symbol: row.symbol,
         name: row.name,
@@ -100,7 +111,11 @@ export const MarketService = {
         isCustom: row.is_custom ?? false,
         enabledInSwap: row.enabled_in_swap ?? true,
         lockedBalance: 0,
-      };
+        listingStatus,
+        platformSellPriceUsd: Number(row.platform_sell_price_usd || 0),
+        platformBuyPriceUsd: Number(row.platform_buy_price_usd || 0),
+        purchaseLimitUsd: Number(row.purchase_limit_usd || 0),
+      });
     });
   },
 
@@ -114,19 +129,46 @@ export const MarketService = {
 
     const merged = remote.map((token) => {
       const existing = localById.get(token.id);
-      if (!existing) return token;
-      return {
+      if (!existing) return withTokenIcon(token);
+      return withTokenIcon({
         ...token,
+        // Keep the local official artwork if the catalog row has no icon.
+        iconUrl: token.iconUrl || existing.iconUrl,
         balance: existing.balance,
         lockedBalance: existing.lockedBalance,
         priceUsd: token.id === 'dcoin' ? 0 : existing.priceUsd,
         change24h: token.id === 'dcoin' ? 0 : existing.change24h,
-      };
+      });
     });
 
     // Keep local-only / imported custom tokens that the catalog does not list
-    const localOnly = local.filter((t) => !remoteIds.has(t.id));
+    const localOnly = local.filter((t) => !remoteIds.has(t.id)).map(withTokenIcon);
     return [...merged, ...localOnly];
+  },
+
+  /**
+   * Persist the admin-managed token catalog (listing status, platform prices
+   * and purchase limits) to Supabase so every client sees the same settings.
+   * Local state remains the instant UI source; the write is best-effort.
+   */
+  async saveTokenCatalog(tokens: TokenItem[]): Promise<boolean> {
+    if (tokens.length === 0) return false;
+    const rows = tokens.map((token) => ({
+      id: token.id,
+      symbol: token.symbol,
+      name: token.name,
+      network: token.network,
+      contract_address: token.contractAddress || null,
+      decimals: token.decimals,
+      icon_url: token.iconUrl || null,
+      is_custom: token.isCustom ?? false,
+      enabled_in_swap: token.enabledInSwap !== false,
+      listing_status: token.listingStatus || 'active',
+      platform_sell_price_usd: token.platformSellPriceUsd || 0,
+      platform_buy_price_usd: token.platformBuyPriceUsd || 0,
+      purchase_limit_usd: token.purchaseLimitUsd || 0,
+    }));
+    return supabaseUpsert('tokens', rows, 'id');
   },
 
   /** Fetch real spot prices + 24h change from CoinGecko (no API key required). */

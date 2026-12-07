@@ -40,9 +40,13 @@ import {
   AdSlotConfig,
   MerchantApplication,
   MerchantApplicationStatus,
+  KycApplication,
+  PlatformSwapLedgerEntry,
+  PlatformTokenStat,
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
 import { ServerSync } from './serverSync';
+import { withTokenIcon } from './tokenIcons';
 
 export const NETWORKS: BlockchainNetwork[] = [
   {
@@ -59,7 +63,7 @@ export const NETWORKS: BlockchainNetwork[] = [
     id: 'ethereum',
     name: 'Ethereum',
     symbol: 'ETH',
-    rpcUrl: 'https://eth.llamarpc.com',
+    rpcUrl: 'https://ethereum-rpc.publicnode.com',
     chainId: 1,
     explorerUrl: 'https://etherscan.io',
     iconBg: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40',
@@ -89,7 +93,7 @@ export const NETWORKS: BlockchainNetwork[] = [
     id: 'polygon',
     name: 'Polygon PoS',
     symbol: 'POL',
-    rpcUrl: 'https://polygon-rpc.com',
+    rpcUrl: 'https://polygon-bor-rpc.publicnode.com',
     chainId: 137,
     explorerUrl: 'https://polygonscan.com',
     iconBg: 'bg-violet-500/20 text-violet-400 border-violet-500/40',
@@ -99,7 +103,7 @@ export const NETWORKS: BlockchainNetwork[] = [
     id: 'arbitrum',
     name: 'Arbitrum One',
     symbol: 'ARB',
-    rpcUrl: 'https://arb1.arbitrum.io/rpc',
+    rpcUrl: 'https://arbitrum-one-rpc.publicnode.com',
     chainId: 42161,
     explorerUrl: 'https://arbiscan.io',
     iconBg: 'bg-blue-500/20 text-blue-400 border-blue-500/40',
@@ -109,7 +113,7 @@ export const NETWORKS: BlockchainNetwork[] = [
     id: 'base',
     name: 'Base',
     symbol: 'ETH',
-    rpcUrl: 'https://mainnet.base.org',
+    rpcUrl: 'https://base-rpc.publicnode.com',
     chainId: 8453,
     explorerUrl: 'https://basescan.org',
     iconBg: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40',
@@ -314,6 +318,12 @@ const INITIAL_TOKENS: TokenItem[] = [
     priceUsd: 0,
     change24h: 0,
     iconUrl: '/sda.png',
+    // Delisted from market pricing: swaps unlock only when the admin sets a
+    // platform buy and/or sell price for SDA.
+    listingStatus: 'delisted',
+    platformSellPriceUsd: 0,
+    platformBuyPriceUsd: 0,
+    purchaseLimitUsd: 0,
   },
 ];
 
@@ -780,7 +790,7 @@ export class StorageService {
       twoFactorSecret: 'JBSWY3DPEHPK3PXP',
       isMerchant: false,
       merchantSecurityPledge: 0,
-      kycStatus: 'verified',
+      kycStatus: 'unverified',
       avatarUrl: '',
       country: 'United States',
       preferredCurrency: 'USD',
@@ -1047,6 +1057,30 @@ export class StorageService {
     if (user) void ServerSync.pushWallets(user.id, wallets);
   }
 
+  // ============================================================================
+  // ON-CHAIN DEPOSIT CHECKPOINTS + CREDITED TX REGISTRY
+  // ============================================================================
+
+  /** Last seen on-chain raw balance per wallet/network/token (as a string). */
+  public static getChainCheckpoints(): Record<string, string> {
+    return this.getItem<Record<string, string>>('chain_checkpoints', {});
+  }
+
+  public static saveChainCheckpoints(checkpoints: Record<string, string>): void {
+    this.setItem('chain_checkpoints', checkpoints);
+  }
+
+  /** Transaction hashes already credited, so a deposit cannot be credited twice. */
+  public static getCreditedDeposits(): Record<string, number> {
+    return this.getItem<Record<string, number>>('credited_deposits', {});
+  }
+
+  public static markDepositCredited(hash: string): void {
+    const credited = this.getCreditedDeposits();
+    credited[hash.toLowerCase()] = Date.now();
+    this.setItem('credited_deposits', credited);
+  }
+
   // Active Network
   public static getCustomNetworks(): BlockchainNetwork[] {
     const list = this.getItem<BlockchainNetwork[]>('custom_networks', []);
@@ -1104,7 +1138,16 @@ export class StorageService {
       migrated = true;
     }
 
-    const merged = Array.from(byId.values());
+    const merged = Array.from(byId.values()).map((token) => {
+      const withDefaults: TokenItem = {
+        ...token,
+        listingStatus: token.listingStatus ?? (token.id === 'sda' ? 'delisted' : 'active'),
+        platformSellPriceUsd: token.platformSellPriceUsd ?? 0,
+        platformBuyPriceUsd: token.platformBuyPriceUsd ?? 0,
+        purchaseLimitUsd: token.purchaseLimitUsd ?? 0,
+      };
+      return withTokenIcon(withDefaults);
+    });
     if (migrated) this.setItem('tokens_list', merged);
 
     // DCOIN has no public market price until minting & public listing. Never show a fake conversion rate.
@@ -1117,6 +1160,122 @@ export class StorageService {
     this.setItem('tokens_list', tokens);
     const user = this.getUser();
     if (user) void ServerSync.pushTokenBalances(user.id, tokens);
+  }
+
+  // ============================================================================
+  // KYC SUBMISSIONS (User self-verification + Admin approval)
+  // ============================================================================
+
+  public static getKycApplications(): KycApplication[] {
+    return this.getItem<KycApplication[]>('kyc_applications', []);
+  }
+
+  public static saveKycApplications(applications: KycApplication[]): void {
+    this.setItem('kyc_applications', applications);
+  }
+
+  public static submitKycApplication(
+    payload: Omit<KycApplication, 'id' | 'status' | 'submittedAt'>
+  ): { application: KycApplication; user: UserProfile | null } {
+    const application: KycApplication = {
+      ...payload,
+      id: `kyc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      status: 'pending',
+      submittedAt: Date.now(),
+    };
+
+    const list = this.getKycApplications().filter((a) => a.userId !== payload.userId);
+    this.saveKycApplications([application, ...list]);
+
+    let updatedUser: UserProfile | null = null;
+    const registry = this.getUsersRegistry();
+    const nextRegistry = registry.map((u) => {
+      if (u.id !== payload.userId) return u;
+      updatedUser = { ...u, kycStatus: 'pending' };
+      return updatedUser;
+    });
+    this.saveUsersRegistry(nextRegistry);
+
+    const active = this.getUser();
+    if (active && active.id === payload.userId) {
+      updatedUser = { ...active, kycStatus: 'pending' };
+      this.saveUser(updatedUser);
+    }
+    return { application, user: updatedUser };
+  }
+
+  public static reviewKycApplication(
+    applicationId: string,
+    status: 'approved' | 'rejected',
+    reviewedBy: string,
+    rejectionReason?: string,
+    adminNotes?: string
+  ): KycApplication | null {
+    let reviewed: KycApplication | null = null;
+    const list = this.getKycApplications().map((app) => {
+      if (app.id !== applicationId) return app;
+      reviewed = {
+        ...app,
+        status,
+        reviewedAt: Date.now(),
+        reviewedBy,
+        rejectionReason: status === 'rejected' ? rejectionReason || 'Verification details could not be confirmed.' : undefined,
+        adminNotes,
+      };
+      return reviewed;
+    });
+    this.saveKycApplications(list);
+    if (!reviewed) return null;
+
+    const nextKyc: UserProfile['kycStatus'] = status === 'approved' ? 'verified' : 'unverified';
+    const registry = this.getUsersRegistry().map((u) =>
+      u.id === (reviewed as KycApplication).userId ? { ...u, kycStatus: nextKyc } : u
+    );
+    this.saveUsersRegistry(registry);
+
+    const active = this.getUser();
+    if (active && active.id === (reviewed as KycApplication).userId) {
+      this.saveUser({ ...active, kycStatus: nextKyc });
+    }
+    return reviewed;
+  }
+
+  // ============================================================================
+  // PLATFORM TOKEN LEDGER (Delisted-token buy/sell pricing, limits & proceeds)
+  // ============================================================================
+
+  public static getPlatformTokenStats(): Record<string, PlatformTokenStat> {
+    return this.getItem<Record<string, PlatformTokenStat>>('platform_token_stats', {});
+  }
+
+  public static savePlatformTokenStats(stats: Record<string, PlatformTokenStat>): void {
+    this.setItem('platform_token_stats', stats);
+  }
+
+  public static incrementPlatformTokenStat(
+    tokenId: string,
+    soldUsd: number,
+    boughtUsd: number
+  ): PlatformTokenStat {
+    const stats = this.getPlatformTokenStats();
+    const current = stats[tokenId] || { tokenId, soldUsd: 0, boughtUsd: 0, lastUpdated: 0 };
+    const next: PlatformTokenStat = {
+      tokenId,
+      soldUsd: Number((current.soldUsd + Math.max(0, soldUsd)).toFixed(8)),
+      boughtUsd: Number((current.boughtUsd + Math.max(0, boughtUsd)).toFixed(8)),
+      lastUpdated: Date.now(),
+    };
+    this.savePlatformTokenStats({ ...stats, [tokenId]: next });
+    return next;
+  }
+
+  public static getPlatformSwapLedger(): PlatformSwapLedgerEntry[] {
+    return this.getItem<PlatformSwapLedgerEntry[]>('platform_swap_ledger', []);
+  }
+
+  public static addPlatformSwapLedgerEntry(entry: PlatformSwapLedgerEntry): void {
+    const list = this.getPlatformSwapLedger();
+    this.setItem('platform_swap_ledger', [entry, ...list].slice(0, 500));
   }
 
   /** Add or update a single token without dropping other holdings. */

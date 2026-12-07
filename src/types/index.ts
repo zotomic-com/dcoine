@@ -24,6 +24,8 @@ export interface BlockchainNetwork {
   evm?: boolean;
 }
 
+export type TokenListingStatus = 'active' | 'coming_soon' | 'delisted';
+
 export interface TokenItem {
   id: string;
   symbol: string;
@@ -38,6 +40,55 @@ export interface TokenItem {
   isCustom?: boolean;
   enabledInSwap?: boolean;
   lockedBalance?: number; // Mined DC locked in native platform wallet
+  /** Admin listing lifecycle. Delisted/coming-soon tokens can only swap against platform prices. */
+  listingStatus?: TokenListingStatus;
+  /** Price the platform charges when a user buys this token from the platform (USD per token). */
+  platformSellPriceUsd?: number;
+  /** Price the platform pays when a user sells this token to the platform (USD per token). */
+  platformBuyPriceUsd?: number;
+  /** Maximum USD volume users may buy from the platform. 0 / blank = unlimited. */
+  purchaseLimitUsd?: number;
+}
+
+export interface KycApplication {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  fullName: string;
+  dateOfBirth?: string;
+  country: string;
+  documentType: 'passport' | 'national_id' | 'drivers_license' | 'residence_permit';
+  documentNumber: string;
+  frontImageUrl: string;
+  selfieImageUrl: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedAt: number;
+  reviewedAt?: number;
+  reviewedBy?: string;
+  rejectionReason?: string;
+  adminNotes?: string;
+}
+
+export interface PlatformTokenStat {
+  tokenId: string;
+  soldUsd: number;
+  boughtUsd: number;
+  lastUpdated: number;
+}
+
+export interface PlatformSwapLedgerEntry {
+  id: string;
+  tokenId: string;
+  tokenSymbol: string;
+  direction: 'user_buy' | 'user_sell';
+  usdAmount: number;
+  receivedSymbol: string;
+  receivedAmount: number;
+  userId?: string;
+  userEmail?: string;
+  txHash: string;
+  createdAt: number;
 }
 
 export interface UserWallet {
@@ -102,7 +153,7 @@ export interface UserProfile {
   merchantApplicationId?: string;
   merchantBusinessName?: string;
   merchantFeeDiscountPercent?: number;
-  kycStatus: 'unverified' | 'pending' | 'verified';
+  kycStatus: 'unverified' | 'pending' | 'verified' | 'rejected';
   avatarUrl: string;
   country?: string;
   preferredCurrency?: string;

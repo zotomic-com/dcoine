@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users,
   UserPlus,
@@ -19,7 +19,9 @@ import {
   Pickaxe,
   User,
 } from 'lucide-react';
-import { UserProfile } from '../../types';
+import { UserProfile, KycApplication } from '../../types';
+import { StorageService } from '../../services/storage';
+import { ServerSync } from '../../services/serverSync';
 
 interface AdminUsersTabProps {
   users: UserProfile[];
@@ -44,6 +46,28 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [kycApplications, setKycApplications] = useState<KycApplication[]>(() =>
+    StorageService.getKycApplications()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void ServerSync.fetchKycApplications().then((remote) => {
+      if (cancelled || !remote) return;
+      const byId = new Map<string, KycApplication>();
+      for (const app of [...remote, ...StorageService.getKycApplications()]) {
+        if (!byId.has(app.id)) byId.set(app.id, app);
+      }
+      const merged = Array.from(byId.values()).sort((a, b) => b.submittedAt - a.submittedAt);
+      setKycApplications(merged);
+      StorageService.saveKycApplications(merged);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const pendingKyc = kycApplications.filter((app) => app.status === 'pending');
 
   // New user form state
   const [newUserForm, setNewUserForm] = useState({
@@ -54,7 +78,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     role: 'user' as 'user' | 'admin' | 'merchant',
     country: 'United States',
     walletBalance: 1000,
-    kycStatus: 'verified' as 'verified' | 'pending' | 'unverified',
+    kycStatus: 'unverified' as 'verified' | 'pending' | 'unverified' | 'rejected',
     status: 'active' as 'active' | 'suspended',
   });
 
@@ -96,6 +120,32 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
 
     return true;
   });
+
+  const handleReviewKyc = (app: KycApplication, status: 'approved' | 'rejected') => {
+    const reason =
+      status === 'rejected'
+        ? prompt('Reason for rejecting this verification (shown to the user):') || 'Document could not be verified.'
+        : undefined;
+    const reviewer = StorageService.getUser()?.id || 'admin';
+    const reviewed = StorageService.reviewKycApplication(app.id, status, reviewer, reason);
+    if (reviewed) {
+      setKycApplications((prev) => prev.map((item) => (item.id === app.id ? reviewed : item)));
+      const target = users.find((u) => u.id === app.userId);
+      if (target) {
+        onUpdateUser({
+          ...target,
+          kycStatus: status === 'approved' ? 'verified' : 'unverified',
+        });
+      }
+      void ServerSync.reviewKycApplicationRemote(
+        app.id,
+        status,
+        reviewer,
+        reason,
+        `Reviewed from Admin Users panel`
+      );
+    }
+  };
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,6 +293,87 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
           <div className="text-xl font-mono font-bold text-rose-400 mt-0.5">{suspendedCount}</div>
         </button>
       </div>
+
+      {/* KYC Review Queue */}
+      {pendingKyc.length > 0 && (
+        <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-500/30 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400" />
+              KYC Review Queue
+            </h3>
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+              {pendingKyc.length} pending
+            </span>
+          </div>
+          <div className="space-y-2">
+            {pendingKyc.map((app) => {
+              const applicant = users.find((u) => u.id === app.userId);
+              return (
+                <div key={app.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white">
+                        {app.fullName}{' '}
+                        <span className="text-[10px] font-normal text-slate-400">({app.userEmail || applicant?.email})</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {app.documentType.replace('_', ' ')} · {app.documentNumber} · {app.country}
+                        {app.dateOfBirth ? ` · DOB ${app.dateOfBirth}` : ''}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        Submitted {new Date(app.submittedAt).toLocaleString()} · UID {app.userId}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleReviewKyc(app, 'approved')}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold"
+                      >
+                        <CheckCircle className="w-3 h-3" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReviewKyc(app, 'rejected')}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px] font-bold"
+                      >
+                        <XCircle className="w-3 h-3" /> Reject
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {app.frontImageUrl ? (
+                      <a
+                        href={app.frontImageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block w-16 h-12 rounded-lg overflow-hidden border border-slate-700"
+                        title="Open ID document"
+                      >
+                        <img src={app.frontImageUrl} alt="ID document" className="w-full h-full object-cover" />
+                      </a>
+                    ) : (
+                      <span className="text-[10px] text-slate-500">No ID image</span>
+                    )}
+                    {app.selfieImageUrl && (
+                      <a
+                        href={app.selfieImageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block w-12 h-12 rounded-lg overflow-hidden border border-slate-700"
+                        title="Open selfie"
+                      >
+                        <img src={app.selfieImageUrl} alt="Selfie" className="w-full h-full object-cover" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Search & Filter Toolbar */}
       <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">

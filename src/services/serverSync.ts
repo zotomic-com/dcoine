@@ -12,6 +12,8 @@ import {
   UserActivityLog,
   UserProfile,
   UserWallet,
+  KycApplication,
+  PlatformTokenStat,
 } from '../types';
 
 /**
@@ -240,6 +242,26 @@ export const ServerSync = {
         })),
         { onConflict: 'id' }
       );
+
+      // Reconcile deletions so removed wallets cannot be re-hydrated on refresh.
+      // Only do this after server state has loaded for this user, so a cold
+      // local cache can never wipe real server wallets.
+      if (hydratedUserId === userId) {
+        const keepIds = wallets.map((w) => w.id);
+        await supabase!
+          .from('wallets')
+          .delete()
+          .eq('user_id', userId)
+          .not('id', 'in', `(${keepIds.join(',')})`);
+      }
+    } catch {}
+  },
+
+  /** Permanently remove a wallet row so it does not return after refresh. */
+  async deleteWallet(userId: string, walletId: string): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('wallets').delete().eq('user_id', userId).eq('id', walletId);
     } catch {}
   },
 
@@ -730,6 +752,216 @@ export const ServerSync = {
       return { valid: Boolean(row.valid), referrerName: row.referrer_name };
     } catch {
       return { valid: false };
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // KYC VERIFICATION WORKFLOW
+  // --------------------------------------------------------------------------
+
+  async submitKycApplication(application: KycApplication): Promise<boolean> {
+    if (!supabase || !authUserId) return false;
+    try {
+      const { error } = await supabase.from('kyc_verifications').insert({
+        id: application.id,
+        user_id: application.userId,
+        full_name: application.fullName,
+        document_type: application.documentType,
+        document_number: application.documentNumber,
+        country: application.country,
+        front_image_url: application.frontImageUrl,
+        selfie_image_url: application.selfieImageUrl,
+        status: 'pending',
+        submitted_at: new Date(application.submittedAt).toISOString(),
+      });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  async fetchKycApplications(): Promise<KycApplication[] | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('kyc_verifications')
+        .select('*')
+        .order('submitted_at', { ascending: false })
+        .limit(200);
+      if (error || !Array.isArray(data)) return null;
+      return data.map((row: any) => ({
+        id: row.id,
+        userId: row.user_id,
+        userName: row.full_name || row.user_id,
+        userEmail: row.user_email || row.email || '',
+        fullName: row.full_name,
+        country: row.country,
+        documentType: row.document_type,
+        documentNumber: row.document_number,
+        frontImageUrl: row.front_image_url || '',
+        selfieImageUrl: row.selfie_image_url || '',
+        status:
+          row.status === 'approved' || row.status === 'rejected' ? row.status : 'pending',
+        submittedAt: fromIso(row.submitted_at) || Date.now(),
+        reviewedAt: fromIso(row.reviewed_at) || undefined,
+        reviewedBy: row.reviewed_by || undefined,
+        rejectionReason: row.rejection_reason || undefined,
+        adminNotes: row.admin_notes || undefined,
+      }));
+    } catch {
+      return null;
+    }
+  },
+
+  async reviewKycApplicationRemote(
+    applicationId: string,
+    status: 'approved' | 'rejected',
+    reviewedBy: string,
+    rejectionReason?: string,
+    adminNotes?: string
+  ): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      // The RPC is security-definer and updates both the application and the
+      // applicant's profile badge. It is the authoritative review path.
+      const { error } = await supabase.rpc('admin_review_kyc', {
+        p_application_id: applicationId,
+        p_status: status,
+        p_reviewer: reviewedBy,
+        p_reason: status === 'rejected' ? rejectionReason || null : null,
+        p_notes: adminNotes || null,
+      });
+      if (!error) return true;
+
+      // Fallback for databases that predate the RPC.
+      const { error: updateError } = await supabase
+        .from('kyc_verifications')
+        .update({
+          status,
+          reviewed_by: reviewedBy,
+          reviewed_at: new Date().toISOString(),
+          rejection_reason: status === 'rejected' ? rejectionReason || null : null,
+          admin_notes: adminNotes || null,
+        })
+        .eq('id', applicationId);
+      if (updateError) return false;
+
+      await supabase
+        .from('profiles')
+        .update({ kyc_status: status === 'approved' ? 'verified' : 'unverified' })
+        .eq('id', (await this.getKycApplicant(applicationId)) || '');
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async getKycApplicant(applicationId: string): Promise<string | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('kyc_verifications')
+        .select('user_id')
+        .eq('id', applicationId)
+        .maybeSingle();
+      if (error || !data) return null;
+      return (data as any).user_id || null;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Mark the signed-in user's own profile as pending after a KYC submission. */
+  async setOwnKycStatus(status: 'pending' | 'unverified'): Promise<boolean> {
+    if (!supabase || !authUserId) return false;
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ kyc_status: status })
+        .eq('id', authUserId);
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  // --------------------------------------------------------------------------
+  // PLATFORM LISTING STATS & TREASURY PROCEEDS
+  // --------------------------------------------------------------------------
+
+  async fetchPlatformTokenStats(): Promise<Record<string, PlatformTokenStat> | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase.from('platform_token_stats').select('*');
+      if (error || !Array.isArray(data)) return null;
+      const stats: Record<string, PlatformTokenStat> = {};
+      for (const row of data as any[]) {
+        stats[row.token_id] = {
+          tokenId: row.token_id,
+          soldUsd: num(row.sold_usd),
+          boughtUsd: num(row.bought_usd),
+          lastUpdated: fromIso(row.updated_at) || Date.now(),
+        };
+      }
+      return stats;
+    } catch {
+      return null;
+    }
+  },
+
+  async recordPlatformSwap(params: {
+    tokenId: string;
+    tokenSymbol: string;
+    direction: 'user_buy' | 'user_sell';
+    usdAmount: number;
+    soldUsd: number;
+    boughtUsd: number;
+    receivedSymbol: string;
+    receivedAmount: number;
+    userId?: string;
+    userEmail?: string;
+    txHash: string;
+  }): Promise<boolean> {
+    if (!supabase) return false;
+    let ok = false;
+    try {
+      const { error } = await supabase.rpc('record_platform_swap', {
+        p_token_id: params.tokenId,
+        p_sold_usd: params.soldUsd,
+        p_bought_usd: params.boughtUsd,
+      });
+      ok = !error;
+
+      // Platform receives the user's sold/payment asset into the treasury ledger.
+      await supabase.from('platform_revenue').insert({
+        id: `rev_platform_${params.txHash}`,
+        source_type: 'swap_fees',
+        reference_id: params.txHash,
+        amount_usd: params.usdAmount,
+        asset_symbol: params.receivedSymbol,
+        asset_amount: params.receivedAmount,
+        is_swept_to_treasury: false,
+      });
+    } catch {
+      return ok;
+    }
+    return ok;
+  },
+
+  /** Create a platform-side notification for the admin team. */
+  async notifyAdmin(title: string, message: string, linkTab = 'earnings'): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { error } = await supabase.rpc('broadcast_notification', {
+        p_title: title,
+        p_message: message,
+        p_role: 'admin',
+        p_type: 'info',
+        p_link_tab: linkTab,
+      });
+      return !error;
+    } catch {
+      return false;
     }
   },
 };
