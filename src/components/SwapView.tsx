@@ -283,6 +283,21 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const platformLimitExceeded =
     platformLimitRemaining !== null && tradeVolumeUsd > platformLimitRemaining;
 
+  /**
+   * Express a USD notional limit in the coin the user is actually paying with.
+   * This keeps swap errors pair-native (e.g. "1 USDT" instead of "1 USD") and
+   * stays accurate for non-stablecoin inputs.
+   */
+  const amountInFromToken = (usd: number): string => {
+    if (!(fromPrice > 0)) return `${usd.toLocaleString('en-US')} ${fromToken.symbol}`;
+    const amount = usd / fromPrice;
+    const formatted =
+      amount >= 1
+        ? amount.toLocaleString('en-US', { maximumFractionDigits: 2 })
+        : amount.toLocaleString('en-US', { maximumFractionDigits: 6 });
+    return `${formatted} ${fromToken.symbol}`;
+  };
+
   // Filter networks supported in swap according to admin config
   const swapSupportedNetworks = allNetworks.filter((n) =>
     swapConfig.supportedNetworks ? swapConfig.supportedNetworks.includes(n.id) : true
@@ -370,12 +385,12 @@ export const SwapView: React.FC<SwapViewProps> = ({
     if (parsedFrom <= 0) return false;
 
     if (tradeVolumeUsd < (swapConfig.minSwapAmountUsd || 1)) {
-      setSwapError(`Minimum trade size is $${swapConfig.minSwapAmountUsd || 1} USD.`);
+      setSwapError(`Minimum trade size is ${amountInFromToken(swapConfig.minSwapAmountUsd || 1)}.`);
       return false;
     }
 
     if (tradeVolumeUsd > (swapConfig.maxSwapAmountUsd || 50000)) {
-      setSwapError(`Maximum trade size is $${(swapConfig.maxSwapAmountUsd || 50000).toLocaleString()} USD.`);
+      setSwapError(`Maximum trade size is ${amountInFromToken(swapConfig.maxSwapAmountUsd || 50000)}.`);
       return false;
     }
 
@@ -828,7 +843,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>{fromPrice > 0 ? `≈ $${(parsedFrom * fromPrice).toFixed(2)} USD` : '—'}</span>
+            <span>{fromPrice > 0 ? `≈ ${(parsedFrom * fromPrice).toFixed(2)} USDT` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
                 Balance: <strong className="text-slate-200 font-mono">{balanceOf(fromToken).toFixed(4)}</strong>
@@ -901,7 +916,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>{toPrice > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USD` : '—'}</span>
+            <span>{toPrice > 0 ? `≈ ${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USDT` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
                 Balance: <strong className="text-slate-200 font-mono">{balanceOf(toToken).toFixed(4)}</strong>
