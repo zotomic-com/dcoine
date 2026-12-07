@@ -664,6 +664,28 @@ export interface CMSPage {
   isSystemPage?: boolean;
 }
 
+/**
+ * Admin-editable blocks shown inside the sign-in / create-account modal.
+ * A block can be text, a link, a button, or any combination of the three.
+ */
+export type AuthContentKind = 'text' | 'link' | 'button' | 'both';
+export type AuthContentPlacement = 'login' | 'signup' | 'both';
+
+export interface AuthContentSection {
+  id: string;
+  title?: string;
+  kind: AuthContentKind;
+  text?: string;
+  linkLabel?: string;
+  linkUrl?: string;
+  buttonLabel?: string;
+  placement: AuthContentPlacement;
+  isPublished: boolean;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 // ================= NATIVE DC COIN & TOKENOMICS MANAGEMENT =================
 
 export interface CoinTokenomicsConfig {

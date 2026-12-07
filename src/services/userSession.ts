@@ -177,6 +177,12 @@ export const UserSession = {
     }
 
     // Validate the referral code against the server before creating the account.
+    if (StorageService.isReservedReferralCode(payload.referralCode)) {
+      return {
+        success: false,
+        error: 'That sample referral code cannot be used. Ask your inviter for their real code.',
+      };
+    }
     const remote = await ServerSync.validateReferralRemote(payload.referralCode);
     const local = StorageService.validateReferralCode(payload.referralCode);
     if (!remote.valid && !local.valid) {

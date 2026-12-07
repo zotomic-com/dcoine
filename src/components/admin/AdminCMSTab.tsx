@@ -22,6 +22,7 @@ import {
   Tag,
   ShieldCheck,
   AlertTriangle,
+  KeyRound,
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import {
@@ -32,9 +33,10 @@ import {
   NewsArticle,
 } from '../../types';
 import { AdminCMSPagesView } from './AdminCMSPagesView';
+import { AdminCMSAuthSectionsView } from './AdminCMSAuthSectionsView';
 
 export const AdminCMSTab: React.FC = () => {
-  const [activeSubTab, setActiveSubTab] = useState<'pages' | 'announcements' | 'news' | 'hero' | 'faqs'>('pages');
+  const [activeSubTab, setActiveSubTab] = useState<'pages' | 'announcements' | 'news' | 'hero' | 'faqs' | 'auth'>('pages');
 
   // Announcements State
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() => StorageService.getAnnouncements());
@@ -307,6 +309,18 @@ export const AdminCMSTab: React.FC = () => {
             <HelpCircle className="w-3.5 h-3.5" />
             <span>FAQs & Help Desk</span>
             <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/20">{faqs.length}</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('auth')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              activeSubTab === 'auth'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Sign In / Sign Up Content</span>
           </button>
         </div>
       </div>
@@ -740,6 +754,11 @@ export const AdminCMSTab: React.FC = () => {
       {/* 4. PAGES (ADD/EDIT/DELETE WITH BLOCKS & SEO) SUB-TAB */}
       {/* ========================================================================= */}
       {activeSubTab === 'pages' && <AdminCMSPagesView />}
+
+      {/* ========================================================================= */}
+      {/* 4b. SIGN IN / SIGN UP CONTENT SUB-TAB */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'auth' && <AdminCMSAuthSectionsView />}
 
       {/* ========================================================================= */}
       {/* 5. FAQS & HELP DESK SUB-TAB */}

@@ -33,6 +33,7 @@ import {
   PlatformCommissionConfig,
   TokenItem,
   UserProfile,
+  UserWallet,
 } from '../types';
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
@@ -41,6 +42,7 @@ import { KycVerificationModal } from './KycVerificationModal';
 
 interface P2PViewProps {
   user: UserProfile;
+  activeWallet: UserWallet;
   tokens: TokenItem[];
   activeSubTab?: 'market' | 'orders' | 'wallet' | 'merchant' | 'profile';
   onSubTabChange?: (tab: 'market' | 'orders' | 'wallet' | 'merchant' | 'profile') => void;
@@ -88,6 +90,7 @@ const shortNetworkName = (network?: NetworkId): string => {
 
 export const P2PView: React.FC<P2PViewProps> = ({
   user,
+  activeWallet,
   tokens,
   activeSubTab = 'market',
   onSubTabChange,
@@ -100,6 +103,36 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [commissionConfig, setCommissionConfig] = useState<PlatformCommissionConfig>(() =>
     StorageService.getCommissionConfig()
   );
+
+  // Real on-chain spot balances for the active wallet (persisted by WalletView),
+  // so P2P shows the same holdings as the wallet instead of the stale ledger.
+  const [onChainBalances, setOnChainBalances] = useState<Record<string, number>>(() =>
+    StorageService.getOnChainBalances(activeWallet?.id || '')
+  );
+  const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() =>
+    StorageService.getP2PBalances(user.id)
+  );
+  useEffect(() => {
+    setOnChainBalances(StorageService.getOnChainBalances(activeWallet?.id || ''));
+    setP2PBalance(StorageService.getP2PBalances(user.id));
+  }, [activeWallet?.id, user.id]);
+
+  const walletHoldingOf = (token?: TokenItem | null): number => {
+    if (!token) return 0;
+    const chainBalance = onChainBalances[token.id];
+    if (chainBalance !== undefined) return chainBalance;
+    // External wallets never fall back to the platform ledger.
+    return activeWallet?.isExternal ? 0 : token.balance;
+  };
+
+  /**
+   * Available spot balance = wallet holdings minus the amount already moved
+   * into the segregated P2P escrow wallet.
+   */
+  const spotBalanceOf = (token?: TokenItem | null): number => {
+    if (!token) return 0;
+    return Math.max(0, walletHoldingOf(token) - (p2pBalance[token.id] || 0));
+  };
   const [tradeType, setTradeType] = useState<'buy' | 'sell'>('buy');
   const [selectedCrypto, setSelectedCrypto] = useState<string>('');
   const [selectedFiat, setSelectedFiat] = useState<P2PFiat>('USD');
@@ -122,7 +155,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const adTokenPool = tokens.filter((t) => t.id !== 'dcoin');
   const defaultToken =
     adTokenPool.find((t) => t.symbol === 'USDT' && t.network === 'bsc') ||
-    adTokenPool.find((t) => t.balance > 0) ||
+    adTokenPool.find((t) => spotBalanceOf(t) > 0) ||
     adTokenPool[0] ||
     tokens[0];
   const defaultTokenSymbol = defaultToken?.symbol || 'USDT';
@@ -157,9 +190,6 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [transferChain, setTransferChain] = useState<NetworkId>(
     defaultTransferToken?.network || 'bsc'
   );
-  const [p2pBalance, setP2PBalance] = useState<Record<string, number>>(() =>
-    StorageService.getP2PBalances(user.id)
-  );
   const [transferAmount, setTransferAmount] = useState('');
   const [transferDirection, setTransferDirection] = useState<'to_p2p' | 'to_spot'>('to_p2p');
 
@@ -181,13 +211,12 @@ export const P2PView: React.FC<P2PViewProps> = ({
     p2pTradableTokens.find((t) => t.id === transferTokenId) ||
     p2pTradableTokens[0] ||
     tokens[0];
-  const spotTransferBalance =
-    tokens.find((t) => t.id === transferToken?.id)?.balance || 0;
+  const spotTransferBalance = spotBalanceOf(transferToken);
   const p2pTransferBalance = transferToken ? p2pBalance[transferToken.id] || 0 : 0;
 
   // Token collections connected directly to active user wallet
-  const tokensWithBalance = p2pTradableTokens.filter((t) => t.balance > 0);
-  const otherTokens = p2pTradableTokens.filter((t) => !t.balance || t.balance <= 0);
+  const tokensWithBalance = p2pTradableTokens.filter((t) => spotBalanceOf(t) > 0);
+  const otherTokens = p2pTradableTokens.filter((t) => spotBalanceOf(t) <= 0);
 
   // Selected token details for the ad form (by token id so chains stay distinct)
   const selectedAdToken =
@@ -378,6 +407,34 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const netCrypto = parseFloat(Math.max(0, grossCrypto - feeCrypto).toFixed(4));
     const cryptoAmt = netCrypto;
 
+    // Move the seller's crypto from their P2P escrow wallet into the trade
+    // escrow. This is the point where locked funds actually leave the wallet;
+    // the buyer receives the net amount only on release.
+    const escrowToken =
+      tokens.find(
+        (t) =>
+          t.symbol === targetOrderForTrade.cryptoSymbol &&
+          (!targetOrderForTrade.network || t.network === targetOrderForTrade.network)
+      ) || tokens.find((t) => t.symbol === targetOrderForTrade.cryptoSymbol);
+    const sellerIsCurrentUser = targetOrderForTrade.userId === user.id;
+    if (targetOrderForTrade.type === 'sell' && escrowToken && sellerIsCurrentUser) {
+      const escrowAvailable = p2pBalance[escrowToken.id] || 0;
+      if (escrowAvailable + 1e-9 < grossCrypto) {
+        alert(
+          `Insufficient ${escrowToken.symbol} in your P2P escrow wallet. This trade needs ${grossCrypto.toFixed(6)} ${escrowToken.symbol} but only ${escrowAvailable.toFixed(6)} is available. Add funds in the P2P Wallet tab.`
+        );
+        return;
+      }
+      setP2PBalance((prev) => {
+        const next = {
+          ...prev,
+          [escrowToken.id]: parseFloat(Math.max(0, escrowAvailable - grossCrypto).toFixed(6)),
+        };
+        StorageService.saveP2PBalances(next, user.id);
+        return next;
+      });
+    }
+
     const newTrade: P2PTrade = {
       id: `escrow-${Date.now()}`,
       orderId: targetOrderForTrade.id,
@@ -482,29 +539,21 @@ export const P2PView: React.FC<P2PViewProps> = ({
     broadcastP2PUpdate('TRADE_UPDATED', finished);
 
     // Credit the buyer's P2P escrow balance, keyed by the exact token id.
+    // Only the buyer's own session mutates their wallet.
     const releasedToken =
       tokens.find(
         (t) => t.symbol === trade.cryptoSymbol && (!trade.network || t.network === trade.network)
       ) || tokens.find((t) => t.symbol === trade.cryptoSymbol);
     const balanceKey = releasedToken?.id || trade.cryptoSymbol;
-    setP2PBalance((prev) => {
-      const next = {
-        ...prev,
-        [balanceKey]: parseFloat(((prev[balanceKey] || 0) + trade.cryptoAmount).toFixed(4)),
-      };
-      StorageService.saveP2PBalances(next, user.id);
-      return next;
-    });
-
-    // Also credit the buyer's spot wallet token if the user is the buyer.
     if (trade.buyerId === user.id) {
-      const updatedTokens = tokens.map((t) =>
-        t.id === releasedToken?.id
-          ? { ...t, balance: parseFloat((t.balance + trade.cryptoAmount).toFixed(4)) }
-          : t
-      );
-      onUpdateTokens(updatedTokens);
-      StorageService.saveTokens(updatedTokens);
+      setP2PBalance((prev) => {
+        const next = {
+          ...prev,
+          [balanceKey]: parseFloat(((prev[balanceKey] || 0) + trade.cryptoAmount).toFixed(6)),
+        };
+        StorageService.saveP2PBalances(next, user.id);
+        return next;
+      });
     }
 
     // Save transaction
@@ -601,6 +650,21 @@ export const P2PView: React.FC<P2PViewProps> = ({
       alert('DCOIN is not available for P2P trading yet.');
       return;
     }
+
+    const requestedAmount = parseFloat(adForm.availableAmount) || 0;
+    if (adForm.type === 'sell') {
+      const escrowAvailable = p2pBalance[adToken.id] || 0;
+      if (requestedAmount <= 0) {
+        alert(`Enter the amount of ${adToken.symbol} you want to sell.`);
+        return;
+      }
+      if (escrowAvailable + 1e-9 < requestedAmount) {
+        alert(
+          `Fund your P2P wallet first. A sell ad must be backed by escrow: you need ${requestedAmount} ${adToken.symbol} in P2P, but only ${escrowAvailable.toFixed(6)} ${adToken.symbol} is available.\n\nOpen the P2P Wallet tab and move funds from Spot to P2P Escrow.`
+        );
+        return;
+      }
+    }
     const newOrder: P2POrder = {
       id: `ord-${Date.now()}`,
       userId: user.id,
@@ -651,7 +715,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
     broadcastP2PUpdate('ORDERS_UPDATED', updated);
   };
 
-  // Transfer between Spot and P2P Wallet
+  // Transfer between Spot and P2P Wallet. P2P escrow is a segregated slice of
+  // the wallet holdings, so only the escrow balance moves here; the on-chain
+  // spot holding itself is unchanged.
   const handleWalletTransfer = (e: React.FormEvent) => {
     e.preventDefault();
     const amt = parseFloat(transferAmount);
@@ -661,15 +727,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
     if (!tokenObj) return;
 
     if (transferDirection === 'to_p2p') {
-      if (tokenObj.balance < amt) {
-        alert(`Insufficient ${tokenObj.symbol} balance in spot wallet.`);
+      if (spotBalanceOf(tokenObj) + 1e-9 < amt) {
+        alert(`Insufficient ${tokenObj.symbol} spot balance. Available: ${spotBalanceOf(tokenObj).toFixed(6)} ${tokenObj.symbol}.`);
         return;
       }
-      const updatedTokens = tokens.map((t) =>
-        t.id === tokenObj.id ? { ...t, balance: parseFloat((t.balance - amt).toFixed(6)) } : t
-      );
-      onUpdateTokens(updatedTokens);
-      StorageService.saveTokens(updatedTokens);
       setP2PBalance((prev) => {
         const next = {
           ...prev,
@@ -687,16 +748,11 @@ export const P2PView: React.FC<P2PViewProps> = ({
       setP2PBalance((prev) => {
         const next = {
           ...prev,
-          [tokenObj.id]: parseFloat((currentP2P - amt).toFixed(6)),
+          [tokenObj.id]: parseFloat(Math.max(0, currentP2P - amt).toFixed(6)),
         };
         StorageService.saveP2PBalances(next, user.id);
         return next;
       });
-      const updatedTokens = tokens.map((t) =>
-        t.id === tokenObj.id ? { ...t, balance: parseFloat((t.balance + amt).toFixed(6)) } : t
-      );
-      onUpdateTokens(updatedTokens);
-      StorageService.saveTokens(updatedTokens);
     }
 
     setTransferAmount('');
@@ -1131,16 +1187,24 @@ export const P2PView: React.FC<P2PViewProps> = ({
               ) : (
                 transferCoinOptions.map((t) => (
                   <div key={t.id} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
-                    <span className="text-[11px] text-slate-400 font-medium block">
-                      {t.symbol} Escrow
-                    </span>
-                    <div className="text-base sm:text-lg font-bold font-mono text-white mt-1">
-                      {(p2pBalance[t.id] || 0).toLocaleString()}{' '}
-                      <span className="text-[10px] text-amber-400">{t.symbol}</span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] text-slate-300 font-semibold">{t.symbol}</span>
+                      <span className="text-[9px] text-slate-500">{shortNetworkName(t.network) || t.network}</span>
                     </div>
-                    <span className="text-[10px] text-slate-500">
-                      {shortNetworkName(t.network) || t.network}
-                    </span>
+                    <div className="grid grid-cols-2 gap-2 mt-2">
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">Spot</span>
+                        <span className="text-sm font-bold font-mono text-white">
+                          {spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-500 block">P2P Escrow</span>
+                        <span className="text-sm font-bold font-mono text-amber-300">
+                          {(p2pBalance[t.id] || 0).toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 ))
               )}
@@ -1194,7 +1258,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   >
                     {transferCoinOptions.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.symbol} — {t.name} (Spot Bal: {t.balance.toLocaleString()})
+                        {t.symbol} — {t.name} (Spot Bal: {spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 })})
                       </option>
                     ))}
                   </select>
@@ -1757,8 +1821,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         ...prev,
                         type: newType,
                         availableAmount:
-                          newType === 'sell' && selectedAdToken.balance > 0
-                            ? selectedAdToken.balance.toString()
+                          newType === 'sell' && (p2pBalance[selectedAdToken.id] || 0) > 0
+                            ? (p2pBalance[selectedAdToken.id] || 0).toString()
                             : prev.availableAmount,
                       }));
                     }}
@@ -1794,8 +1858,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
                           network: matched?.network || prev.network,
                           price: suggestedPrice,
                           availableAmount:
-                            prev.type === 'sell' && matched && matched.balance > 0
-                              ? matched.balance.toString()
+                            prev.type === 'sell' && matched && (p2pBalance[matched.id] || 0) > 0
+                              ? (p2pBalance[matched.id] || 0).toString()
                               : prev.availableAmount,
                         };
                       });
@@ -1807,7 +1871,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         {tokensWithBalance.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.symbol}
-                            {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name} (Bal: {t.balance.toLocaleString()} {t.symbol})
+                            {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name} (Spot: {spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 })} · P2P: {(p2pBalance[t.id] || 0).toLocaleString('en-US', { maximumFractionDigits: 6 })} {t.symbol})
                           </option>
                         ))}
                       </optgroup>
@@ -1817,7 +1881,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         <option key={t.id} value={t.id}>
                           {t.symbol}
                           {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name}{' '}
-                          {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : ''}
+                          {spotBalanceOf(t) > 0 ? `(Spot: ${spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 })})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : ''}
                         </option>
                       ))}
                     </optgroup>
@@ -1839,10 +1903,15 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="text-[10px] text-slate-400 block">Your Spot Wallet Balance</span>
-                      <span className="font-mono font-bold text-amber-300">
-                        {selectedAdToken.balance.toLocaleString()} {selectedAdToken.symbol}
+                      <span className="text-[10px] text-slate-400 block">Spot · P2P Escrow</span>
+                      <span className="font-mono font-bold text-slate-200">
+                        {spotBalanceOf(selectedAdToken).toLocaleString('en-US', { maximumFractionDigits: 6 })}
                       </span>
+                      <span className="text-slate-500"> · </span>
+                      <span className="font-mono font-bold text-amber-300">
+                        {(p2pBalance[selectedAdToken.id] || 0).toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                      </span>
+                      <span className="text-[10px] text-slate-400 ml-1">{selectedAdToken.symbol}</span>
                     </div>
                   </div>
 
@@ -1851,7 +1920,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       Holding Value:{' '}
                       {selectedAdToken.priceUsd > 0 ? (
                         <strong className="text-emerald-400 font-mono">
-                          ${(selectedAdToken.balance * selectedAdToken.priceUsd).toLocaleString('en-US', {
+                          ${(walletHoldingOf(selectedAdToken) * selectedAdToken.priceUsd).toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}{' '}
@@ -1861,22 +1930,23 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         <strong className="text-slate-400 font-mono">—</strong>
                       )}
                     </span>
-                    {adForm.type === 'sell' && selectedAdToken.balance > 0 ? (
+                    {adForm.type === 'sell' && (p2pBalance[selectedAdToken.id] || 0) > 0 ? (
                       <button
                         type="button"
                         onClick={() => {
+                          const escrowAmount = p2pBalance[selectedAdToken.id] || 0;
                           setAdForm((prev) => ({
                             ...prev,
-                            availableAmount: selectedAdToken.balance.toString(),
+                            availableAmount: escrowAmount.toString(),
                             maxLimit: Math.max(
                               parseFloat(prev.maxLimit) || 0,
-                              Math.round(selectedAdToken.balance * (parseFloat(prev.price) || 1))
+                              Math.round(escrowAmount * (parseFloat(prev.price) || 1))
                             ).toString(),
                           }));
                         }}
                         className="text-[10px] text-amber-400 hover:text-amber-300 font-bold underline cursor-pointer"
                       >
-                        Sell Max Available Balance
+                        Use Max P2P Escrow
                       </button>
                     ) : (
                       <span className="text-[10px] text-slate-500">
@@ -1886,6 +1956,11 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       </span>
                     )}
                   </div>
+                  {adForm.type === 'sell' && (p2pBalance[selectedAdToken.id] || 0) <= 0 && (
+                    <p className="text-[10px] text-amber-400">
+                      Fund the P2P escrow wallet first — sell ads must be backed by P2P balance.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1924,10 +1999,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs text-slate-400 font-medium">Total Available ({adForm.crypto})</label>
-                    {selectedAdToken && selectedAdToken.balance > 0 && (
+                    {selectedAdToken && (p2pBalance[selectedAdToken.id] || 0) > 0 && (
                       <button
                         type="button"
-                        onClick={() => setAdForm({ ...adForm, availableAmount: selectedAdToken.balance.toString() })}
+                        onClick={() => setAdForm({ ...adForm, availableAmount: (p2pBalance[selectedAdToken.id] || 0).toString() })}
                         className="text-[10px] text-amber-400 hover:underline cursor-pointer font-bold"
                       >
                         MAX

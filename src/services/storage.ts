@@ -28,6 +28,7 @@ import {
   CMSPage,
   CMSPageBlock,
   CMSPageSEO,
+  AuthContentSection,
   CoinTokenomicsConfig,
   CoinMigrationPolicy,
   UserMigrationStatus,
@@ -721,12 +722,25 @@ export class StorageService {
     return base.trim().replace(/\s+/g, '').toUpperCase();
   }
 
+  /** Sample / placeholder codes that must never be usable for signup. */
+  public static isReservedReferralCode(raw: string): boolean {
+    const code = this.normalizeReferralCode(raw);
+    return [
+      'DCOIN-ROOT',
+      'DCOIN-GUEST',
+      'DCOIN-SAMPLE',
+      'DCOIN-EXAMPLE',
+      'DCOIN-INVITER',
+      'DCOIN-CODE',
+    ].includes(code);
+  }
+
   /**
    * Validate a referral code against the live registry
    */
   public static validateReferralCode(raw: string): { valid: boolean; referrerName?: string; code: string } {
     const code = this.normalizeReferralCode(raw);
-    if (!code) return { valid: false, code };
+    if (!code || this.isReservedReferralCode(code)) return { valid: false, code };
     if (code === 'DCOIN-MAIN') return { valid: true, referrerName: 'Dcoine Mining Pool', code };
     const registry = this.getUsersRegistry();
     const found = registry.find(
@@ -759,6 +773,9 @@ export class StorageService {
     if (!cleanRefCode) {
       return { success: false, error: 'A valid referral code is required to join the mining pool.' };
     }
+    if (this.isReservedReferralCode(cleanRefCode)) {
+      return { success: false, error: 'That sample referral code cannot be used. Ask your inviter for their real code.' };
+    }
 
     // MANDATORY REFERRAL CHECK: Look up referrer in registry (case-insensitive)
     let referrerUser: UserProfile | null = null;
@@ -768,7 +785,7 @@ export class StorageService {
     if (!referrerUser && cleanRefCode !== 'DCOIN-MAIN') {
       return {
         success: false,
-        error: `Referral code "${cleanRefCode}" is invalid. Please ask your inviter for their exact code (e.g. DCOIN-ROOT).`,
+        error: `Referral code "${cleanRefCode}" is invalid. Please ask your inviter for their exact code.`,
       };
     }
 
@@ -1026,35 +1043,99 @@ export class StorageService {
   // WALLETS (Zero Demo Balances)
   // ============================================================================
 
+  /** Build the one non-custodial native Dcoine Vault for an account. */
+  private static buildPrimaryWallet(): UserWallet {
+    return {
+      id: 'w-primary',
+      name: 'Main Dcoine Vault',
+      address: generateAddress(),
+      mnemonicPhrase: generateMnemonic(),
+      privateKey: generatePrivateKey(),
+      network: 'dcoine',
+      isNative: true,
+      lockedBalance: 0.0,
+      createdAt: Date.now(),
+    };
+  }
+
+  /**
+   * One account can only ever have a single native Dcoine Vault. Older builds
+   * appended a brand-new vault every time "Create Wallet" was tapped, so return
+   * exactly one native wallet (preferring `w-primary`) and drop the duplicates.
+   * Connected 3rd-party wallets are kept and de-duplicated by address.
+   */
+  public static reconcileWallets(list: UserWallet[]): UserWallet[] {
+    const input = Array.isArray(list) ? list : [];
+    const natives = input.filter((w) => !w.isExternal);
+    const primary =
+      natives.find((w) => w.id === 'w-primary') ||
+      natives[0] ||
+      this.buildPrimaryWallet();
+
+    const seenAddresses = new Set<string>([primary.address.toLowerCase()]);
+    const externals = input.filter((w) => {
+      if (!w.isExternal) return false;
+      const key = (w.address || '').toLowerCase();
+      if (!key || seenAddresses.has(key)) return false;
+      seenAddresses.add(key);
+      return true;
+    });
+
+    return [primary, ...externals];
+  }
+
   public static getWallets(): UserWallet[] {
     const existing = this.getItem<UserWallet[]>('user_wallets', []);
-    if (existing.length > 0) return existing;
+    if (existing.length > 0) {
+      const reconciled = this.reconcileWallets(existing);
+      const changed =
+        reconciled.length !== existing.length ||
+        reconciled.some((w, i) => w.id !== existing[i]?.id || w.address !== existing[i]?.address);
+      if (changed) this.setItem('user_wallets', reconciled);
+      return reconciled;
+    }
 
-    const defaultAddress = generateAddress();
-    const defaultMnemonic = generateMnemonic();
-    const defaultPrivateKey = generatePrivateKey();
-
-    const initialWallets: UserWallet[] = [
-      {
-        id: 'w-primary',
-        name: 'Main Dcoine Vault',
-        address: defaultAddress,
-        mnemonicPhrase: defaultMnemonic,
-        privateKey: defaultPrivateKey,
-        network: 'dcoine',
-        isNative: true,
-        lockedBalance: 0.0,
-        createdAt: Date.now(),
-      },
-    ];
+    const initialWallets: UserWallet[] = [this.buildPrimaryWallet()];
     this.setItem('user_wallets', initialWallets);
     return initialWallets;
   }
 
   public static saveWallets(wallets: UserWallet[]): void {
-    this.setItem('user_wallets', wallets);
+    // Enforce the single-vault rule on every write (including server hydration)
+    // so duplicate vaults can never be created or re-hydrated again.
+    const reconciled = this.reconcileWallets(wallets);
+    this.setItem('user_wallets', reconciled);
     const user = this.getUser();
-    if (user) void ServerSync.pushWallets(user.id, wallets);
+    if (user) {
+      // Remove duplicate server rows for extra native vaults before pushing.
+      const kept = new Set(reconciled.map((w) => w.id));
+      for (const w of wallets) {
+        if (!kept.has(w.id)) void ServerSync.deleteWallet(user.id, w.id);
+      }
+      void ServerSync.pushWallets(user.id, reconciled);
+    }
+  }
+
+  // ============================================================================
+  // PERSISTED PER-WALLET ON-CHAIN BALANCES
+  // ============================================================================
+
+  /**
+   * Latest on-chain balances (`tokenId -> formatted amount`) scanned for a
+   * wallet. Shared by Wallet, P2P and Swap so all three show the same spot
+   * balance even before a fresh scan runs on the current page.
+   */
+  public static getOnChainBalances(walletId: string): Record<string, number> {
+    if (!walletId) return {};
+    const all = this.getItem<Record<string, Record<string, number>>>('wallet_onchain_balances', {});
+    return all[walletId] || {};
+  }
+
+  public static saveOnChainBalances(walletId: string, balances: Record<string, number>): void {
+    if (!walletId) return;
+    const all = this.getItem<Record<string, Record<string, number>>>('wallet_onchain_balances', {});
+    all[walletId] = { ...(all[walletId] || {}), ...balances };
+    this.setItem('wallet_onchain_balances', all);
   }
 
   // ============================================================================
@@ -1939,6 +2020,27 @@ export class StorageService {
       if (typeof BroadcastChannel !== 'undefined') {
         const bc = new BroadcastChannel('dcoine_commissions_bus');
         bc.postMessage({ type: 'COMMISSIONS_UPDATED', payload: config });
+        setTimeout(() => bc.close(), 100);
+      }
+    } catch {}
+  }
+
+  // ============================================================================
+  // AUTH / CREATE-ACCOUNT CONTENT (Admin editable sections)
+  // ============================================================================
+
+  public static getAuthContentSections(): AuthContentSection[] {
+    return this.getItem<AuthContentSection[]>('auth_content_sections', []).sort(
+      (a, b) => (a.order ?? 0) - (b.order ?? 0)
+    );
+  }
+
+  public static saveAuthContentSections(sections: AuthContentSection[]): void {
+    this.setItem('auth_content_sections', sections);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('dcoine_auth_content_bus');
+        bc.postMessage({ type: 'AUTH_CONTENT_UPDATED' });
         setTimeout(() => bc.close(), 100);
       }
     } catch {}

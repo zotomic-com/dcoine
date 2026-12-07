@@ -90,9 +90,11 @@ export default function App() {
   const [isUserSidebarOpen, setIsUserSidebarOpen] = useState(false);
   const [adminSection, setAdminSection] = useState('dashboard');
 
-  // The wallet tab is never valid without an account (guest or expired session).
+  // Wallet, P2P and Swap are account-only: guests must create an account first.
   useEffect(() => {
-    if (!user && currentTab === 'wallet') setCurrentTab('dashboard');
+    if (!user && (currentTab === 'wallet' || currentTab === 'p2p' || currentTab === 'swap')) {
+      setCurrentTab('dashboard');
+    }
   }, [user, currentTab]);
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -332,8 +334,8 @@ export default function App() {
 
   // Safe tab change: prevent non-admins from viewing admin tab
   const handleTabChange = (tab: NavTab) => {
-    // The wallet is account-only: guests must create an account first.
-    if (tab === 'wallet' && !user) {
+    // Wallet, P2P and Swap require a registered account.
+    if ((tab === 'wallet' || tab === 'p2p' || tab === 'swap') && !user) {
       setAuthModalInitialMode('signup');
       setAuthModalOpen(true);
       return;
@@ -438,7 +440,7 @@ export default function App() {
       <AnnouncementTicker onNavigateTab={(tab) => handleTabChange(tab as any)} />
 
       {/* P2P sub-navigation lives directly under the ticker */}
-      {currentTab === 'p2p' && (
+      {currentTab === 'p2p' && user && (
         <div className="w-full bg-slate-950/95 border-b border-slate-800/80 backdrop-blur">
           <div className="max-w-7xl mx-auto px-2 sm:px-4 py-2 flex flex-wrap items-center justify-center gap-1">
             {[
@@ -522,37 +524,24 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'p2p' && (
+        {currentTab === 'p2p' && user && (
           <P2PView
             activeSubTab={p2pTab}
             onSubTabChange={setP2pTab}
-            user={user || {
-              id: 'guest',
-              username: 'Guest Trader',
-              email: 'guest@dcoine.network',
-              referralCode: 'DCOIN-GUEST',
-              role: 'user',
-              twoFactorEnabled: false,
-              isMerchant: false,
-              merchantSecurityPledge: 0,
-              kycStatus: 'unverified',
-              avatarUrl: '',
-              createdAt: Date.now(),
-              lockedMinedBalance: 0,
-            }}
+            user={user}
+            activeWallet={activeWallet}
             tokens={tokens}
             onUpdateTokens={setTokens}
             onUpdateUser={(updated) => {
-              if (user) {
-                setUser(updated);
-                StorageService.saveUser(updated);
-              }
+              setUser(updated);
+              StorageService.saveUser(updated);
             }}
           />
         )}
 
-        {currentTab === 'swap' && (
+        {currentTab === 'swap' && user && (
           <SwapView
+            activeWallet={activeWallet}
             tokens={tokens}
             activeNetwork={activeNetwork}
             networks={networks}

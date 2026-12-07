@@ -4,17 +4,13 @@ import {
   Lock,
   Mail,
   User,
-  ShieldCheck,
-  ShieldAlert,
   Sparkles,
-  KeyRound,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
-  HelpCircle,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { UserProfile } from '../types';
+import { UserProfile, AuthContentSection } from '../types';
 import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
 import { ServerSync } from '../services/serverSync';
@@ -55,11 +51,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     valid: boolean;
     referrerName?: string;
   } | null>(null);
+  const [authSections, setAuthSections] = useState<AuthContentSection[]>(() =>
+    StorageService.getAuthContentSections()
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const load = () => setAuthSections(StorageService.getAuthContentSections());
+    load();
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('dcoine_auth_content_bus');
+        bc.onmessage = () => load();
+      }
+    } catch {}
+    window.addEventListener('storage', load);
+    return () => {
+      if (bc) bc.close();
+      window.removeEventListener('storage', load);
+    };
+  }, [isOpen]);
 
   // Live referral code validation feedback (server first, local cache fallback)
   const referralCheck = useMemo(() => {
     const clean = StorageService.normalizeReferralCode(referralCode);
     if (!clean) return null;
+    // Sample / placeholder codes like the old DCOIN-ROOT example are never valid.
+    if (StorageService.isReservedReferralCode(clean)) {
+      return { valid: false, code: clean };
+    }
     if (remoteReferralCheck?.valid) {
       return {
         valid: true,
@@ -184,6 +205,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (!referralCode.trim()) {
       setErrorMsg('A valid Referral Code is required to create a mining account.');
+      return;
+    }
+
+    if (StorageService.isReservedReferralCode(referralCode)) {
+      setErrorMsg('That sample referral code cannot be used. Ask your inviter for their real code.');
       return;
     }
 
@@ -400,21 +426,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 Sign Up for Mining
               </button>
             </div>
-
-            {/* Discreet Admin Portal Link */}
-            <div className="pt-3 border-t border-slate-800/80 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('admin_step1');
-                  setErrorMsg('');
-                }}
-                className="text-[11px] text-slate-500 hover:text-slate-300 flex items-center justify-center gap-1 mx-auto cursor-pointer"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>Administrator Portal (Master 2FA)</span>
-              </button>
-            </div>
           </form>
         )}
 
@@ -480,7 +491,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={referralCode}
                 onChange={(e) => setReferralCode(StorageService.normalizeReferralCode(e.target.value))}
-                placeholder="e.g. DCOIN-ROOT"
+                placeholder="Enter your inviter's code"
                 className={`w-full px-3 py-2 rounded-xl bg-slate-950 text-xs font-mono font-bold uppercase placeholder-slate-600 focus:outline-none ${
                   referralCheck === null
                     ? 'border border-slate-800 text-amber-300 focus:border-amber-400'
@@ -489,11 +500,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     : 'border border-rose-500/60 text-rose-300 focus:border-rose-400'
                 }`}
               />
-              {referralCheck === null ? (
-                <span className="text-[10px] text-slate-400 block leading-tight">
-                  Mandatory for Proof-of-Engagement registration. Connects you to an inviter and activates your +10% hashrate boost.
-                </span>
-              ) : referralCheck.valid ? (
+              {referralCheck === null ? null : referralCheck.valid ? (
                 <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1 leading-tight">
                   <CheckCircle2 className="w-3 h-3" />
                   Valid code — invited by {referralCheck.referrerName}
@@ -508,7 +515,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <div className="flex items-center gap-1.5 text-[10px] text-emerald-400/90 px-1">
               <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
-              <span>New accounts receive a fixed joining bonus of 10 DC (never more).</span>
+              <span>New accounts receive a fixed joining bonus of 10 DC.</span>
             </div>
 
             <button
@@ -649,6 +656,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </button>
           </form>
         )}
+
+        {/* Admin-managed auth content sections (text / link / button) */}
+        {(mode === 'login' || mode === 'signup' || mode === 'forgot') &&
+          authSections
+            .filter(
+              (section) =>
+                section.isPublished &&
+                (!section.placement || section.placement === 'both' || section.placement === mode)
+            )
+            .map((section) => (
+              <div
+                key={section.id}
+                className="mt-4 p-3 rounded-2xl bg-slate-950/70 border border-slate-800 text-center space-y-2"
+              >
+                {section.title && (
+                  <h3 className="text-xs font-bold text-white">{section.title}</h3>
+                )}
+                {(section.kind === 'text' || section.kind === 'both') && section.text && (
+                  <p className="text-[11px] text-slate-400 leading-relaxed whitespace-pre-line">
+                    {section.text}
+                  </p>
+                )}
+                {(section.kind === 'link' || section.kind === 'both') && section.linkUrl && (
+                  <a
+                    href={section.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-amber-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    {section.linkLabel || 'Learn more'}
+                    <ArrowRight className="w-3 h-3" />
+                  </a>
+                )}
+                {(section.kind === 'button' || section.kind === 'both') && section.buttonLabel && (
+                  <a
+                    href={section.linkUrl || '#'}
+                    target={section.linkUrl ? '_blank' : undefined}
+                    rel={section.linkUrl ? 'noopener noreferrer' : undefined}
+                    className="block w-full py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 transition"
+                  >
+                    {section.buttonLabel}
+                  </a>
+                )}
+              </div>
+            ))}
       </div>
     </div>
   );

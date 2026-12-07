@@ -14,13 +14,14 @@ import {
   Coins,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem, PlatformTokenStat } from '../types';
+import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem, PlatformTokenStat, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
 
 interface SwapViewProps {
   tokens: TokenItem[];
+  activeWallet: UserWallet;
   activeNetwork: BlockchainNetwork;
   networks: BlockchainNetwork[];
   onSelectNetwork: (network: BlockchainNetwork) => void;
@@ -32,6 +33,7 @@ interface SwapViewProps {
 
 export const SwapView: React.FC<SwapViewProps> = ({
   tokens,
+  activeWallet,
   activeNetwork,
   networks,
   onSelectNetwork,
@@ -41,6 +43,23 @@ export const SwapView: React.FC<SwapViewProps> = ({
   onRefreshPrices,
 }) => {
   const allNetworks = networks && networks.length > 0 ? networks : StorageService.getAllNetworks();
+
+  // Spot balances scanned for the active wallet (persisted by WalletView).
+  // Using the shared map keeps Swap in sync with the wallet and P2P pages.
+  const [onChainBalances, setOnChainBalances] = useState<Record<string, number>>(() =>
+    activeWallet ? StorageService.getOnChainBalances(activeWallet.id) : {}
+  );
+  useEffect(() => {
+    setOnChainBalances(activeWallet ? StorageService.getOnChainBalances(activeWallet.id) : {});
+  }, [activeWallet?.id]);
+
+  const balanceOf = (token?: TokenItem | null): number => {
+    if (!token) return 0;
+    const chainBalance = onChainBalances[token.id];
+    if (chainBalance !== undefined) return chainBalance;
+    // External wallets never fall back to the platform ledger.
+    return activeWallet?.isExternal ? 0 : token.balance;
+  };
 
   // Live admin swap configuration
   const [swapConfig, setSwapConfig] = useState<SwapConfig>(() => StorageService.getSwapConfig());
@@ -356,18 +375,16 @@ export const SwapView: React.FC<SwapViewProps> = ({
       return false;
     }
 
+    const fromBalance = balanceOf(fromToken);
     const lockedMined = fromToken.symbol === 'DCOIN' ? (fromToken.lockedBalance || 0) : 0;
-    const availableSwap = Math.max(0, fromToken.balance - lockedMined);
+    const availableSwap = Math.max(0, fromBalance - lockedMined);
 
     if (parsedFrom > availableSwap) {
       setSwapError(
-        `Cannot swap locked mined DCOIN. Mined rewards (${lockedMined.toFixed(2)} DCOIN) are locked in your native platform DC wallet. Available to swap: ${availableSwap.toFixed(4)} ${fromToken.symbol}.`
+        fromToken.symbol === 'DCOIN'
+          ? `Cannot swap locked mined DCOIN. Mined rewards (${lockedMined.toFixed(2)} DCOIN) are locked in your native platform DC wallet. Available to swap: ${availableSwap.toFixed(4)} ${fromToken.symbol}.`
+          : `Insufficient ${fromToken.symbol} balance (${availableSwap.toFixed(4)} available).`
       );
-      return false;
-    }
-
-    if (parsedFrom > fromToken.balance) {
-      setSwapError(`Insufficient ${fromToken.symbol} balance (${fromToken.balance.toFixed(4)} available).`);
       return false;
     }
 
@@ -394,7 +411,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
       const updated = tokens.map((t) => {
         if (t.id === fromToken.id) {
-          return { ...t, balance: parseFloat((t.balance - parsedFrom).toFixed(8)) };
+          return { ...t, balance: Math.max(0, parseFloat((t.balance - parsedFrom).toFixed(8))) };
         }
         if (t.id === toToken.id) {
           return { ...t, balance: parseFloat((t.balance + outputNum).toFixed(8)) };
@@ -404,6 +421,20 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
       onUpdateTokens(updated);
       StorageService.saveTokens(updated);
+
+      // Keep the shared spot balances in sync so Wallet and P2P reflect the
+      // swap immediately instead of waiting for the next chain scan.
+      setOnChainBalances((prev) => {
+        const next = { ...prev };
+        if (next[fromToken.id] !== undefined) {
+          next[fromToken.id] = Math.max(0, next[fromToken.id] - parsedFrom);
+        }
+        if (next[toToken.id] !== undefined) {
+          next[toToken.id] = next[toToken.id] + outputNum;
+        }
+        StorageService.saveOnChainBalances(activeWallet.id, next);
+        return next;
+      });
 
       StorageService.addTransaction({
         id: `tx-swp-${Date.now()}`,
@@ -796,11 +827,11 @@ export const SwapView: React.FC<SwapViewProps> = ({
             <span>{fromPrice > 0 ? `≈ $${(parsedFrom * fromPrice).toFixed(2)} USD` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
-                Balance: <strong className="text-slate-200 font-mono">{fromToken.balance.toFixed(4)}</strong>
+                Balance: <strong className="text-slate-200 font-mono">{balanceOf(fromToken).toFixed(4)}</strong>
               </span>
               <button
                 type="button"
-                onClick={() => setFromAmount(fromToken.balance.toString())}
+                onClick={() => setFromAmount(balanceOf(fromToken).toString())}
                 className="text-amber-400 hover:underline font-semibold cursor-pointer"
               >
                 MAX
@@ -869,7 +900,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
             <span>{toPrice > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USD` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
-                Balance: <strong className="text-slate-200 font-mono">{toToken.balance.toFixed(4)}</strong>
+                Balance: <strong className="text-slate-200 font-mono">{balanceOf(toToken).toFixed(4)}</strong>
               </span>
               {swapConfig.allowCustomTokens && (
                 <button
@@ -963,14 +994,6 @@ export const SwapView: React.FC<SwapViewProps> = ({
           <div className="flex justify-between text-slate-400">
             <span>Liquidity Routing</span>
             <span className="text-slate-300">{swapConfig.routerName || 'Dcoine Multi-Hop Auto Router'}</span>
-          </div>
-          <div className="flex justify-between text-slate-400 pt-1 border-t border-slate-800/80">
-            <span>Router Contract</span>
-            <span className="font-mono text-[10px] text-slate-400">
-              {swapConfig.routerContractAddress
-                ? `${swapConfig.routerContractAddress.slice(0, 8)}...${swapConfig.routerContractAddress.slice(-6)}`
-                : '0x7a25...488D'}
-            </span>
           </div>
         </div>
 

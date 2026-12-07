@@ -44,6 +44,7 @@ import {
   hasInjectedEvm,
   hasTronLink,
   networkSupportsOnChainReads,
+  parseUnits,
   sendEvmNative,
   sendEvmToken,
   sendTronTransfer,
@@ -394,7 +395,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
   } | null>(null);
 
   // Automatic on-chain deposit scanning / real balance display.
-  const [onChainBalances, setOnChainBalances] = useState<Record<string, number>>({});
+  const [onChainBalances, setOnChainBalances] = useState<Record<string, number>>(() =>
+    StorageService.getOnChainBalances(activeWallet.id)
+  );
   const [scanningOnChain, setScanningOnChain] = useState(false);
   const [lastOnChainScan, setLastOnChainScan] = useState<number | null>(null);
   const [depositScanNotice, setDepositScanNotice] = useState<string | null>(null);
@@ -450,14 +453,39 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const dcoinBalance = dcoinToken?.balance || 0;
   const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && effectiveBalance(t) > 0);
 
-  // Only show coins the user actually holds. DCOIN stays visible in the native
-  // platform wallet; every other zero-balance chain variant is hidden.
-  const visibleTokens = tokens.filter((token) => {
-    const balance = effectiveBalance(token);
-    const locked = token.lockedBalance || 0;
-    if (token.id === 'dcoin') return activeWallet.isExternal ? balance > 0 : true;
-    return balance > 0 || locked > 0;
-  });
+  // Show every coin that was added to the wallet, including zero balances.
+  // When the same coin exists on several chains, only the chains that actually
+  // hold a balance are listed. If none of them hold anything, the coin appears
+  // once using the currently selected wallet chain (or its first variant).
+  const visibleTokens = (() => {
+    const bySymbol = new Map<string, TokenItem[]>();
+    for (const token of tokens) {
+      const key = token.symbol.toUpperCase();
+      const list = bySymbol.get(key);
+      if (list) list.push(token);
+      else bySymbol.set(key, [token]);
+    }
+
+    const rows: TokenItem[] = [];
+    for (const variants of bySymbol.values()) {
+      const held = variants.filter(
+        (token) => effectiveBalance(token) > 0 || (token.lockedBalance || 0) > 0
+      );
+      if (held.length > 0) {
+        rows.push(...held);
+        continue;
+      }
+      // External wallets only show DCOIN when they actually hold some.
+      if (variants[0].symbol.toUpperCase() === 'DCOIN' && activeWallet.isExternal) continue;
+      rows.push(variants.find((token) => token.network === activeNetwork.id) || variants[0]);
+    }
+
+    const rank = (token: TokenItem) => {
+      if (token.symbol.toUpperCase() === 'DCOIN') return 0;
+      return effectiveBalance(token) > 0 || (token.lockedBalance || 0) > 0 ? 1 : 2;
+    };
+    return rows.sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
+  })();
 
   /** Unique coin symbols so USDT variants on several chains appear once. */
   const coinSymbols = Array.from(new Set(tokens.map((t) => t.symbol)));
@@ -603,19 +631,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     return;
                   }
 
+                  // The platform ledger must mirror what the native vault really
+                  // holds. Compare the live chain balance with the ledger (in raw
+                  // units) instead of trusting a possibly stale checkpoint, so an
+                  // on-chain amount that was never credited is still detected.
                   let baseline: bigint;
-                  if (previous !== undefined) {
-                    try {
-                      baseline = BigInt(previous);
-                    } catch {
-                      baseline = onChain.raw;
+                  try {
+                    const ledgerRaw = parseUnits(token.balance || 0, token.decimals || 18);
+                    baseline = ledgerRaw < onChain.raw ? ledgerRaw : onChain.raw;
+                  } catch {
+                    if (previous === undefined) {
+                      baseline = token.balance <= 0 ? BigInt(0) : onChain.raw;
+                    } else {
+                      try {
+                        baseline = BigInt(previous);
+                      } catch {
+                        baseline = onChain.raw;
+                      }
+                      if (token.balance <= 0) baseline = BigInt(0);
                     }
-                  } else if (token.balance <= 0) {
-                    // No checkpoint and no ledger balance: this balance was
-                    // never credited (e.g. sent before the scanner existed).
-                    baseline = BigInt(0);
-                  } else {
-                    baseline = onChain.raw;
                   }
 
                   if (onChain.raw > baseline) {
@@ -659,6 +693,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
         }
 
         setOnChainBalances((prev) => ({ ...prev, ...mergedBalances }));
+        if (Object.keys(mergedBalances).length > 0) {
+          StorageService.saveOnChainBalances(activeWallet.id, mergedBalances);
+        }
         if (checkpointChanged) StorageService.saveChainCheckpoints(checkpoints);
 
         if (allCredits.length > 0) {
@@ -737,7 +774,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   // Never show balances from a previously selected wallet while the new one scans.
   useEffect(() => {
-    setOnChainBalances({});
+    setOnChainBalances(activeWallet ? StorageService.getOnChainBalances(activeWallet.id) : {});
   }, [activeWallet?.id]);
 
   // Auto-scan shortly after the wallet loads and then periodically.
@@ -782,6 +819,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const handleConfirmCreateWallet = () => {
     if (!createdSeed) return;
+    // A single non-custodial vault per account: never append a duplicate.
+    if (wallets.some((w) => !w.isExternal)) {
+      setShowCreateModal(false);
+      return;
+    }
 
     const newWallet: UserWallet = {
       id: `w-${Date.now()}`,
@@ -1806,13 +1848,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <span className="text-xs font-semibold">Withdraw</span>
           </button>
 
-          <button
-            onClick={handleStartCreateWallet}
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
+          <div
+            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-slate-400 cursor-default"
+            title="Each account has exactly one non-custodial Dcoine Vault. Connect a 3rd-party wallet to add another address."
           >
-            <Plus className="w-5 h-5 mb-1 text-slate-300" />
-            <span className="text-xs font-semibold">New Wallet</span>
-          </button>
+            <ShieldCheck className="w-5 h-5 mb-1 text-emerald-400/80" />
+            <span className="text-xs font-semibold">Single Vault</span>
+          </div>
 
           <button
             onClick={() => setShowConnectModal(true)}
@@ -2512,16 +2554,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
             {/* Bottom Actions */}
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 flex-shrink-0">
-              <button
-                onClick={() => {
-                  setShowSwitchModal(false);
-                  handleStartCreateWallet();
-                }}
-                className="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-4 h-4 text-amber-400" />
-                <span>+ Create Vault</span>
-              </button>
+              <div className="py-2.5 px-3 rounded-2xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-center justify-center gap-1.5 text-center">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>One vault per account</span>
+              </div>
 
               <button
                 onClick={() => {

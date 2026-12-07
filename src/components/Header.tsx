@@ -12,7 +12,6 @@ import {
 import { BlockchainNetwork, UserProfile, UserWallet } from '../types';
 import { NETWORKS } from '../services/storage';
 import { shortenAddress } from '../utils/crypto';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   user: UserProfile | null;
@@ -171,9 +170,6 @@ export const Header: React.FC<HeaderProps> = ({
               {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
           )}
-
-          {/* PWA Install */}
-          <PWAInstallButton compact={true} />
 
           {/* Network Switcher Dropdown */}
           <div className="relative flex-shrink-0">
