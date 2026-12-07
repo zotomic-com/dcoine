@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   WalletCards,
   Plus,
@@ -227,9 +227,14 @@ function generateSolanaAddress(): string {
   return generateBase58(44);
 }
 
+/** Stable per-token key shared with the server checkpoint table. */
+function tokenCheckpointKey(token: TokenItem): string {
+  return `${(token.contractAddress || 'native').toLowerCase()}:${token.symbol.toUpperCase()}`;
+}
+
 /** Stable key for the last on-chain balance we credited/tracked. */
 function depositCheckpointKey(walletId: string, networkId: string, token: TokenItem): string {
-  return `${walletId}:${networkId}:${(token.contractAddress || 'native').toLowerCase()}:${token.symbol.toUpperCase()}`;
+  return `${walletId}:${networkId}:${tokenCheckpointKey(token)}`;
 }
 
 type AddressFamily = 'evm' | 'solana' | 'tron';
@@ -387,6 +392,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
     explorerUrl?: string;
   } | null>(null);
 
+  // Automatic on-chain deposit scanning / real balance display.
+  const [onChainBalances, setOnChainBalances] = useState<Record<string, number>>({});
+  const [scanningOnChain, setScanningOnChain] = useState(false);
+  const [lastOnChainScan, setLastOnChainScan] = useState<number | null>(null);
+  const [depositScanNotice, setDepositScanNotice] = useState<string | null>(null);
+  const scanInFlightRef = useRef(false);
+  const remoteCheckpointsRef = useRef<Record<string, string> | null>(null);
+  const scanContextRef = useRef({ activeWallet, allNetworks, tokens, onUpdateTokens });
+  scanContextRef.current = { activeWallet, allNetworks, tokens, onUpdateTokens };
+
   // Withdraw Form state
   const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<string>('DCOIN');
   const [withdrawChain, setWithdrawChain] = useState<NetworkId>('dcoine');
@@ -484,30 +499,248 @@ export const WalletView: React.FC<WalletViewProps> = ({
     };
   }, [activeWallet?.id, activeWallet?.address, wallets.length]);
 
-  // Capture the on-chain balance before the user sends, so a later verification
-  // credits only the new deposit (not funds that were already there).
-  useEffect(() => {
-    if (!showDepositModal || !depositToken || !depositAddress) return;
-    if (depositNetwork.id === 'dcoine' || depositNetwork.id === 'solana') return;
-    if (!networkSupportsOnChainReads(depositNetwork)) return;
-    let cancelled = false;
-    (async () => {
+  /**
+   * Scan every supported chain for balance increases on this wallet and credit
+   * them to the platform ledger exactly once. Checkpoints are persisted both
+   * locally and on the server, so the same deposit can never be credited twice
+   * across browsers or devices.
+   */
+  const scanOnChainDeposits = useCallback(
+    async (reason: 'auto' | 'manual' | 'deposit' = 'auto') => {
+      const {
+        activeWallet,
+        allNetworks,
+        tokens,
+        onUpdateTokens,
+      } = scanContextRef.current;
+      if (scanInFlightRef.current || !activeWallet) return;
+
+      const user = StorageService.getUser();
+      const isPlatformWallet = !activeWallet.isExternal;
+      scanInFlightRef.current = true;
+      setScanningOnChain(true);
+
       try {
-        const onChain = await getTokenOnChainBalance(depositNetwork, depositToken, depositAddress);
-        if (cancelled) return;
-        const checkpoints = StorageService.getChainCheckpoints();
-        const key = depositCheckpointKey(activeWallet.id, depositNetwork.id, depositToken);
-        if (checkpoints[key] === undefined) {
-          checkpoints[key] = onChain.raw.toString();
-          StorageService.saveChainCheckpoints(checkpoints);
+        if (user && remoteCheckpointsRef.current === null) {
+          remoteCheckpointsRef.current =
+            (await ServerSync.fetchChainCheckpoints(user.id)) || {};
         }
-      } catch {}
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showDepositModal, depositCoin, depositChain, activeWallet.id, depositAddress]);
+        const remote = remoteCheckpointsRef.current || {};
+        const checkpoints: Record<string, string> = { ...StorageService.getChainCheckpoints() };
+        for (const [key, raw] of Object.entries(remote)) {
+          const existing = checkpoints[key];
+          if (existing === undefined) {
+            checkpoints[key] = raw;
+            continue;
+          }
+          try {
+            if (BigInt(raw) > BigInt(existing)) checkpoints[key] = raw;
+          } catch {}
+        }
+
+        type DetectedCredit = {
+          tokenId: string;
+          symbol: string;
+          decimals: number;
+          priceUsd: number;
+          amount: number;
+          networkId: string;
+          address: string;
+        };
+
+        const targets = allNetworks.filter(
+          (network) =>
+            network.id !== 'dcoine' &&
+            network.id !== 'solana' &&
+            networkSupportsOnChainReads(network) &&
+            isValidChainAddress(walletAddressForNetwork(activeWallet, network), network)
+        );
+
+        const results = await Promise.all(
+          targets.map(async (network) => {
+            const address = walletAddressForNetwork(activeWallet, network);
+            const networkTokens = tokens.filter(
+              (token) => token.network === network.id && token.symbol.toUpperCase() !== 'DCOIN'
+            );
+            const balances: Record<string, number> = {};
+            const credits: DetectedCredit[] = [];
+            const updates: Record<string, string> = {};
+
+            await Promise.all(
+              networkTokens.map(async (token) => {
+                try {
+                  const onChain = await getTokenOnChainBalance(network, token, address);
+                  balances[token.id] = onChain.formatted;
+
+                  const key = depositCheckpointKey(activeWallet.id, network.id, token);
+                  const previous = checkpoints[key];
+
+                  // Connected / watch-only wallets are display-only: never move
+                  // their on-chain holdings into the platform ledger.
+                  if (!isPlatformWallet) {
+                    if (previous === undefined || previous !== onChain.raw.toString()) {
+                      updates[key] = onChain.raw.toString();
+                    }
+                    return;
+                  }
+
+                  let baseline: bigint;
+                  if (previous !== undefined) {
+                    try {
+                      baseline = BigInt(previous);
+                    } catch {
+                      baseline = onChain.raw;
+                    }
+                  } else if (token.balance <= 0) {
+                    // No checkpoint and no ledger balance: this balance was
+                    // never credited (e.g. sent before the scanner existed).
+                    baseline = BigInt(0);
+                  } else {
+                    baseline = onChain.raw;
+                  }
+
+                  if (onChain.raw > baseline) {
+                    const amount = formatUnits(onChain.raw - baseline, token.decimals || 18);
+                    if (amount > 0) {
+                      credits.push({
+                        tokenId: token.id,
+                        symbol: token.symbol,
+                        decimals: token.decimals || 18,
+                        priceUsd: token.priceUsd,
+                        amount,
+                        networkId: network.id,
+                        address,
+                      });
+                    }
+                    updates[key] = onChain.raw.toString();
+                  } else if (onChain.raw < baseline || previous === undefined) {
+                    // Withdrawal / external spend, or a first-time zero balance:
+                    // move the checkpoint without crediting anything.
+                    updates[key] = onChain.raw.toString();
+                  }
+                } catch {
+                  // RPC or token read failed — keep the checkpoint untouched and
+                  // try again on the next scan.
+                }
+              })
+            );
+
+            return { balances, credits, updates };
+          })
+        );
+
+        let checkpointChanged = false;
+        let allCredits: DetectedCredit[] = [];
+        const mergedBalances: Record<string, number> = {};
+        for (const result of results) {
+          Object.assign(mergedBalances, result.balances);
+          Object.assign(checkpoints, result.updates);
+          if (Object.keys(result.updates).length > 0) checkpointChanged = true;
+          allCredits = allCredits.concat(result.credits);
+        }
+
+        setOnChainBalances((prev) => ({ ...prev, ...mergedBalances }));
+        if (checkpointChanged) StorageService.saveChainCheckpoints(checkpoints);
+
+        if (allCredits.length > 0) {
+          let updatedTokens = tokens;
+          for (const credit of allCredits) {
+            updatedTokens = updatedTokens.map((token) =>
+              token.id === credit.tokenId
+                ? {
+                    ...token,
+                    balance: parseFloat((token.balance + credit.amount).toFixed(8)),
+                  }
+                : token
+            );
+          }
+          onUpdateTokens(updatedTokens);
+          StorageService.saveTokens(updatedTokens);
+
+          for (const credit of allCredits) {
+            const hash = `deposit:${credit.networkId}:${Date.now()}`;
+            const tx: TransactionRecord = {
+              id: `tx-dp-${credit.networkId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              type: 'deposit',
+              symbol: credit.symbol,
+              amount: credit.amount,
+              fiatValue:
+                credit.priceUsd > 0 ? credit.amount * credit.priceUsd : undefined,
+              network: credit.networkId,
+              hash,
+              from: 'on-chain',
+              to: credit.address,
+              status: 'completed',
+              timestamp: Date.now(),
+              fee: 0,
+              chain: credit.networkId,
+              note: 'Auto-detected on-chain deposit',
+            };
+            StorageService.addTransaction(tx);
+          }
+          setTxHistory(StorageService.getTransactions());
+
+          const summary = allCredits
+            .map((credit) => `${credit.amount} ${credit.symbol}`)
+            .join(', ');
+          setDepositScanNotice(`Detected and credited ${summary} from the blockchain.`);
+          StorageService.logActivity(
+            'deposit',
+            `Auto-credited on-chain deposit: ${summary}`,
+            { credits: allCredits, walletId: activeWallet.id }
+          );
+        } else if (reason === 'manual') {
+          setDepositScanNotice('No new on-chain deposits found.');
+        }
+
+        if (user) {
+          for (const [key, raw] of Object.entries(checkpoints)) {
+            const [walletId, networkId, ...rest] = key.split(':');
+            if (walletId !== activeWallet.id || rest.length === 0) continue;
+            void ServerSync.pushChainCheckpoint(
+              user.id,
+              walletId,
+              networkId,
+              rest.join(':'),
+              raw
+            );
+          }
+        }
+
+        setLastOnChainScan(Date.now());
+      } finally {
+        scanInFlightRef.current = false;
+        setScanningOnChain(false);
+      }
+    },
+    []
+  );
+
+  // Auto-scan shortly after the wallet loads and then periodically.
+  useEffect(() => {
+    if (!activeWallet) return;
+    const timer = window.setTimeout(() => {
+      void scanOnChainDeposits('auto');
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [activeWallet?.id, scanOnChainDeposits]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      void scanOnChainDeposits('auto');
+    }, 120000);
+    return () => window.clearInterval(interval);
+  }, [scanOnChainDeposits]);
+
+  // Opening the deposit modal must check the chain immediately: the user may
+  // already have sent funds before a checkpoint existed.
+  useEffect(() => {
+    if (!showDepositModal) return;
+    const timer = window.setTimeout(() => {
+      void scanOnChainDeposits('deposit');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [showDepositModal, scanOnChainDeposits]);
 
   const handleCopyAddress = (addr: string) => {
     navigator.clipboard.writeText(addr);
@@ -568,23 +801,49 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setIsConnectingWallet(false);
 
       if (result.success && result.address) {
-        const newWallet: UserWallet = {
-          id: `w-${providerId.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}`,
-          name: `${finalName} (Authorized)`,
-          address: result.address,
-          isExternal: true,
-          provider: providerId,
-          network: activeNetwork.id,
-          isAuthorized: true,
-          createdAt: Date.now(),
-        };
-        const updated = [...wallets, newWallet];
+        const chainIdNum = result.chainId ? parseInt(result.chainId, 16) : NaN;
+        const matchingNetwork = Number.isFinite(chainIdNum)
+          ? allNetworks.find((n) => n.chainId === chainIdNum)
+          : undefined;
+
+        // Reconnecting the same address should restore the existing wallet
+        // instead of creating a duplicate every time.
+        const existing = wallets.find(
+          (w) => w.isExternal && w.address.toLowerCase() === result.address!.toLowerCase()
+        );
+
+        const connectedWallet: UserWallet = existing
+          ? {
+              ...existing,
+              provider: providerId,
+              isAuthorized: true,
+              network: matchingNetwork?.id || existing.network,
+            }
+          : {
+              id: `w-${providerId.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}`,
+              name: `${finalName} (Authorized)`,
+              address: result.address,
+              isExternal: true,
+              provider: providerId,
+              network: matchingNetwork?.id || activeNetwork.id,
+              isAuthorized: true,
+              createdAt: Date.now(),
+            };
+
+        const updated = existing
+          ? wallets.map((w) => (w.id === existing.id ? connectedWallet : w))
+          : [...wallets, connectedWallet];
         onUpdateWallets(updated);
         StorageService.saveWallets(updated);
-        onSelectWallet(newWallet);
+        onSelectWallet(connectedWallet);
+        // Follow the wallet's active chain so its coins are visible right away.
+        if (matchingNetwork) onSelectNetwork(matchingNetwork);
         setShowConnectModal(false);
         setWalletSearchQuery('');
         setWalletCategoryFilter('all');
+        setDepositScanNotice(
+          `${finalName} connected. Loading its on-chain coins…`
+        );
         confetti({
           particleCount: 60,
           spread: 70,
@@ -1191,9 +1450,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
         const delta = onChain.raw - BigInt(previous);
         if (delta <= BigInt(0)) {
           throw new Error(
-            `No new on-chain ${depositToken.symbol} deposit detected yet at ${shortenAddress(
+            `No new on-chain ${depositToken.symbol} deposit detected at ${shortenAddress(
               depositAddress
-            )}. Wait for network confirmation and retry, or paste the transaction hash.`
+            )}. Deposits are credited automatically within about a minute of confirmation — check your holdings above. You can also paste the transaction hash to verify instantly.`
           );
         }
 
@@ -1397,9 +1656,21 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold text-white tracking-tight">{activeWallet.name}</h1>
                 {activeWallet.isExternal && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                    {activeWallet.provider?.toUpperCase()}
-                  </span>
+                  <>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                      {activeWallet.provider?.toUpperCase()}
+                    </span>
+                    {activeWallet.isAuthorized ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Connected
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                        Watch-only
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono mt-0.5">
@@ -1416,6 +1687,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <button
+              onClick={() => void scanOnChainDeposits('manual')}
+              disabled={scanningOnChain}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 text-xs text-slate-200 transition cursor-pointer disabled:opacity-60"
+              title={
+                lastOnChainScan
+                  ? `Last scanned ${new Date(lastOnChainScan).toLocaleTimeString()}`
+                  : 'Scan chains for deposits'
+              }
+            >
+              {scanningOnChain ? (
+                <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin flex-shrink-0" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+              )}
+              <span className="hidden sm:inline">{scanningOnChain ? 'Scanning' : 'Scan'}</span>
+            </button>
             <button
               onClick={() => setShowSwitchModal(true)}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-xs text-slate-200 transition cursor-pointer"
@@ -1462,6 +1750,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
             {' · '}
             <span className="text-slate-500">DCOIN unlisted — no USD rate until minting &amp; launch</span>
           </p>
+          {lastOnChainScan && (
+            <p className="text-[11px] text-slate-500 mt-1">
+              On-chain balances scanned {new Date(lastOnChainScan).toLocaleTimeString()}
+            </p>
+          )}
         </div>
 
         {/* Action Buttons Row */}
@@ -1498,6 +1791,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <span className="text-xs font-semibold">Connect 3P</span>
           </button>
         </div>
+
+        {depositScanNotice && (
+          <div className="mt-4 flex items-start gap-2 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
+            <Check className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <span className="flex-1">{depositScanNotice}</span>
+            <button
+              onClick={() => setDepositScanNotice(null)}
+              className="text-emerald-400/70 hover:text-emerald-300"
+              aria-label="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Asset List & Coin Management */}
@@ -1529,7 +1836,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
         {/* Token Table / Cards */}
         <div className="space-y-2">
           {tokens.map((token) => {
-            const tokenValueUsd = token.balance * token.priceUsd;
+            const chainBalance = onChainBalances[token.id];
+            // Connected wallets are display-only: their real chain balance is
+            // what the user holds, not the platform ledger.
+            const showChainAsPrimary =
+              activeWallet.isExternal && chainBalance !== undefined;
+            const primaryBalance = showChainAsPrimary ? chainBalance : token.balance;
+            const tokenValueUsd = primaryBalance * token.priceUsd;
             return (
               <div
                 key={token.id}
@@ -1577,15 +1890,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                 <div className="text-right">
                   <div className="text-sm font-mono font-bold text-white">
-                    {token.balance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
+                    {primaryBalance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
                   </div>
                   <div className="text-xs text-slate-400 font-mono">
-                    {token.id === 'dcoin'
+                    {showChainAsPrimary
+                      ? 'on-chain · display only'
+                      : token.id === 'dcoin'
                       ? 'DC · no USD rate'
                       : token.priceUsd > 0
                       ? `≈ $${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                       : '—'}
                   </div>
+                  {!showChainAsPrimary && chainBalance !== undefined && (
+                    <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
+                      On-chain: {chainBalance.toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                    </div>
+                  )}
                   {(token.lockedBalance || 0) > 0 && (
                     <div className="text-[10px] text-amber-400 font-mono flex items-center justify-end gap-1 mt-0.5" title="Mined DCOIN locked in native platform wallet">
                       <Lock className="w-2.5 h-2.5" />

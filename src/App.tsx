@@ -133,8 +133,12 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     try {
-      const provider = new URLSearchParams(window.location.search).get('connect');
-      if (provider) {
+      const params = new URLSearchParams(window.location.search);
+      let pending: string | null = null;
+      try {
+        pending = sessionStorage.getItem('dcoine_pending_wallet_connect');
+      } catch {}
+      if (params.get('connect') || pending) {
         setIsAdminMode(false);
         setCurrentTab('wallet');
       }

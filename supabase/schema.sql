@@ -91,6 +91,11 @@ create index if not exists idx_wallets_user_id on public.wallets(user_id);
 create index if not exists idx_wallets_address on public.wallets(address);
 create index if not exists idx_wallets_network on public.wallets(network);
 
+-- Connection state for third-party wallets (MetaMask/Trust/...). Persisted so the
+-- "Connected" badge survives a reload and other devices.
+alter table public.wallets add column if not exists is_authorized boolean not null default false;
+alter table public.wallets add column if not exists chain_addresses jsonb default '{}'::jsonb;
+
 -- ==============================================================================
 -- 4. TOKENS & COINS (System Supported Assets, Balances & DEX Swap Catalog)
 -- ==============================================================================
@@ -1371,6 +1376,33 @@ grant select, insert, update, delete on
 to authenticated;
 
 grant select on public.platform_token_stats to anon, authenticated;
+
+-- ------------------------------------------------------------------------------
+-- On-chain deposit checkpoints
+-- Stores the last on-chain raw balance credited per wallet/network/token so a
+-- deposit is credited exactly once, even across browsers and devices.
+-- ------------------------------------------------------------------------------
+create table if not exists public.chain_deposit_checkpoints (
+    user_id text not null references public.profiles(id) on delete cascade,
+    wallet_id text not null,
+    network text not null,
+    token_key text not null,
+    raw_balance text not null default '0',
+    updated_at timestamptz not null default now(),
+    primary key (wallet_id, network, token_key)
+);
+
+create index if not exists idx_chain_checkpoints_user on public.chain_deposit_checkpoints(user_id);
+
+alter table public.chain_deposit_checkpoints enable row level security;
+
+drop policy if exists "Users manage own chain checkpoints" on public.chain_deposit_checkpoints;
+create policy "Users manage own chain checkpoints" on public.chain_deposit_checkpoints for all
+    using (auth.uid()::text = user_id)
+    with check (auth.uid()::text = user_id);
+
+grant select, insert, update, delete on public.chain_deposit_checkpoints to authenticated;
+grant all on public.chain_deposit_checkpoints to service_role;
 
 -- ------------------------------------------------------------------------------
 -- Global frontend ad configuration (single row, public read, admin write)

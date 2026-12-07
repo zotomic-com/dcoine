@@ -71,6 +71,7 @@ interface WalletRow {
   provider: string;
   created_at: string;
   chain_addresses?: Record<string, string> | null;
+  is_authorized?: boolean | null;
 }
 
 interface MiningRow {
@@ -238,6 +239,7 @@ export const ServerSync = {
           locked_balance: w.lockedBalance ?? 0,
           provider: w.provider || 'internal',
           chain_addresses: w.chainAddresses || {},
+          is_authorized: Boolean(w.isAuthorized),
           created_at: toIso(w.createdAt) || new Date().toISOString(),
         })),
         { onConflict: 'id' }
@@ -280,6 +282,53 @@ export const ServerSync = {
           updated_at: new Date().toISOString(),
         })),
         { onConflict: 'user_id,token_id' }
+      );
+    } catch {}
+  },
+
+  /** Server-side deposit checkpoints, keyed as walletId:network:tokenKey. */
+  async fetchChainCheckpoints(userId: string): Promise<Record<string, string> | null> {
+    if (!this.canSync(userId)) return null;
+    try {
+      const { data, error } = await supabase!
+        .from('chain_deposit_checkpoints')
+        .select('wallet_id,network,token_key,raw_balance')
+        .eq('user_id', userId);
+      if (error || !data) return null;
+      const out: Record<string, string> = {};
+      for (const row of data as Array<{
+        wallet_id: string;
+        network: string;
+        token_key: string;
+        raw_balance: string;
+      }>) {
+        out[`${row.wallet_id}:${row.network}:${row.token_key}`] = String(row.raw_balance);
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  },
+
+  async pushChainCheckpoint(
+    userId: string,
+    walletId: string,
+    network: string,
+    tokenKey: string,
+    raw: string
+  ): Promise<void> {
+    if (!this.canSync(userId)) return;
+    try {
+      await supabase!.from('chain_deposit_checkpoints').upsert(
+        {
+          user_id: userId,
+          wallet_id: walletId,
+          network,
+          token_key: tokenKey,
+          raw_balance: raw,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'wallet_id,network,token_key' }
       );
     } catch {}
   },
@@ -1028,6 +1077,7 @@ function rowToWallet(row: WalletRow): UserWallet {
     provider: row.provider,
     createdAt: fromIso(row.created_at) || Date.now(),
     chainAddresses: row.chain_addresses || undefined,
+    isAuthorized: Boolean(row.is_authorized),
   };
 }
 
