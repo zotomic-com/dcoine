@@ -226,28 +226,30 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
-          {/* Wallet Address Badge */}
-          <button
-            onClick={onOpenWalletModal}
-            className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-full bg-gradient-to-r from-slate-900 to-slate-800 border border-slate-700/80 hover:border-amber-500/50 text-[11px] sm:text-xs font-mono text-amber-300 transition shadow-sm flex-shrink-0 whitespace-nowrap cursor-pointer"
-            title="Click to view wallet details"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0"></span>
-            <span className="sm:hidden">{shortenAddress(activeWallet?.address || '0x0000', 2)}</span>
-            <span className="hidden sm:inline">{shortenAddress(activeWallet?.address || '0x0000', 4)}</span>
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCopy();
-              }}
-              className="p-0.5 hover:text-white text-slate-400 flex-shrink-0 transition"
-              title="Copy Address"
-              role="button"
-              tabIndex={0}
+          {/* Wallet Address Badge — account holders only */}
+          {user && (
+            <button
+              onClick={onOpenWalletModal}
+              className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-full bg-gradient-to-r from-slate-900 to-slate-800 border border-slate-700/80 hover:border-amber-500/50 text-[11px] sm:text-xs font-mono text-amber-300 transition shadow-sm flex-shrink-0 whitespace-nowrap cursor-pointer"
+              title="Click to view wallet details"
             >
-              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            </span>
-          </button>
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0"></span>
+              <span className="sm:hidden">{shortenAddress(activeWallet?.address || '0x0000', 2)}</span>
+              <span className="hidden sm:inline">{shortenAddress(activeWallet?.address || '0x0000', 4)}</span>
+              <span
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCopy();
+                }}
+                className="p-0.5 hover:text-white text-slate-400 flex-shrink-0 transition"
+                title="Copy Address"
+                role="button"
+                tabIndex={0}
+              >
+                {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </span>
+            </button>
+          )}
 
           {/* Notification Center Trigger */}
           {onOpenNotifications && (

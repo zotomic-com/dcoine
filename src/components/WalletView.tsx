@@ -55,6 +55,7 @@ import { Web3WalletService, PROVIDER_DOWNLOAD_URLS, buildWalletDeepLink, isMobil
 import { QRScannerModal } from './QRScannerModal';
 import { CoinIcon } from './CoinIcon';
 import { resolveTokenIcon } from '../services/tokenIcons';
+import { friendlyError } from '../utils/friendlyError';
 
 export interface WalletProviderDef {
   id: string;
@@ -434,11 +435,26 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [txHistory, setTxHistory] = useState<TransactionRecord[]>(() => StorageService.getTransactions());
   const [historyFilter, setHistoryFilter] = useState<'all' | 'deposit' | 'withdraw' | 'mine' | 'swap'>('all');
 
-  // Calculate total fiat balance (DCOIN has no price until listing, so this is real non-DC value)
-  const totalBalanceUsd = tokens.reduce((sum, token) => sum + token.balance * token.priceUsd, 0);
+  // The real on-chain balance is the primary balance whenever it is available;
+  // the platform ledger is only a fallback until the first scan completes.
+  const effectiveBalance = (token: TokenItem): number => {
+    const chainBalance = onChainBalances[token.id];
+    return chainBalance !== undefined ? chainBalance : token.balance;
+  };
+
+  const totalBalanceUsd = tokens.reduce((sum, token) => sum + effectiveBalance(token) * token.priceUsd, 0);
   const dcoinToken = tokens.find((t) => t.id === 'dcoin');
   const dcoinBalance = dcoinToken?.balance || 0;
-  const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && t.balance > 0);
+  const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && effectiveBalance(t) > 0);
+
+  // Only show coins the user actually holds. DCOIN stays visible in the native
+  // platform wallet; every other zero-balance chain variant is hidden.
+  const visibleTokens = tokens.filter((token) => {
+    const balance = effectiveBalance(token);
+    const locked = token.lockedBalance || 0;
+    if (token.id === 'dcoin') return activeWallet.isExternal ? balance + locked > 0 : true;
+    return balance > 0 || locked > 0;
+  });
 
   /** Unique coin symbols so USDT variants on several chains appear once. */
   const coinSymbols = Array.from(new Set(tokens.map((t) => t.symbol)));
@@ -716,6 +732,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
     []
   );
 
+  // Never show balances from a previously selected wallet while the new one scans.
+  useEffect(() => {
+    setOnChainBalances({});
+  }, [activeWallet?.id]);
+
   // Auto-scan shortly after the wallet loads and then periodically.
   useEffect(() => {
     if (!activeWallet) return;
@@ -877,11 +898,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
           providerId,
         });
       } else {
-        setConnectWalletError(result.error || 'Connection authorization declined in wallet.');
+        setConnectWalletError(friendlyError(result.error, 'Connection authorization declined in wallet.'));
       }
     } catch (err: any) {
       setIsConnectingWallet(false);
-      setConnectWalletError(err?.message || 'Failed to authorize wallet connection.');
+      setConnectWalletError(friendlyError(err, 'Failed to connect that wallet. Please try again.'));
     }
   };
 
@@ -1141,7 +1162,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setTxHistory(StorageService.getTransactions());
 
       alert(
-        `✓ TRANSFER SUBMITTED TO SECURE QUEUE!\n\nYour transfer of ${amountNum.toLocaleString()} DC Coin has passed 2FA and 60% migration verification.\nCryptographic Ledger Receipt: ${pendingReq.ledgerHash.slice(0, 16)}...\n\nYour transfer is now in the Admin Confirmation Queue awaiting review.`
+        `✓ TRANSFER SUBMITTED\n\nYour transfer of ${amountNum.toLocaleString()} DC Coin has been submitted.\nReceipt: ${pendingReq.ledgerHash.slice(0, 16)}...\n\nYour transfer is pending confirmation.`
       );
       setShowWithdrawModal(false);
       setWithdrawAmount('');
@@ -1306,7 +1327,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       );
     } catch (err) {
       setIsSubmittingWithdraw(false);
-      setWithdrawError(err instanceof Error ? err.message : String(err));
+      setWithdrawError(friendlyError(err, 'Could not complete this withdrawal. Please try again.'));
     }
   };
 
@@ -1510,7 +1531,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       });
       setDepositSubmitted(true);
     } catch (err) {
-      setDepositError(err instanceof Error ? err.message : String(err));
+      setDepositError(friendlyError(err, 'Could not verify this deposit. Please try again.'));
     } finally {
       setVerifyingDeposit(false);
     }
@@ -1725,35 +1746,42 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
         </div>
 
-        {/* Balance Display — DC only, no conversion rate before listing */}
+        {/* Balance Display */}
         <div className="mt-5">
-          <span className="text-xs text-slate-400 font-medium block">DCOIN Balance</span>
-          <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-            <span className="text-3xl sm:text-4xl font-extrabold text-amber-300 font-mono tracking-tight">
-              {dcoinBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <span className="text-base font-bold text-amber-400/80 ml-1.5">DC</span>
-            </span>
-            {nonDcTokens.length > 0 && (
-              <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                ≈ ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in coins
-              </span>
-            )}
-          </div>
-          {(dcoinToken?.lockedBalance || 0) > 0 && (
-            <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
-              <Lock className="w-3 h-3" />
-              {(dcoinToken?.lockedBalance || 0).toFixed(2)} DC Mined Locked in native wallet
-            </p>
-          )}
-          <p className="text-xs text-slate-400 mt-1">
-            Connected via <span className="text-amber-400 font-semibold">{activeNetwork.name}</span>
-            {' · '}
-            <span className="text-slate-500">DCOIN unlisted — no USD rate until minting &amp; launch</span>
-          </p>
-          {lastOnChainScan && (
-            <p className="text-[11px] text-slate-500 mt-1">
-              On-chain balances scanned {new Date(lastOnChainScan).toLocaleTimeString()}
-            </p>
+          {activeWallet.isExternal ? (
+            <>
+              <span className="text-xs text-slate-400 font-medium block">On-chain Value</span>
+              <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                <span className="text-3xl sm:text-4xl font-extrabold text-amber-300 font-mono tracking-tight">
+                  ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <span className="text-base font-bold text-amber-400/80 ml-1.5">USD</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {visibleTokens.length} {visibleTokens.length === 1 ? 'asset' : 'assets'} detected on this wallet
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="text-xs text-slate-400 font-medium block">DCOIN Balance</span>
+              <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                <span className="text-3xl sm:text-4xl font-extrabold text-amber-300 font-mono tracking-tight">
+                  {dcoinBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <span className="text-base font-bold text-amber-400/80 ml-1.5">DC</span>
+                </span>
+                {nonDcTokens.length > 0 && (
+                  <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                    ≈ ${totalBalanceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} in coins
+                  </span>
+                )}
+              </div>
+              {(dcoinToken?.lockedBalance || 0) > 0 && (
+                <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  {(dcoinToken?.lockedBalance || 0).toFixed(2)} DC Mined Locked in native wallet
+                </p>
+              )}
+            </>
           )}
         </div>
 
@@ -1835,87 +1863,81 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
         {/* Token Table / Cards */}
         <div className="space-y-2">
-          {tokens.map((token) => {
-            const chainBalance = onChainBalances[token.id];
-            // Connected wallets are display-only: their real chain balance is
-            // what the user holds, not the platform ledger.
-            const showChainAsPrimary =
-              activeWallet.isExternal && chainBalance !== undefined;
-            const primaryBalance = showChainAsPrimary ? chainBalance : token.balance;
-            const tokenValueUsd = primaryBalance * token.priceUsd;
-            return (
-              <div
-                key={token.id}
-                className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <CoinIcon
-                    symbol={token.symbol}
-                    network={token.network}
-                    iconUrl={token.iconUrl}
-                    contractAddress={token.contractAddress}
-                  />
+          {visibleTokens.length === 0 ? (
+            <p className="text-center py-6 text-xs text-slate-500">No assets found in this wallet yet.</p>
+          ) : (
+            visibleTokens.map((token) => {
+              const balance = effectiveBalance(token);
+              const tokenValueUsd = balance * token.priceUsd;
+              const chainName =
+                allNetworks.find((network) => network.id === token.network)?.name || token.network;
+              return (
+                <div
+                  key={token.id}
+                  className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 hover:border-slate-700 transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <CoinIcon
+                      symbol={token.symbol}
+                      network={token.network}
+                      iconUrl={token.iconUrl}
+                      contractAddress={token.contractAddress}
+                    />
 
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-white">{token.symbol}</span>
-                      {token.isCustom && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400">Custom</span>
-                      )}
-                      {token.listingStatus === 'coming_soon' && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/30">Coming soon</span>
-                      )}
-                      {token.listingStatus === 'delisted' && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400 border border-slate-700">Delisted</span>
-                      )}
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-white">{token.symbol}</span>
+                        {token.isCustom && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400">Custom</span>
+                        )}
+                        {token.listingStatus === 'coming_soon' && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/30">Coming soon</span>
+                        )}
+                        {token.listingStatus === 'delisted' && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-400 border border-slate-700">Delisted</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Layers className="w-3 h-3 flex-shrink-0" />
+                          {chainName}
+                        </span>
+                        {token.id !== 'dcoin' && token.priceUsd > 0 && (
+                          <>
+                            <span className="text-slate-300">
+                              ${token.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}
+                            </span>
+                            <span className={token.change24h >= 0 ? 'text-emerald-400 font-medium' : 'text-rose-400 font-medium'}>
+                              {token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-400">
-                      {token.id === 'dcoin' ? (
-                        <span className="text-amber-400 font-semibold">Not listed · pre-launch</span>
-                      ) : token.priceUsd > 0 ? (
-                        <>
-                          <span className="text-slate-300">
-                            ${token.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 6 })}
-                          </span>
-                          <span className={token.change24h >= 0 ? 'text-emerald-400 font-medium' : 'text-rose-400 font-medium'}>
-                            {token.change24h >= 0 ? '+' : ''}{token.change24h.toFixed(2)}%
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-slate-500">Price unavailable</span>
-                      )}
+                  </div>
+
+                  <div className="text-right">
+                    <div className="text-sm font-mono font-bold text-white">
+                      {balance.toLocaleString('en-US', { maximumFractionDigits: 6 })}
                     </div>
+                    {token.id === 'dcoin' ? (
+                      <div className="text-[11px] text-slate-500 font-mono">DC</div>
+                    ) : token.priceUsd > 0 ? (
+                      <div className="text-xs text-slate-400 font-mono">
+                        ≈ ${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </div>
+                    ) : null}
+                    {(token.lockedBalance || 0) > 0 && (
+                      <div className="text-[10px] text-amber-400 font-mono flex items-center justify-end gap-1 mt-0.5" title="Mined DCOIN locked in native platform wallet">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{(token.lockedBalance || 0).toFixed(2)} Locked Mined</span>
+                      </div>
+                    )}
                   </div>
                 </div>
-
-                <div className="text-right">
-                  <div className="text-sm font-mono font-bold text-white">
-                    {primaryBalance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono">
-                    {showChainAsPrimary
-                      ? 'on-chain · display only'
-                      : token.id === 'dcoin'
-                      ? 'DC · no USD rate'
-                      : token.priceUsd > 0
-                      ? `≈ $${tokenValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                      : '—'}
-                  </div>
-                  {!showChainAsPrimary && chainBalance !== undefined && (
-                    <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
-                      On-chain: {chainBalance.toLocaleString('en-US', { maximumFractionDigits: 6 })}
-                    </div>
-                  )}
-                  {(token.lockedBalance || 0) > 0 && (
-                    <div className="text-[10px] text-amber-400 font-mono flex items-center justify-end gap-1 mt-0.5" title="Mined DCOIN locked in native platform wallet">
-                      <Lock className="w-2.5 h-2.5" />
-                      <span>{(token.lockedBalance || 0).toFixed(2)} Locked Mined</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
 

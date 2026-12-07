@@ -38,6 +38,7 @@ import { MiningSession, TokenItem, TransactionRecord, UserProfile, UserWallet } 
 import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
 import { shortenAddress, verifyTwoFactorCode } from '../utils/crypto';
+import { friendlyError } from '../utils/friendlyError';
 import confetti from 'canvas-confetti';
 
 interface DashboardViewProps {
@@ -184,7 +185,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     const result = await UserSession.changePassword(currentPassword, newPassword);
     if (!result.success) {
-      setPasswordChangeError(result.error || 'Could not change your password.');
+      setPasswordChangeError(friendlyError(result.error, 'Could not change your password.'));
       return;
     }
 
@@ -208,7 +209,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setDeletingAccount(false);
 
     if (!result.success) {
-      setDeleteAccountError(result.error || 'Account deletion failed. Please try again.');
+      setDeleteAccountError(friendlyError(result.error, 'Account deletion failed. Please try again.'));
       return;
     }
 
@@ -332,9 +333,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-1 max-w-md">
-              DCOIN is pre-launch and not listed — no USD rate is shown until coin minting &amp; public launch.
-            </p>
 
             {/* Real non-DC coin balances with live market prices */}
             {nonDcTokens.length > 0 && (
@@ -406,20 +404,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* DCOIN Market Status — no fabricated valuation before minting/listing */}
+      {/* DCOIN overview */}
       <div className="rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-xl space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30">
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-white">DCOIN Market Status</h2>
-            <p className="text-xs text-slate-400">Native coin pricing &amp; launch information</p>
+            <h2 className="text-base font-bold text-white">DCOIN Overview</h2>
+            <p className="text-xs text-slate-400">Your native coin at a glance</p>
           </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/90 leading-relaxed">
-          <strong className="text-amber-300">Pre-launch:</strong> DCOIN is not yet listed on any exchange, so there is no fixed conversion rate. Its market value will be determined by coin minting and the public launch.
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

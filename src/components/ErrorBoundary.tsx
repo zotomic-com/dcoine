@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { friendlyError } from '../utils/friendlyError';
 
 interface Props {
   children: ReactNode;
@@ -43,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <div>
               <h2 className="text-lg font-bold text-white">Something went wrong</h2>
               <p className="text-xs text-slate-400 mt-1">
-                {this.state.error?.message || 'An unexpected rendering error occurred.'}
+                {friendlyError(this.state.error, 'An unexpected rendering error occurred.')}
               </p>
             </div>
             <button

@@ -12,6 +12,7 @@ import {
 import { KycApplication, UserProfile } from '../types';
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
+import { friendlyError } from '../utils/friendlyError';
 
 interface KycVerificationModalProps {
   user: UserProfile;
@@ -93,7 +94,7 @@ export const KycVerificationModal: React.FC<KycVerificationModalProps> = ({
       setError(null);
       setter(await compressImage(file));
     } catch (err: any) {
-      setError(err?.message || 'Could not process that image.');
+      setError(friendlyError(err, 'Could not process that image. Please try again.'));
     }
   };
 
@@ -133,7 +134,7 @@ export const KycVerificationModal: React.FC<KycVerificationModalProps> = ({
       if (updatedUser) onUpdated(updatedUser);
       setSubmitted(true);
     } catch (err: any) {
-      setError(err?.message || 'Could not submit your verification. Please try again.');
+      setError(friendlyError(err, 'Could not submit your verification. Please try again.'));
     } finally {
       setBusy(false);
     }

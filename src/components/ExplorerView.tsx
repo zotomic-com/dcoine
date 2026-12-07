@@ -224,8 +224,7 @@ export const ExplorerView: React.FC = () => {
           type: 'tx',
           hash: query,
           details: {},
-          note:
-            'No transaction with this hash exists in your account history. The public DCOIN chain indexer is not live until mainnet launch.',
+          note: 'We could not find a transaction with this hash.',
         });
         return;
       }
@@ -278,8 +277,7 @@ export const ExplorerView: React.FC = () => {
         type: 'block',
         hash: `Block #${query}`,
         details: {},
-        note:
-          'Block indexing is not available yet. DCOIN mainnet is pre-launch — block records will appear here once the public indexer is live.',
+        note: 'Block details will be available soon.',
       });
       return;
     }

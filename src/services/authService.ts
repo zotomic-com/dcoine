@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { friendlyError } from '../utils/friendlyError';
 
 export interface SignUpMetadata {
   username: string;
@@ -24,7 +25,7 @@ export const AuthService = {
   },
 
   async signUp(email: string, password: string, meta: SignUpMetadata): Promise<AuthResult> {
-    if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+    if (!supabase) return { success: false, error: 'Sign up is temporarily unavailable. Please try again shortly.' };
     try {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim().toLowerCase(),
@@ -37,7 +38,7 @@ export const AuthService = {
           },
         },
       });
-      if (error) return { success: false, error: error.message };
+      if (error) return { success: false, error: friendlyError(error, 'Signup failed. Please try again.') };
       if (!data.user) return { success: false, error: 'Signup failed. Please try again.' };
 
       // Email confirmation may be enabled on the project; surface that clearly.
@@ -59,22 +60,22 @@ export const AuthService = {
 
       return { success: true, userId: data.user.id };
     } catch (e: any) {
-      return { success: false, error: e?.message || 'Signup failed.' };
+      return { success: false, error: friendlyError(e, 'Signup failed. Please try again.') };
     }
   },
 
   async signIn(email: string, password: string): Promise<AuthResult> {
-    if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+    if (!supabase) return { success: false, error: 'Sign in is temporarily unavailable. Please try again shortly.' };
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim().toLowerCase(),
         password,
       });
-      if (error) return { success: false, error: error.message };
+      if (error) return { success: false, error: friendlyError(error, 'Sign in failed. Please check your details and try again.') };
       if (!data.user) return { success: false, error: 'Invalid credentials.' };
       return { success: true, userId: data.user.id };
     } catch (e: any) {
-      return { success: false, error: e?.message || 'Sign in failed.' };
+      return { success: false, error: friendlyError(e, 'Sign in failed. Please try again.') };
     }
   },
 

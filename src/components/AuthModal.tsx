@@ -19,6 +19,7 @@ import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
 import { ServerSync } from '../services/serverSync';
 import { verifyTwoFactorCode } from '../utils/crypto';
+import { friendlyError } from '../utils/friendlyError';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -142,7 +143,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const result = await UserSession.signIn(emailOrUsername.trim(), password.trim());
       if (!result.success || !result.user) {
-        setErrorMsg(result.error || 'Invalid credentials.');
+        setErrorMsg(friendlyError(result.error, 'Invalid credentials.'));
         return;
       }
 
@@ -199,7 +200,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (result.needsEmailConfirmation) {
           setInfoMsg(result.error || 'Check your email to confirm your account, then sign in.');
         } else {
-          setErrorMsg(result.error || 'Registration failed.');
+          setErrorMsg(friendlyError(result.error, 'Registration failed. Please try again.'));
         }
         return;
       }
@@ -246,7 +247,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const result = await UserSession.signInAdmin(email.trim(), password.trim());
       if (!result.success || !result.user) {
-        setErrorMsg(result.error || 'Admin account not found or invalid master password.');
+        setErrorMsg(friendlyError(result.error, 'Admin account not found or invalid master password.'));
         return;
       }
 

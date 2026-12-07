@@ -90,6 +90,11 @@ export default function App() {
   const [isUserSidebarOpen, setIsUserSidebarOpen] = useState(false);
   const [adminSection, setAdminSection] = useState('dashboard');
 
+  // The wallet tab is never valid without an account (guest or expired session).
+  useEffect(() => {
+    if (!user && currentTab === 'wallet') setCurrentTab('dashboard');
+  }, [user, currentTab]);
+
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [notifications, setNotifications] = useState<AppNotification[]>(() => StorageService.getNotifications());
   const [notificationModalOpen, setNotificationModalOpen] = useState(false);
@@ -327,6 +332,12 @@ export default function App() {
 
   // Safe tab change: prevent non-admins from viewing admin tab
   const handleTabChange = (tab: NavTab) => {
+    // The wallet is account-only: guests must create an account first.
+    if (tab === 'wallet' && !user) {
+      setAuthModalInitialMode('signup');
+      setAuthModalOpen(true);
+      return;
+    }
     if (tab === 'admin') {
       if (!user || user.role !== 'admin') {
         setCurrentTab('dashboard');
@@ -337,6 +348,15 @@ export default function App() {
       return;
     }
     setCurrentTab(tab);
+  };
+
+  const handleOpenWallet = () => {
+    if (!user) {
+      setAuthModalInitialMode('signup');
+      setAuthModalOpen(true);
+      return;
+    }
+    setCurrentTab('wallet');
   };
 
   // Handle successful login or registration
@@ -381,7 +401,7 @@ export default function App() {
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onSelectNetwork={handleSelectNetwork}
-        onOpenWalletModal={() => setCurrentTab('wallet')}
+        onOpenWalletModal={handleOpenWallet}
         onOpenAuthModal={() => {
           setAuthModalInitialMode('login');
           setAuthModalOpen(true);
@@ -487,7 +507,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'wallet' && (
+        {currentTab === 'wallet' && user && (
           <WalletView
             wallets={wallets}
             activeWallet={activeWallet}

@@ -310,22 +310,18 @@ export const SwapView: React.FC<SwapViewProps> = ({
     }
 
     if (isDelisted(fromToken) && Number(fromToken.platformBuyPriceUsd || 0) <= 0) {
-      setSwapError(
-        `${fromToken.symbol} is delisted. The admin has not set a platform buy price, so it cannot be sold to the platform yet.`
-      );
+      setSwapError(`${fromToken.symbol} is currently unavailable for swaps.`);
       return false;
     }
 
     if (isDelisted(toToken) && Number(toToken.platformSellPriceUsd || 0) <= 0) {
-      setSwapError(
-        `${toToken.symbol} is delisted. The admin has not set a platform sell price, so it cannot be bought from the platform yet.`
-      );
+      setSwapError(`${toToken.symbol} is currently unavailable for swaps.`);
       return false;
     }
 
     if (platformSellActive && platformLimitReached) {
       setSwapError(
-        `The platform buying limit for ${toToken.symbol} has been reached. Buying is disabled until the admin raises the limit.`
+        `Buying ${toToken.symbol} is temporarily unavailable. Please try again later.`
       );
       return false;
     }
@@ -340,9 +336,9 @@ export const SwapView: React.FC<SwapViewProps> = ({
     if (!pairTradable) {
       setSwapError(
         fromToken.symbol === 'DCOIN' || toToken.symbol === 'DCOIN'
-          ? 'DCOIN is not listed yet, so it has no swap price. Swaps unlock after coin minting and public launch.'
+          ? 'DCOIN swaps are not available yet.'
           : isDelisted(fromToken) || isDelisted(toToken)
-          ? `No platform price is configured for ${isDelisted(fromToken) ? fromToken.symbol : toToken.symbol}. The admin must set a platform buy and/or sell price before this coin can be swapped.`
+          ? 'This coin is not available for swaps right now.'
           : `No live price is available for ${fromToken.symbol}/${toToken.symbol}.`
       );
       return false;
@@ -797,7 +793,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>{fromPrice > 0 ? `≈ $${(parsedFrom * fromPrice).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
+            <span>{fromPrice > 0 ? `≈ $${(parsedFrom * fromPrice).toFixed(2)} USD` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
                 Balance: <strong className="text-slate-200 font-mono">{fromToken.balance.toFixed(4)}</strong>
@@ -870,7 +866,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>{toPrice > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USD` : 'No live USD price (unlisted)'}</span>
+            <span>{toPrice > 0 ? `≈ $${(parseFloat(calculatedToAmount) * toPrice || 0).toFixed(2)} USD` : '—'}</span>
             <span className="flex items-center gap-2">
               <span>
                 Balance: <strong className="text-slate-200 font-mono">{toToken.balance.toFixed(4)}</strong>
@@ -905,7 +901,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
           <div className="flex justify-between text-slate-400">
             <span>Exchange Rate</span>
             <span className="font-mono text-slate-200">
-              {pairTradable ? `1 ${fromToken.symbol} = ${exchangeRate.toFixed(4)} ${toToken.symbol}` : 'Not available (unlisted)'}
+              {pairTradable ? `1 ${fromToken.symbol} = ${exchangeRate.toFixed(4)} ${toToken.symbol}` : '—'}
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-400">
@@ -991,13 +987,13 @@ export const SwapView: React.FC<SwapViewProps> = ({
               <span>Executing Smart Contract Swap...</span>
             </>
           ) : !swapConfig.enabled ? (
-            <span>Swap Temporarily Paused by Admin</span>
+            <span>Swap Temporarily Paused</span>
           ) : platformLimitReached ? (
             <span>Buy Limit Reached — {toToken.symbol} Buying Disabled</span>
           ) : platformLimitExceeded ? (
             <span>Amount Exceeds Remaining Platform Buy Limit</span>
           ) : !pairTradable ? (
-            <span>Swap Locked — Coin Unlisted</span>
+            <span>Swap Unavailable</span>
           ) : (
             <span>Confirm Swap</span>
           )}

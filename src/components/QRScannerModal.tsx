@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Loader2, X } from 'lucide-react';
+import { friendlyError } from '../utils/friendlyError';
 
 interface QRScannerModalProps {
   open: boolean;
@@ -103,11 +104,10 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({ open, onClose, o
     } catch (err: unknown) {
       setStarting(false);
       setScanning(false);
-      const message = err instanceof Error ? err.message : String(err);
       setError(
-        /permission|denied|notallowed/i.test(message)
+        /permission|denied|notallowed/i.test(friendlyError(err, 'camera'))
           ? 'Camera permission was denied. Allow camera access, or upload a QR image.'
-          : `Could not start the camera (${message}). Upload a QR image instead.`
+          : 'Could not start the camera. Allow camera access, or upload a QR image instead.'
       );
     }
   };

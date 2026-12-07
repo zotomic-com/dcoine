@@ -591,14 +591,14 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const sellerPrice = parseFloat(adForm.price);
     if (!Number.isFinite(sellerPrice) || sellerPrice <= 0) {
       alert(
-        `Set your own ${adForm.fiat} price for ${adForm.crypto}. SDA and other unlisted tokens have no official market price — the P2P seller defines it.`
+        `Enter a valid ${adForm.fiat} price for ${adForm.crypto}.`
       );
       return;
     }
     const adToken =
       tokens.find((t) => t.id === adForm.cryptoId) || selectedAdToken;
     if (adToken.id === 'dcoin') {
-      alert('DC is the platform coin and is not tradable on P2P until public listing.');
+      alert('DCOIN is not available for P2P trading yet.');
       return;
     }
     const newOrder: P2POrder = {
@@ -1817,7 +1817,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         <option key={t.id} value={t.id}>
                           {t.symbol}
                           {shortNetworkName(t.network) ? ` · ${shortNetworkName(t.network)}` : ''} — {t.name}{' '}
-                          {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : '(no live price)'}
+                          {t.balance > 0 ? `(Bal: ${t.balance.toLocaleString()})` : t.priceUsd > 0 ? `(~$${t.priceUsd.toLocaleString()})` : ''}
                         </option>
                       ))}
                     </optgroup>
@@ -1858,7 +1858,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                           USD
                         </strong>
                       ) : (
-                        <strong className="text-slate-400 font-mono">— (unlisted)</strong>
+                        <strong className="text-slate-400 font-mono">—</strong>
                       )}
                     </span>
                     {adForm.type === 'sell' && selectedAdToken.balance > 0 ? (
@@ -1882,7 +1882,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                       <span className="text-[10px] text-slate-500">
                         {selectedAdToken.priceUsd > 0
                           ? `Market: ~$${selectedAdToken.priceUsd.toLocaleString()} USD`
-                          : 'No live market price (unlisted) — set your own fixed price'}
+                          : 'Set your own fixed price'}
                       </span>
                     )}
                   </div>

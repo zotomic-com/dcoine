@@ -140,3 +140,156 @@ html.light textarea::placeholder {
 html.light [class*='bg-black/'] {
   background-color: rgba(15, 23, 42, 0.55) !important;
 }
+
+/* --------------------------------------------------------------------------
+   Tinted brand surfaces
+   Dark tinted panels (info banners, admin metric cards, mining notices) must
+   become pale tints in light mode, otherwise the dark-on-dark text that the
+   slate remapping above produces is unreadable.
+   -------------------------------------------------------------------------- */
+html.light [class*='bg-emerald-950'],
+html.light [class*='bg-emerald-900'] {
+  background-color: #ecfdf5 !important;
+}
+
+html.light [class*='bg-amber-950'],
+html.light [class*='bg-amber-900'] {
+  background-color: #fffbeb !important;
+}
+
+html.light [class*='bg-rose-950'],
+html.light [class*='bg-rose-900'],
+html.light [class*='bg-red-950'],
+html.light [class*='bg-red-900'] {
+  background-color: #fff1f2 !important;
+}
+
+html.light [class*='bg-indigo-950'],
+html.light [class*='bg-indigo-900'],
+html.light [class*='bg-blue-950'],
+html.light [class*='bg-blue-900'] {
+  background-color: #eef2ff !important;
+}
+
+html.light [class*='bg-teal-950'],
+html.light [class*='bg-teal-900'],
+html.light [class*='bg-cyan-950'],
+html.light [class*='bg-cyan-900'] {
+  background-color: #ecfeff !important;
+}
+
+html.light [class*='bg-purple-950'],
+html.light [class*='bg-purple-900'],
+html.light [class*='bg-fuchsia-950'],
+html.light [class*='bg-fuchsia-900'] {
+  background-color: #faf5ff !important;
+}
+
+html.light [class*='bg-yellow-950'],
+html.light [class*='bg-yellow-900'],
+html.light [class*='bg-orange-950'],
+html.light [class*='bg-orange-900'] {
+  background-color: #fffbeb !important;
+}
+
+/* Gradient banners that start from a dark tint */
+html.light [class*='from-emerald-950'],
+html.light [class*='from-emerald-900'] {
+  background-image: linear-gradient(to right, #ecfdf5, #ffffff) !important;
+}
+
+html.light [class*='from-amber-950'],
+html.light [class*='from-amber-900'] {
+  background-image: linear-gradient(to right, #fffbeb, #ffffff) !important;
+}
+
+html.light [class*='from-rose-950'],
+html.light [class*='from-rose-900'],
+html.light [class*='from-red-950'],
+html.light [class*='from-red-900'] {
+  background-image: linear-gradient(to right, #fff1f2, #ffffff) !important;
+}
+
+html.light [class*='from-indigo-950'],
+html.light [class*='from-indigo-900'],
+html.light [class*='from-blue-950'],
+html.light [class*='from-blue-900'] {
+  background-image: linear-gradient(to right, #eef2ff, #ffffff) !important;
+}
+
+html.light [class*='from-purple-950'],
+html.light [class*='from-purple-900'],
+html.light [class*='from-fuchsia-950'],
+html.light [class*='from-fuchsia-900'] {
+  background-image: linear-gradient(to right, #faf5ff, #ffffff) !important;
+}
+
+/* Any remaining dark middle stop (e.g. via-slate-900) is flattened to a light
+   surface so the banner never keeps a dark band in light mode. */
+html.light [class*='via-slate-900'],
+html.light [class*='via-slate-950'] {
+  background-image: linear-gradient(135deg, #ffffff, #f8fafc) !important;
+}
+
+/* Light text families used on tinted cards */
+html.light [class*='text-emerald-100'],
+html.light [class*='text-emerald-200'] {
+  color: #065f46 !important;
+}
+
+html.light [class*='text-amber-100'],
+html.light [class*='text-amber-200'] {
+  color: #92400e !important;
+}
+
+html.light [class*='text-rose-100'],
+html.light [class*='text-rose-200'],
+html.light [class*='text-red-100'],
+html.light [class*='text-red-200'] {
+  color: #9f1239 !important;
+}
+
+html.light [class*='text-blue-200'],
+html.light [class*='text-blue-300'] {
+  color: #1d4ed8 !important;
+}
+
+html.light [class*='text-indigo-200'],
+html.light [class*='text-indigo-300'] {
+  color: #3730a3 !important;
+}
+
+html.light [class*='text-purple-200'],
+html.light [class*='text-purple-300'] {
+  color: #6b21a8 !important;
+}
+
+html.light [class*='text-fuchsia-200'],
+html.light [class*='text-fuchsia-300'] {
+  color: #86198f !important;
+}
+
+html.light [class*='text-teal-200'],
+html.light [class*='text-teal-300'] {
+  color: #115e59 !important;
+}
+
+html.light [class*='text-cyan-200'],
+html.light [class*='text-cyan-300'] {
+  color: #155e75 !important;
+}
+
+html.light [class*='text-yellow-200'],
+html.light [class*='text-yellow-300'] {
+  color: #854d0e !important;
+}
+
+html.light [class*='text-orange-200'],
+html.light [class*='text-orange-300'] {
+  color: #9a3412 !important;
+}
+
+html.light [class*='text-lime-200'],
+html.light [class*='text-lime-300'] {
+  color: #3f6212 !important;
+}

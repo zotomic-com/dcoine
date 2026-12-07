@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save,
   RotateCcw,
@@ -26,6 +26,56 @@ const STATUS_OPTIONS: Array<{ value: TokenListingStatus; label: string; hint: st
   { value: 'coming_soon', label: 'Coming soon', hint: 'Visible in wallet, swaps disabled' },
   { value: 'delisted', label: 'Delisted', hint: 'Swap only against platform prices' },
 ];
+
+const DecimalInput: React.FC<{
+  value: number;
+  onChange: (value: number) => void;
+  placeholder?: string;
+  className: string;
+}> = ({ value, onChange, placeholder, className }) => {
+  // Keep the raw text locally so typing intermediate values such as "0." does
+  // not get normalised to an empty string by the parent's numeric state.
+  const [text, setText] = useState(() => (value > 0 ? String(value) : ''));
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setText(value > 0 ? String(value) : '');
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min="0"
+      step="any"
+      value={text}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const parsed = Number(text);
+        const next = text.trim() !== '' && Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+        onChange(next);
+        setText(next > 0 ? String(next) : '');
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        if (raw.trim() === '') {
+          onChange(0);
+          return;
+        }
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) onChange(parsed);
+      }}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
+};
 
 const blankToken = (networks: { id: NetworkId; name: string; symbol: string }[]): TokenItem => ({
   id: `token-${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -373,12 +423,9 @@ export const TokenListingSettings: React.FC<TokenListingSettingsProps> = ({
                   <label className="text-[10px] text-emerald-400 flex items-center gap-1">
                     <ShoppingCart className="w-3 h-3" /> Platform sell (USD)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={token.platformSellPriceUsd || ''}
-                    onChange={(e) => updateToken(token.id, { platformSellPriceUsd: Number(e.target.value) || 0 })}
+                  <DecimalInput
+                    value={Number(token.platformSellPriceUsd || 0)}
+                    onChange={(next) => updateToken(token.id, { platformSellPriceUsd: next })}
                     placeholder="blank = disabled"
                     className="w-full mt-1 p-2 bg-slate-900 border border-slate-800 rounded-lg text-[11px] text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -387,24 +434,18 @@ export const TokenListingSettings: React.FC<TokenListingSettingsProps> = ({
                   <label className="text-[10px] text-rose-400 flex items-center gap-1">
                     <DollarSign className="w-3 h-3" /> Platform buy (USD)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={token.platformBuyPriceUsd || ''}
-                    onChange={(e) => updateToken(token.id, { platformBuyPriceUsd: Number(e.target.value) || 0 })}
+                  <DecimalInput
+                    value={Number(token.platformBuyPriceUsd || 0)}
+                    onChange={(next) => updateToken(token.id, { platformBuyPriceUsd: next })}
                     placeholder="blank = disabled"
                     className="w-full mt-1 p-2 bg-slate-900 border border-slate-800 rounded-lg text-[11px] text-white font-mono focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 <div>
                   <label className="text-[10px] text-amber-400">Buy limit (USD)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={token.purchaseLimitUsd || ''}
-                    onChange={(e) => updateToken(token.id, { purchaseLimitUsd: Number(e.target.value) || 0 })}
+                  <DecimalInput
+                    value={Number(token.purchaseLimitUsd || 0)}
+                    onChange={(next) => updateToken(token.id, { purchaseLimitUsd: next })}
                     placeholder="0 = unlimited"
                     className="w-full mt-1 p-2 bg-slate-900 border border-slate-800 rounded-lg text-[11px] text-white font-mono focus:outline-none focus:border-amber-400"
                   />
