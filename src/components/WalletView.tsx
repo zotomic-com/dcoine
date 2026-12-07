@@ -439,7 +439,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // the platform ledger is only a fallback until the first scan completes.
   const effectiveBalance = (token: TokenItem): number => {
     const chainBalance = onChainBalances[token.id];
-    return chainBalance !== undefined ? chainBalance : token.balance;
+    if (chainBalance !== undefined) return chainBalance;
+    // External wallets never fall back to the platform ledger: until their
+    // on-chain scan completes the honest balance is zero.
+    return activeWallet.isExternal ? 0 : token.balance;
   };
 
   const totalBalanceUsd = tokens.reduce((sum, token) => sum + effectiveBalance(token) * token.priceUsd, 0);
@@ -452,7 +455,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const visibleTokens = tokens.filter((token) => {
     const balance = effectiveBalance(token);
     const locked = token.lockedBalance || 0;
-    if (token.id === 'dcoin') return activeWallet.isExternal ? balance + locked > 0 : true;
+    if (token.id === 'dcoin') return activeWallet.isExternal ? balance > 0 : true;
     return balance > 0 || locked > 0;
   });
 
