@@ -933,14 +933,13 @@ export const ServerSync = {
       ok = !error;
 
       // Platform receives the user's sold/payment asset into the treasury ledger.
-      await supabase.from('platform_revenue').insert({
-        id: `rev_platform_${params.txHash}`,
-        source_type: 'swap_fees',
-        reference_id: params.txHash,
-        amount_usd: params.usdAmount,
-        asset_symbol: params.receivedSymbol,
-        asset_amount: params.receivedAmount,
-        is_swept_to_treasury: false,
+      await supabase.rpc('record_platform_revenue', {
+        p_id: `rev_platform_${params.txHash}`,
+        p_source_type: 'swap_fees',
+        p_reference_id: params.txHash,
+        p_amount_usd: params.usdAmount,
+        p_asset_symbol: params.receivedSymbol,
+        p_asset_amount: params.receivedAmount,
       });
     } catch {
       return ok;

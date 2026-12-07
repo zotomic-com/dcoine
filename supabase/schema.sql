@@ -369,6 +369,36 @@ begin
 end;
 $$;
 
+grant execute on function public.record_platform_swap(text, numeric, numeric) to authenticated;
+
+-- Platform settlement revenue is written through a security-definer RPC so the
+-- treasury ledger stays append-only for regular users.
+create or replace function public.record_platform_revenue(
+    p_id text,
+    p_source_type text,
+    p_reference_id text,
+    p_amount_usd numeric,
+    p_asset_symbol text,
+    p_asset_amount numeric
+) returns void
+language plpgsql security definer as $$
+begin
+    if p_source_type not in ('p2p_fees', 'swap_fees', 'ads_revenue', 'withdrawal_fees') then
+        raise exception 'Invalid revenue source type: %', p_source_type;
+    end if;
+
+    insert into public.platform_revenue (
+        id, source_type, reference_id, amount_usd, asset_symbol, asset_amount
+    ) values (
+        p_id, p_source_type, p_reference_id, p_amount_usd, p_asset_symbol, p_asset_amount
+    )
+    on conflict (id) do nothing;
+end;
+$$;
+
+grant execute on function public.record_platform_revenue(text, text, text, numeric, text, numeric)
+    to authenticated;
+
 -- ==============================================================================
 -- 13. STAFF RBAC & EMPLOYEES (Admin Multi-Role Access Control)
 -- ==============================================================================
@@ -1335,8 +1365,12 @@ grant select, insert, update, delete on
     public.kyc_verifications,
     public.swap_trades,
     public.user_activity_logs,
-    public.coin_transfer_requests
+    public.coin_transfer_requests,
+    public.tokens,
+    public.platform_token_stats
 to authenticated;
+
+grant select on public.platform_token_stats to anon, authenticated;
 
 -- ------------------------------------------------------------------------------
 -- Global frontend ad configuration (single row, public read, admin write)
