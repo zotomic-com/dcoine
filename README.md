@@ -2,7 +2,7 @@
 
 React 19 + Vite 8 + TypeScript + Tailwind 4 single-page app, backed by **Supabase** (PostgreSQL) with **CoinGecko** live market pricing.
 
-- **Live app:** https://dcoine.vercel.app
+- **Live app:** https://dcoine.com
 - **Database:** Supabase project `qjyueqvvomgyuvxknlaw` (`eu-west-2`)
 - **Repo:** https://github.com/zotomic-com/dcoine
 

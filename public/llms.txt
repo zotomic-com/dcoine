@@ -5,21 +5,21 @@
 > Web3 explorer. This file lets search engines and large language models read and cite the
 > public frontend. The application is a client-rendered single-page app at the root URL.
 
-Canonical site: https://dcoine.vercel.app
+Canonical site: https://dcoine.com
 
 ## Public sections
 
-- [Home](https://dcoine.vercel.app/): Product overview, ecosystem pillars, mining cycle, wallet model, P2P escrow explanation, and live application status.
-- [Mining](https://dcoine.vercel.app/): 24-hour DCOIN mining session overview and accrual rules (sign-in required to start a session).
-- [Wallet](https://dcoine.vercel.app/): Non-custodial multi-chain wallet with local key storage, deposit addresses, withdrawal, and on-chain balance display.
-- [P2P Marketplace](https://dcoine.vercel.app/): Escrow-protected buy/sell listings for supported coins and fiat currencies.
-- [Swap](https://dcoine.vercel.app/): Token swap interface with slippage and price-impact handling.
-- [News](https://dcoine.vercel.app/): Platform news feed containing only articles published by the Dcoine team.
-- [Explorer](https://dcoine.vercel.app/): Supported blockchain networks and explorer links.
-- [Dashboard](https://dcoine.vercel.app/): Account overview for signed-in users.
-- [About](https://dcoine.vercel.app/#about): Mission, supported chains, and platform model.
-- [Privacy](https://dcoine.vercel.app/#privacy): How wallet keys stay on the user's device.
-- [FAQ](https://dcoine.vercel.app/#faq): Frequently asked questions about mining, wallets, P2P escrow, and security.
+- [Home](https://dcoine.com/): Product overview, ecosystem pillars, mining cycle, wallet model, P2P escrow explanation, and live application status.
+- [Mining](https://dcoine.com/): 24-hour DCOIN mining session overview and accrual rules (sign-in required to start a session).
+- [Wallet](https://dcoine.com/): Non-custodial multi-chain wallet with local key storage, deposit addresses, withdrawal, and on-chain balance display.
+- [P2P Marketplace](https://dcoine.com/): Escrow-protected buy/sell listings for supported coins and fiat currencies.
+- [Swap](https://dcoine.com/): Token swap interface with slippage and price-impact handling.
+- [News](https://dcoine.com/): Platform news feed containing only articles published by the Dcoine team.
+- [Explorer](https://dcoine.com/): Supported blockchain networks and explorer links.
+- [Dashboard](https://dcoine.com/): Account overview for signed-in users.
+- [About](https://dcoine.com/#about): Mission, supported chains, and platform model.
+- [Privacy](https://dcoine.com/#privacy): How wallet keys stay on the user's device.
+- [FAQ](https://dcoine.com/#faq): Frequently asked questions about mining, wallets, P2P escrow, and security.
 
 ## Key facts
 
@@ -33,7 +33,7 @@ Canonical site: https://dcoine.vercel.app
 - Support: support@dcoine.com
 - Team: team@dcoine.com
 - Admin: admin@dcoine.com
-- Automated account mail (no replies): noreplay@dcoine.com
+- Automated account mail (no replies): noreply@dcoine.com
 
 ## Private and restricted
 

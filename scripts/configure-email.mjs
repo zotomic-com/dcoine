@@ -3,7 +3,7 @@
  * Configure Dcoine transactional email through the Supabase Management API.
  *
  * Sends signup confirmations and password resets through Google SMTP using the
- * verified `noreplay@dcoine.com` alias, and installs the branded templates in
+ * verified `noreply@dcoine.com` alias, and installs the branded templates in
  * supabase/email-templates/.
  *
  * Usage (secrets are read from the environment only, never written to disk):
@@ -15,9 +15,9 @@
  *
  * Optional:
  *   SUPABASE_PROJECT_REF  (defaults to the Dcoine project)
- *   SMTP_FROM             (defaults to noreplay@dcoine.com)
+ *   SMTP_FROM             (defaults to noreply@dcoine.com)
  *   SMTP_NAME             (defaults to Dcoine)
- *   SITE_URL              (defaults to https://dcoine.vercel.app)
+ *   SITE_URL              (defaults to https://dcoine.com)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,9 +26,9 @@ const token = process.env.SUPABASE_ACCESS_TOKEN;
 const projectRef = process.env.SUPABASE_PROJECT_REF || 'qjyueqvvomgyuvxknlaw';
 const smtpUser = process.env.SMTP_USER;
 const smtpPass = process.env.SMTP_PASS;
-const smtpFrom = process.env.SMTP_FROM || 'noreplay@dcoine.com';
+const smtpFrom = process.env.SMTP_FROM || 'noreply@dcoine.com';
 const smtpName = process.env.SMTP_NAME || 'Dcoine';
-const siteUrl = process.env.SITE_URL || 'https://dcoine.vercel.app';
+const siteUrl = process.env.SITE_URL || 'https://dcoine.com';
 
 if (!token || !smtpUser || !smtpPass) {
   console.error('Missing SUPABASE_ACCESS_TOKEN, SMTP_USER or SMTP_PASS.');

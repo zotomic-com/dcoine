@@ -15,7 +15,7 @@ export interface AuthResult {
 }
 
 /** Production fallback used when the app runs outside a browser context. */
-const FALLBACK_ORIGIN = 'https://dcoine.vercel.app';
+const FALLBACK_ORIGIN = 'https://dcoine.com';
 
 function siteOrigin(): string {
   try {
@@ -67,7 +67,7 @@ export const AuthService = {
           userId: data.user.id,
           needsEmailConfirmation: true,
           error:
-            'We emailed a confirmation link from noreplay@dcoine.com. Open it to activate your account, then sign in.',
+            'We emailed a confirmation link from noreply@dcoine.com. Open it to activate your account, then sign in.',
         };
       }
 

@@ -241,7 +241,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setPendingConfirmationEmail(address);
           setInfoMsg(
             result.error ||
-              `We emailed a confirmation link from noreplay@dcoine.com to ${address}. Open it to activate your account, then sign in.`
+              `We emailed a confirmation link from noreply@dcoine.com to ${address}. Open it to activate your account, then sign in.`
           );
         } else {
           setErrorMsg(friendlyError(result.error, 'Registration failed. Please try again.'));
@@ -287,7 +287,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
       setInfoMsg(
-        `If an account exists for ${email.trim()}, a password reset link is on its way from noreplay@dcoine.com. Check your inbox and spam folder.`
+        `If an account exists for ${email.trim()}, a password reset link is on its way from noreply@dcoine.com. Check your inbox and spam folder.`
       );
     } finally {
       setBusy(false);
@@ -623,7 +623,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <p className="text-[10px] text-slate-500 text-center leading-relaxed px-1">
               We&apos;ll email a confirmation link from{' '}
-              <span className="font-mono text-amber-300/90">noreplay@dcoine.com</span>. Open it to
+              <span className="font-mono text-amber-300/90">noreply@dcoine.com</span>. Open it to
               activate your account before signing in.
             </p>
 

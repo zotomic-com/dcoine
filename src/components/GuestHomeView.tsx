@@ -389,7 +389,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
           <Mail className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" aria-hidden="true" />
           <span>
             Account emails are sent from{' '}
-            <span className="font-mono text-amber-300">noreplay@dcoine.com</span>. Add it to your
+            <span className="font-mono text-amber-300">noreply@dcoine.com</span>. Add it to your
             contacts so activation links don&apos;t land in spam.
           </span>
         </p>

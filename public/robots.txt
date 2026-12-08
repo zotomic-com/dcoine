@@ -45,4 +45,4 @@ Disallow: /api/
 Disallow: /deployment
 Disallow: /supabase-schema.sql
 
-Sitemap: https://dcoine.vercel.app/sitemap.xml
+Sitemap: https://dcoine.com/sitemap.xml

@@ -94,7 +94,7 @@ export function buildWalletDeepLink(providerId: string, dappUrl: string): string
     case 'trust':
       return `https://link.trustwallet.com/open_url?coin_id=60&url=${encoded}`;
     case 'phantom':
-      return `https://phantom.app/ul/browse/${encoded}?ref=${encodeURIComponent('https://dcoine.vercel.app')}`;
+      return `https://phantom.app/ul/browse/${encoded}?ref=${encodeURIComponent('https://dcoine.com')}`;
     case 'coinbase':
       return `https://go.cb-w.com/dapp?cb_url=${encoded}`;
     case 'okx':

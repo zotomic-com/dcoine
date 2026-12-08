@@ -281,7 +281,7 @@ export const AuthLinkView: React.FC = () => {
 
         <div className="mt-6 pt-4 border-t border-slate-800 flex items-center justify-center gap-1.5 text-[10px] text-slate-500">
           <MailCheck className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Official account mail is sent from noreplay@dcoine.com</span>
+          <span>Official account mail is sent from noreply@dcoine.com</span>
         </div>
       </div>
     </div>
