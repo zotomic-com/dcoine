@@ -74,23 +74,39 @@ Template HTML lives in `supabase/email-templates/`.
 
 ## DNS (Cloudflare)
 
-Current SPF: `v=spf1 include:_spf.mx.cloudflare.net ~all` (inbound routing only).
-
-Because outbound mail leaves through Google, add Google to SPF for better
-deliverability:
+Two TXT records are live and verified on Cloudflare's authoritative nameservers as
+well as on `1.1.1.1` and `8.8.8.8`:
 
 ```
-v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all
-```
-
-There is no DMARC record today. A monitoring policy is safe to add once sending
-is stable:
-
-```
+dcoine.com TXT "v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all"
 _dmarc.dcoine.com TXT "v=DMARC1; p=none; rua=mailto:admin@dcoine.com"
 ```
 
+- **SPF** covers both inbound routing (`_spf.mx.cloudflare.net`) and outbound
+  Google sending (`_spf.google.com`). Keep exactly one SPF record; a duplicate
+  from a quoted legacy record silently breaks SPF.
+- **DMARC** is in monitor-only mode (`p=none`) with aggregate reports going to
+  `admin@dcoine.com`. Tighten to `p=quarantine` once the reports show all
+  legitimate mail passing SPF/DKIM.
+
 Cloudflare Email Routing is inbound only; it cannot send these confirmations.
+
+## DMARC report handling
+
+The Gmail account files aggregate reports automatically so the inbox stays clean.
+A filter is live on `dcoine.com@gmail.com` (the account that owns
+`admin@dcoine.com`):
+
+| Setting       | Value                                                                            |
+| ------------- | -------------------------------------------------------------------------------- |
+| Criteria      | `to:admin@dcoine.com` + `subject:("DMARC" OR "Report domain" OR "aggregate report")` |
+| Actions       | Label **DMARC Reports**, skip Inbox, mark as read, never send to Spam             |
+
+The label `DMARC Reports` and the filter can be managed under
+**Settings → Filters and Blocked Addresses** and **Labels**. Recreate them through
+the Gmail API (`users.settings.filters.create`, scope
+`https://www.googleapis.com/auth/gmail.settings.basic` plus
+`https://www.googleapis.com/auth/gmail.labels`) or by importing a filter XML.
 
 ## Security
 
