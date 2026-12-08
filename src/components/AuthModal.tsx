@@ -156,6 +156,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
+    setPendingConfirmationEmail('');
 
     if (!emailOrUsername.trim() || !password.trim()) {
       setErrorMsg('Please enter your email or username, and password.');
@@ -203,6 +204,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
+    setPendingConfirmationEmail('');
 
     if (!username.trim() || !email.trim() || !password.trim()) {
       setErrorMsg('All fields are required.');
@@ -270,6 +272,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setInfoMsg('');
+    setPendingConfirmationEmail('');
 
     if (!email.trim()) {
       setErrorMsg('Please enter your registered email address.');
@@ -422,9 +425,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Error / Info messages */}
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400" />
-            <span>{errorMsg}</span>
+          <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-400 mt-0.5" />
+              <span className="leading-relaxed">{errorMsg}</span>
+            </div>
+            {pendingConfirmationEmail && mode !== 'forgot' && (
+              <button
+                type="button"
+                onClick={handleResendConfirmation}
+                disabled={busy}
+                className="w-full py-2 rounded-lg border border-rose-400/40 text-[11px] font-bold text-rose-200 hover:bg-rose-500/10 disabled:opacity-60 transition cursor-pointer"
+              >
+                {busy ? 'Sending…' : 'Resend confirmation email'}
+              </button>
+            )}
           </div>
         )}
         {infoMsg && (
