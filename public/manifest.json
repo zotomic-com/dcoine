@@ -1,25 +1,41 @@
 {
+  "id": "/",
   "short_name": "Dcoine",
   "name": "Dcoine - Decentralized Coin Ecosystem",
+  "lang": "en",
+  "dir": "ltr",
   "icons": [
     {
       "src": "/pwa-192x192.png",
       "type": "image/png",
       "sizes": "192x192",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/pwa-512x512.png",
       "type": "image/png",
       "sizes": "512x512",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ],
   "start_url": "/",
+  "scope": "/",
   "background_color": "#020617",
   "theme_color": "#0b0f19",
   "display": "standalone",
   "orientation": "portrait-primary",
   "categories": ["finance", "crypto", "utilities"],
-  "description": "Next-generation decentralized blockchain ecosystem featuring 24h cloud mining, non-custodial wallet management, P2P escrow trading marketplace, DEX swap, real-time news, and Web3 explorer."
+  "description": "Decentralized blockchain ecosystem with 24h cloud mining, non-custodial multi-chain wallets, P2P escrow trading, DEX swap, crypto news, and a Web3 explorer."
 }

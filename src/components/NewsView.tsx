@@ -352,8 +352,7 @@ export const NewsView: React.FC<NewsViewProps> = ({ user }) => {
                       src={article.imageUrl}
                       alt={article.title}
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?auto=format&fit=crop&w=1200&q=80';
+                        (e.target as HTMLImageElement).src = '/logo.png';
                       }}
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                       loading="lazy"

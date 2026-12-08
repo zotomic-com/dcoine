@@ -1,0 +1,48 @@
+# Dcoine – robots.txt
+# Public pages are open to search engines and LLM crawlers.
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /database
+Disallow: /database/
+Disallow: /api/
+Disallow: /deployment
+Disallow: /deployment/
+Disallow: /supabase-schema.sql
+Disallow: /sw.js
+
+# Public content is explicitly available to AI crawlers; private console paths stay blocked.
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /database
+Disallow: /api/
+Disallow: /deployment
+Disallow: /supabase-schema.sql
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /database
+Disallow: /api/
+Disallow: /deployment
+Disallow: /supabase-schema.sql
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /database
+Disallow: /api/
+Disallow: /deployment
+Disallow: /supabase-schema.sql
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /database
+Disallow: /api/
+Disallow: /deployment
+Disallow: /supabase-schema.sql
+
+Sitemap: https://dcoine.vercel.app/sitemap.xml

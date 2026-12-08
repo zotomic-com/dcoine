@@ -61,7 +61,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   activeSection = 'dashboard',
   adminName = 'Chief Administrator',
   adminEmail = 'dcoiner.com@gmail.com',
-  adminAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+  adminAvatar = '',
   onViewLiveSite,
 }) => {
   const [adminProfile, setAdminProfile] = useState(() => StorageService.getAdminProfileSettings());
@@ -253,14 +253,24 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 cursor-pointer group flex-1 min-w-0 pr-2">
               <div className="relative shrink-0">
-                <img
-                  src={currentAvatar}
-                  alt={adminProfile.name || adminName}
-                  onClick={() => setShowImageManager((prev) => !prev)}
-                  className="w-9 h-9 rounded-full object-cover border border-amber-500/40 group-hover:border-amber-400 transition cursor-pointer hover:scale-105"
-                  title="Click to Add, Edit, or Delete Admin Image"
-                />
-                <button
+                {currentAvatar ? (
+                  <img
+                    src={currentAvatar}
+                    alt={adminProfile.name || adminName}
+                    onClick={() => setShowImageManager((prev) => !prev)}
+                    className="w-9 h-9 rounded-full object-cover border border-amber-500/40 group-hover:border-amber-400 transition cursor-pointer hover:scale-105"
+                    title="Click to Add, Edit, or Delete Admin Image"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowImageManager((prev) => !prev)}
+                    className="w-9 h-9 rounded-full bg-slate-800 border border-amber-500/40 group-hover:border-amber-400 text-amber-300 flex items-center justify-center transition cursor-pointer hover:scale-105"
+                    title="Click to Add, Edit, or Delete Admin Image"
+                  >
+                    <User className="w-4 h-4" />
+                  </button>
+                )}                <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();

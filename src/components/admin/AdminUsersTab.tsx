@@ -149,14 +149,14 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
 
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserForm.username.trim() || !newUserForm.email.trim()) return;
+    if (!newUserForm.username.trim() || !newUserForm.email.trim() || !newUserForm.password.trim()) return;
 
     const user: UserProfile = {
       id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       username: newUserForm.username.trim(),
       email: newUserForm.email.trim().toLowerCase(),
-      phone: newUserForm.phone.trim() || '+1 (555) 0192',
-      password: newUserForm.password || 'Dcoine2026!',
+      phone: newUserForm.phone.trim(),
+      password: newUserForm.password,
       referralCode: `DCOIN-${newUserForm.username.substring(0, 4).toUpperCase()}`,
       role: newUserForm.role,
       country: newUserForm.country,
@@ -165,12 +165,12 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       kycStatus: newUserForm.kycStatus,
       status: newUserForm.status,
       isMerchant: newUserForm.role === 'merchant',
-      merchantSecurityPledge: newUserForm.role === 'merchant' ? 1000 : 0,
+      merchantSecurityPledge: 0,
       twoFactorEnabled: false,
-      avatarUrl: newUserForm.role === 'admin' ? `https://images.unsplash.com/photo-${1500000000000 + (users.length % 5) * 10000}?auto=format&fit=crop&w=200&q=80` : '',
+      avatarUrl: '',
       createdAt: Date.now(),
       isLoggedIn: false,
-      lastLogin: Date.now(),
+      lastLogin: 0,
       preferredCurrency: 'USD',
     };
 
@@ -513,7 +513,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                         </div>
                         <div className="text-slate-400 font-mono text-[11px] flex items-center gap-1 mt-0.5">
                           <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{user.phone || '+1 (555) 0192'}</span>
+                          <span>{user.phone || '—'}</span>
                         </div>
                       </td>
 

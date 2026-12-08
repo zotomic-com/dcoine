@@ -95,9 +95,7 @@ export const AdminStaffTab: React.FC = () => {
         phone: editingEmployee.phone,
         role: editingEmployee.role,
         department: editingEmployee.department,
-        avatarUrl:
-          editingEmployee.avatarUrl ||
-          'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
+        avatarUrl: editingEmployee.avatarUrl || '',
         status: editingEmployee.status || 'active',
         permissions: editingEmployee.permissions || ['kyc_approval'],
         notes: editingEmployee.notes || '',
@@ -229,7 +227,7 @@ export const AdminStaffTab: React.FC = () => {
                 phone: '',
                 role: 'moderator',
                 department: DEPARTMENTS[0],
-                avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
+                avatarUrl: '',
                 status: 'active',
                 permissions: ['kyc_approval', 'p2p_disputes'],
                 assignedTicketsCount: 0,
@@ -570,7 +568,7 @@ export const AdminStaffTab: React.FC = () => {
                   type="text"
                   value={editingEmployee.name}
                   onChange={(e) => setEditingEmployee({ ...editingEmployee, name: e.target.value })}
-                  placeholder="e.g. Marcus Vance"
+                  placeholder="e.g. Staff member name"
                   className="w-full mt-1.5 p-2.5 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white"
                 />
               </div>

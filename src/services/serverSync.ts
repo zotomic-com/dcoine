@@ -231,8 +231,9 @@ export const ServerSync = {
           user_id: userId,
           name: w.name,
           address: w.address,
-          mnemonic_phrase: w.mnemonicPhrase || null,
-          private_key: w.privateKey || null,
+          // Non-custodial: seed phrases and private keys never leave this device.
+          mnemonic_phrase: null,
+          private_key: null,
           network: w.network,
           is_external: Boolean(w.isExternal),
           is_native: Boolean(w.isNative),
@@ -683,14 +684,23 @@ export const ServerSync = {
             .limit(1),
         ]);
 
-      const referees: Referee[] = ((referralRes.data || []) as ReferralRow[]).map((r) => ({
-        id: r.id,
-        name: r.name,
-        email: r.email,
-        joinedAt: fromIso(r.joined_at) || Date.now(),
-        status: r.status,
-        dcoinEarnedBonus: num(r.dcoin_earned_bonus),
-      }));
+      const referees: Referee[] = ((referralRes.data || []) as ReferralRow[])
+        .filter((r) => {
+          const email = (r.email || '').toLowerCase();
+          const name = (r.name || '').toLowerCase();
+          return (
+            !/@(example\.(com|org|net)|test\.(com|org|net))$/.test(email) &&
+            !/^(e2e|usrmx|adsmx|prodmx|expmx|triggertest)/.test(name)
+          );
+        })
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          email: r.email,
+          joinedAt: fromIso(r.joined_at) || Date.now(),
+          status: r.status,
+          dcoinEarnedBonus: num(r.dcoin_earned_bonus),
+        }));
 
       const notifications: AppNotification[] = ((notifRes.data || []) as NotificationRow[])
         .filter((n) => {
@@ -1068,8 +1078,8 @@ function rowToWallet(row: WalletRow): UserWallet {
     id: row.id,
     name: row.name,
     address: row.address,
-    mnemonicPhrase: row.mnemonic_phrase || undefined,
-    privateKey: row.private_key || undefined,
+    // Ignore any legacy server-stored secrets. Local secrets are merged back
+    // by UserSession.applyServerState on this device only.
     network: row.network as UserWallet['network'],
     isExternal: row.is_external,
     isNative: row.is_native,

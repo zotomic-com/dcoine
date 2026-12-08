@@ -114,7 +114,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
             <div>
               <span className="text-slate-400">Block Height:</span>
               <div className="font-mono text-slate-200 mt-1">
-                #{transaction.blockNumber || 19842104}
+                #{transaction.blockNumber || '—'}
               </div>
             </div>
           </div>
@@ -150,10 +150,10 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 {transaction.fromUserName || '—'}
               </div>
               <div className="text-slate-400 font-mono text-[11px] mt-0.5">
-                {transaction.fromUserEmail || 'alex.vance@cryptomail.org'}
+                {transaction.fromUserEmail || '—'}
               </div>
               <div className="text-[10px] text-slate-500 font-mono mt-1.5 break-all">
-                {transaction.from || '0x321aB04928e1FaB88E12A3492De919488aB01249'}
+                {transaction.from || '—'}
               </div>
             </div>
 
@@ -163,13 +163,13 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 To (Recipient / Contract)
               </span>
               <div className="font-semibold text-white mt-1">
-                {transaction.toUserName || 'Dcoine Liquidity Vault'}
+                {transaction.toUserName || '—'}
               </div>
               <div className="text-slate-400 font-mono text-[11px] mt-0.5">
-                {transaction.toUserEmail || 'treasury@dcoine.network'}
+                {transaction.toUserEmail || '—'}
               </div>
               <div className="text-[10px] text-slate-500 font-mono mt-1.5 break-all">
-                {transaction.to || '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D'}
+                {transaction.to || '—'}
               </div>
             </div>
           </div>

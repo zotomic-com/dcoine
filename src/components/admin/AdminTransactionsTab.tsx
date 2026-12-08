@@ -253,7 +253,7 @@ export const AdminTransactionsTab: React.FC<AdminTransactionsTabProps> = ({
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                        Block #{tx.blockNumber || 19842104}
+                        Block #{tx.blockNumber || '—'}
                       </div>
                     </td>
 
@@ -277,7 +277,7 @@ export const AdminTransactionsTab: React.FC<AdminTransactionsTabProps> = ({
                         <span>{tx.toUserName || 'Dcoine Vault'}</span>
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        {tx.fromUserEmail || 'alex.vance@cryptomail.org'}
+                        {tx.fromUserEmail || '—'}
                       </div>
                     </td>
 

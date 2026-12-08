@@ -70,27 +70,51 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
   const totalVolumeUsd = transactions.reduce((sum, tx) => sum + (tx.fiatValue || 0), 0);
   const activeChains = new Set(transactions.map((tx) => tx.network)).size;
 
-  // 7-day trend sample points for visual graphs
-  const userDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
-  const userGrowthTrend = [
-    { day: 'Mon', newSignups: 4, loggedIn: 9, active: 14 },
-    { day: 'Tue', newSignups: 6, loggedIn: 11, active: 16 },
-    { day: 'Wed', newSignups: 3, loggedIn: 10, active: 15 },
-    { day: 'Thu', newSignups: 8, loggedIn: 14, active: 19 },
-    { day: 'Fri', newSignups: 7, loggedIn: 13, active: 18 },
-    { day: 'Sat', newSignups: 10, loggedIn: 16, active: 22 },
-    { day: 'Today', newSignups: newSignups.length || 5, loggedIn: loggedInUsers.length || 6, active: activeUsers.length || 10 },
-  ];
+  // 7-day trend buckets derived from real account and revenue records.
+  const dayBuckets = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - i));
+    const start = date.getTime();
+    return {
+      day: i === 6 ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'short' }),
+      start,
+      end: start + oneDayMs,
+    };
+  });
 
-  const revenueTrend = [
-    { day: 'Mon', p2p: 18.5, swap: 34.0, ads: 42.0 },
-    { day: 'Tue', p2p: 26.0, swap: 45.5, ads: 48.0 },
-    { day: 'Wed', p2p: 14.0, swap: 29.0, ads: 41.5 },
-    { day: 'Thu', p2p: 35.0, swap: 52.0, ads: 55.0 },
-    { day: 'Fri', p2p: 28.5, swap: 48.0, ads: 51.0 },
-    { day: 'Sat', p2p: 42.0, swap: 65.0, ads: 68.0 },
-    { day: 'Today', p2p: p2pEarnings || 41.0, swap: swapEarnings || 79.0, ads: adsRevenue || 94.5 },
-  ];
+  const userGrowthTrend = dayBuckets.map(({ day, start, end }) => ({
+    day,
+    newSignups: users.filter((u) => u.createdAt >= start && u.createdAt < end).length,
+    loggedIn: users.filter((u) => (u.lastLogin || 0) >= start && (u.lastLogin || 0) < end).length,
+    active: users.filter(
+      (u) =>
+        u.status === 'active' &&
+        (u.lastLogin || 0) >= start &&
+        (u.lastLogin || 0) < end
+    ).length,
+  }));
+
+  const revenueTrend = dayBuckets.map(({ day, start, end }) => {
+    const records = revenueRecords.filter((r) => r.timestamp >= start && r.timestamp < end);
+    const sumType = (type: string) =>
+      records.filter((r) => r.type === type).reduce((sum, r) => sum + r.platformFeeAmount, 0);
+    return {
+      day,
+      p2p: sumType('p2p_sell'),
+      swap: sumType('swap_sell'),
+      ads: sumType('ad_revenue'),
+    };
+  });
+
+  // Real security / KYC adoption rates across registered accounts.
+  const totalRegistered = users.length;
+  const twoFactorRate = totalRegistered
+    ? ((users.filter((u) => u.twoFactorEnabled).length / totalRegistered) * 100).toFixed(1)
+    : '0.0';
+  const kycRate = totalRegistered
+    ? ((users.filter((u) => u.kycStatus === 'verified').length / totalRegistered) * 100).toFixed(1)
+    : '0.0';
 
   const [hoveredUserDay, setHoveredUserDay] = useState<number | null>(null);
   const [hoveredRevDay, setHoveredRevDay] = useState<number | null>(null);
@@ -728,13 +752,13 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                       </div>
                       <div className="text-[11px] text-slate-300 font-mono mt-0.5">
-                        {ad.merchantEmail || 'poster@dcoine.network'}
+                        {ad.merchantEmail || '—'}
                       </div>
                       <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
                         <MapPin className="w-2.5 h-2.5 text-rose-400" />
-                        <span>{ad.location || 'Berlin, Germany'}</span>
+                        <span>{ad.location || '—'}</span>
                         <span className="text-slate-600">•</span>
-                        <span>{ad.merchantPhone || '+1 (555) 0192'}</span>
+                        <span>{ad.merchantPhone || '—'}</span>
                       </div>
                     </td>
 
@@ -866,7 +890,7 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                       <span>{tx.toUserName || 'Dcoine Vault'}</span>
                     </div>
                     <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                      {tx.fromUserEmail || 'alex.vance@cryptomail.org'}
+                      {tx.fromUserEmail || '—'}
                     </div>
                   </td>
 
@@ -1000,29 +1024,25 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
 
                     <div className="space-y-2 text-xs divide-y divide-slate-800/60">
                       <div className="flex items-center justify-between pt-1 text-slate-300">
-                        <span className="text-slate-400">Mobile Cloud Miners:</span>
+                        <span className="text-slate-400">Registered Accounts:</span>
                         <span className="font-mono font-bold text-white">
-                          ≈ {Math.round((activeSideNote.data.active || 10) * 0.65)} accounts
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between pt-2 text-slate-300">
-                        <span className="text-slate-400">Web3 Swappers & P2P Merchants:</span>
-                        <span className="font-mono font-bold text-white">
-                          ≈ {Math.round((activeSideNote.data.active || 10) * 0.35)} traders
+                          {totalRegistered}
                         </span>
                       </div>
                       <div className="flex items-center justify-between pt-2 text-slate-300">
                         <span className="text-slate-400">2FA Authenticator Protection:</span>
-                        <span className="text-emerald-400 font-bold font-mono">92.4% Active</span>
+                        <span className="text-emerald-400 font-bold font-mono">{twoFactorRate}%</span>
                       </div>
                       <div className="flex items-center justify-between pt-2 text-slate-300">
                         <span className="text-slate-400">KYC Verification Rate:</span>
-                        <span className="text-amber-400 font-bold font-mono">81.6% Verified</span>
+                        <span className="text-amber-400 font-bold font-mono">{kycRate}%</span>
                       </div>
                       <div className="flex items-center justify-between pt-2 text-slate-300">
                         <span className="text-slate-400">Daily New Signup Ratio:</span>
                         <span className="text-blue-400 font-bold font-mono">
-                          +{(((activeSideNote.data.newSignups || 1) / (activeSideNote.data.active || 1)) * 100).toFixed(1)}%
+                          {activeSideNote.data.active
+                            ? `+${(((activeSideNote.data.newSignups || 0) / activeSideNote.data.active) * 100).toFixed(1)}%`
+                            : '0.0%'}
                         </span>
                       </div>
                     </div>
@@ -1032,10 +1052,11 @@ export const AdminDashboardTab: React.FC<AdminDashboardTabProps> = ({
                   <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 space-y-1">
                     <div className="font-bold flex items-center gap-1.5 text-white">
                       <Info className="w-3.5 h-3.5 text-blue-400" />
-                      <span>Executive Activity Memo</span>
+                      <span>Activity Note</span>
                     </div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      User session duration averaged 41.2 minutes on {activeSideNote.data.day}, driven by 24h cloud mining claims and peer-to-peer escrow order updates. Zero session anomalies or malicious brute-force attempts detected.
+                      These figures come from registered account records, login timestamps, and platform fee ledgers.
+                      No simulated or estimated activity is included.
                     </p>
                   </div>
                 </div>

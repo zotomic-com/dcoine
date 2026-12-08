@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   ShieldAlert,
   Lock,
-  QrCode,
   Check,
   Copy,
   ChevronRight,
@@ -37,8 +36,10 @@ import {
 import { MiningSession, TokenItem, TransactionRecord, UserProfile, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
-import { shortenAddress, verifyTwoFactorCode } from '../utils/crypto';
+import { shortenAddress } from '../utils/crypto';
+import { verifyTwoFactorCode, generateTwoFactorSecret } from '../utils/twoFactor';
 import { friendlyError } from '../utils/friendlyError';
+import { TwoFactorQr } from './TwoFactorQr';
 import confetti from 'canvas-confetti';
 
 interface DashboardViewProps {
@@ -235,13 +236,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const handleVerify2FACode = (e: React.FormEvent) => {
     e.preventDefault();
     if (!verifyTwoFactorCode(totpInputCode, user.twoFactorSecret)) {
-      setTotpError('Invalid 6-digit code. Please enter 6 numeric digits (e.g. 123456).');
+      setTotpError('Invalid code. Enter the current 6-digit code from your authenticator app.');
       return;
     }
 
+    const disabling = user.twoFactorEnabled;
     const updated: UserProfile = {
       ...user,
       twoFactorEnabled: !user.twoFactorEnabled,
+      twoFactorSecret: disabling ? undefined : user.twoFactorSecret,
     };
 
     onUpdateUser(updated);
@@ -482,7 +485,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <button
-            onClick={() => setShow2FAModal(true)}
+            onClick={() => {
+              if (!user.twoFactorEnabled && !user.twoFactorSecret) {
+                const updated: UserProfile = {
+                  ...user,
+                  twoFactorSecret: generateTwoFactorSecret(),
+                };
+                onUpdateUser(updated);
+                StorageService.saveUser(updated);
+              }
+              setShow2FAModal(true);
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition shadow-sm ${
               user.twoFactorEnabled
                 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/30'
@@ -1103,29 +1116,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {/* QR Code Container */}
             <div className="p-3 bg-white rounded-2xl inline-block shadow-lg mx-auto">
-              <div className="w-36 h-36 flex flex-col items-center justify-center relative">
-                <div className="grid grid-cols-6 gap-1 w-32 h-32 p-1">
-                  {Array.from({ length: 36 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className={`rounded-xs ${
-                        (i % 3 === 0 || i % 5 === 0 || i < 6 || i > 30) ? 'bg-slate-950' : 'bg-transparent'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
+              <TwoFactorQr
+                secret={user.twoFactorSecret || ''}
+                accountName={user.email || user.username || 'user'}
+                size={144}
+              />
             </div>
 
             {/* Manual Secret Key */}
             <div>
-              <span className="text-[11px] text-slate-400 block mb-1">Manual 16-Digit Secret Key</span>
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300">
-                <span>{user.twoFactorSecret || 'JBSWY3DPEHPK3PXP'}</span>
+              <span className="text-[11px] text-slate-400 block mb-1">Manual Secret Key</span>
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300 gap-2">
+                <span className="break-all">{user.twoFactorSecret || 'Generating…'}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(user.twoFactorSecret || 'JBSWY3DPEHPK3PXP');
+                    if (!user.twoFactorSecret) return;
+                    navigator.clipboard.writeText(user.twoFactorSecret);
                     setTotpCopied(true);
                     setTimeout(() => setTotpCopied(false), 2000);
                   }}

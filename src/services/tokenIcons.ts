@@ -1,4 +1,5 @@
-import { getAddress } from 'ethers';
+import { keccak_256 } from '@noble/hashes/sha3';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { TokenItem } from '../types';
 
 /**
@@ -51,10 +52,22 @@ const TRUSTWALLET_CHAINS: Record<string, string> = {
   solana: 'solana',
 };
 
+/** EIP-55 checksum without pulling the full ethers bundle into first paint. */
+function toChecksumAddress(address: string): string {
+  const lower = address.toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{40}$/.test(lower)) throw new Error('invalid address');
+  const hash = bytesToHex(keccak_256(utf8ToBytes(lower)));
+  let out = '0x';
+  for (let i = 0; i < lower.length; i++) {
+    out += parseInt(hash[i], 16) >= 8 ? lower[i].toUpperCase() : lower[i];
+  }
+  return out;
+}
+
 function normalizeContractAddress(network: string, address: string): string {
   if (network === 'tron' || network === 'solana') return address;
   try {
-    return getAddress(address);
+    return toChecksumAddress(address);
   } catch {
     return address;
   }

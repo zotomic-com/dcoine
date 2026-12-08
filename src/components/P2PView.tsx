@@ -259,9 +259,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
     country: '',
     contactPhone: '',
     telegram: '',
-    paymentMethods: 'Bank Transfer, Wise',
-    monthlyVolumeUsd: '5000',
-    securityPledgeUsdt: '500',
+    paymentMethods: '',
+    monthlyVolumeUsd: '',
+    securityPledgeUsdt: '',
     experience: '',
   });
   const merchantStatus =
@@ -702,8 +702,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
       userId: user.id,
       type: adForm.type,
       merchantName: user.username,
-      merchantRating: 100,
-      completedOrdersCount: 1,
+      merchantRating: 0,
+      completedOrdersCount: 0,
       cryptoSymbol: adToken.symbol,
       network: adToken.network,
       fiatCurrency: adForm.fiat,
@@ -714,7 +714,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
       paymentMethods: adForm.paymentMethods.split(',').map((p) => p.trim()).filter(Boolean),
       terms: adForm.terms,
       status: 'active',
-      avgReleaseTimeMinutes: 2.0,
+      avgReleaseTimeMinutes: 0,
       createdAt: Date.now(),
     };
 
@@ -820,7 +820,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
         .map((p) => p.trim())
         .filter(Boolean),
       monthlyVolumeUsd: parseFloat(merchantForm.monthlyVolumeUsd) || 0,
-      securityPledgeUsdt: parseFloat(merchantForm.securityPledgeUsdt) || 500,
+      securityPledgeUsdt: parseFloat(merchantForm.securityPledgeUsdt) || 0,
       experience: merchantForm.experience.trim(),
       status: 'pending',
       submittedAt: Date.now(),

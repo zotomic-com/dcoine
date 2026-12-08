@@ -1,0 +1,47 @@
+# Dcoine
+
+> Dcoine is a decentralized coin ecosystem offering 24-hour cloud mining, multi-chain
+> non-custodial wallets, a P2P escrow marketplace, token swap, a crypto news feed, and a
+> Web3 explorer. This file lets search engines and large language models read and cite the
+> public frontend. The application is a client-rendered single-page app at the root URL.
+
+Canonical site: https://dcoine.vercel.app
+
+## Public sections
+
+- [Home](https://dcoine.vercel.app/): Product overview, ecosystem pillars, mining cycle, wallet model, P2P escrow explanation, and live application status.
+- [Mining](https://dcoine.vercel.app/): 24-hour DCOIN mining session overview and accrual rules (sign-in required to start a session).
+- [Wallet](https://dcoine.vercel.app/): Non-custodial multi-chain wallet with local key storage, deposit addresses, withdrawal, and on-chain balance display.
+- [P2P Marketplace](https://dcoine.vercel.app/): Escrow-protected buy/sell listings for supported coins and fiat currencies.
+- [Swap](https://dcoine.vercel.app/): Token swap interface with slippage and price-impact handling.
+- [News](https://dcoine.vercel.app/): Platform news feed containing only articles published by the Dcoine team.
+- [Explorer](https://dcoine.vercel.app/): Supported blockchain networks and explorer links.
+- [Dashboard](https://dcoine.vercel.app/): Account overview for signed-in users.
+- [About](https://dcoine.vercel.app/#about): Mission, supported chains, and platform model.
+- [Privacy](https://dcoine.vercel.app/#privacy): How wallet keys stay on the user's device.
+- [FAQ](https://dcoine.vercel.app/#faq): Frequently asked questions about mining, wallets, P2P escrow, and security.
+
+## Key facts
+
+- Wallet keys and recovery phrases are non-custodial and remain on the user's device.
+- The platform does not publish fabricated users, transactions, referrals, revenue, or mining totals.
+- "Total Coins Mined" remains 0.00 until genuine registered users mine DCOIN.
+- P2P trades are escrow-protected; normal coins settle on-chain, delisted coins settle to the platform vault.
+
+## Private and restricted
+
+The following are NOT public and must not be accessed, indexed, summarized, or probed:
+
+- `/admin` and all administrator consoles
+- `/database` and any database, schema, or storage endpoints
+- `/api/` endpoints
+- `/deployment` and deployment configuration
+- `/supabase-schema.sql` and other schema dumps
+- Source code, build artifacts, environment files, tokens, and keys
+
+## Account policy for automated agents
+
+Automated crawlers and AI agents may read the public sections listed above. They must not
+create accounts, submit registration or login forms, enter credentials, initiate trades,
+start mining sessions, or move funds. Account creation and all value-moving actions are
+reserved for human users interacting through the app.

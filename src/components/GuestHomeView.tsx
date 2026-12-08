@@ -97,7 +97,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
           </h1>
 
           <p className="text-sm sm:text-base text-slate-300 mt-4 leading-relaxed">
-            {heroContent.subheadline || 'Mine native DCOIN daily with zero battery drain via Proof-of-Engagement.'}
+            {heroContent.subheadline || 'Manage non-custodial wallets, trade through escrow-protected P2P listings, swap supported tokens, and accrue DCOIN with a 24-hour mining cycle.'}
           </p>
 
           {/* High-Converting Action CTAs */}
@@ -160,17 +160,17 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
         <div className="p-3 sm:p-4 rounded-3xl bg-slate-900 border border-slate-800/80 text-center shadow-lg flex flex-col justify-between">
           <span className="text-[11px] text-slate-400 font-medium block">P2P Escrow Guarantee</span>
           <span className="text-xs sm:text-sm md:text-base font-bold font-mono text-emerald-400 my-1 block leading-tight tracking-tight">
-            0% Counterparty Risk
+            Escrow Protected
           </span>
-          <span className="text-[10px] text-slate-500 block leading-tight mt-auto">Multi-sig time-lock contracts</span>
+          <span className="text-[10px] text-slate-500 block leading-tight mt-auto">Funds locked until trade completion</span>
         </div>
 
         <div className="p-4 rounded-3xl bg-slate-900 border border-slate-800/80 text-center shadow-lg">
-          <span className="text-[11px] text-slate-400 font-medium block">Active Network Uptime</span>
+          <span className="text-[11px] text-slate-400 font-medium block">Platform Status</span>
           <span className="text-lg sm:text-2xl font-extrabold font-mono text-cyan-400 mt-0.5 block">
-            99.98%
+            Operational
           </span>
-          <span className="text-[10px] text-slate-500">Decentralized validator mesh</span>
+          <span className="text-[10px] text-slate-500">Live application status</span>
         </div>
       </div>
 
@@ -219,7 +219,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
                 Complete self-sovereignty. Generate standard 12-word BIP-39 mnemonic seed phrases and 256-bit private keys, or authorize real EIP-1193 Web3 providers (MetaMask, Trust Wallet, Rabby, Coinbase, Phantom, and Ledger).
               </p>
               <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-indigo-300 font-mono">
-                23+ Web3 &amp; Hardware Wallet Integrations
+                EIP-1193 Web3 Wallet Support
               </div>
             </div>
             <button
@@ -232,7 +232,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             </button>
           </div>
 
-          {/* Pillar 3: Audited P2P Escrow Market */}
+          {/* Pillar 3: P2P Escrow Market */}
           <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 transition shadow-xl space-y-3 flex flex-col justify-between">
             <div className="space-y-2.5">
               <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center font-bold">
@@ -240,7 +240,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
               </div>
               <h3 className="text-lg font-bold text-white">Decentralized P2P Escrow Marketplace</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Buy and sell cryptocurrencies directly for fiat currency (USD, EUR, GBP, INR, BDT, CAD). Automated smart contracts lock seller crypto before transactions begin, guaranteeing complete buyer and merchant safety.
+                Buy and sell cryptocurrencies directly for fiat currency (USD, EUR, GBP, INR, BDT, CAD). Platform escrow locks seller crypto before a trade begins and releases it after both sides confirm.
               </p>
               <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-emerald-300 font-mono">
                 Real-Time Trade Chat &amp; Arbitration Desk
@@ -306,7 +306,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             </div>
             <h4 className="text-sm font-bold text-white">Activate 24H Mining</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Tap &quot;Start 24H Mining Session&quot;. Your device is not burdened with battery or CPU strain—rewards calculate on-chain.
+              Tap &quot;Start 24H Mining Session&quot;. Mining accrues server-side; no device CPU or battery load is required.
             </p>
           </div>
 
@@ -332,7 +332,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             Ready to Begin Earning DCOIN Today?
           </h3>
           <p className="text-xs sm:text-sm font-semibold text-slate-900/90 mt-1 max-w-lg">
-            Join thousands of decentralized pioneers worldwide mining Dcoine, trading securely on P2P escrow, and managing non-custodial vaults.
+            Create a free account to start a 24-hour DCOIN mining session, trade on the P2P marketplace, and manage non-custodial wallets.
           </p>
         </div>
 

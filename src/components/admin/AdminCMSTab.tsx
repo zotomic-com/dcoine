@@ -497,13 +497,13 @@ export const AdminCMSTab: React.FC = () => {
                   title: '',
                   excerpt: '',
                   content: '',
-                  source: 'Dcoine Research Desk',
-                  sourceUrl: 'https://dcoine.network/insights',
-                  imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=600&q=80',
+                  source: '',
+                  sourceUrl: '',
+                  imageUrl: '',
                   category: 'Dcoine',
-                  publishedAt: 'Today',
+                  publishedAt: 'Just now',
                   readTime: '3 min read',
-                  likes: 12,
+                  likes: 0,
                   comments: [],
                 });
                 setIsArticleModalOpen(true);

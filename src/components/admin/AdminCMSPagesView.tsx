@@ -280,12 +280,9 @@ export const AdminCMSPagesView: React.FC = () => {
         type === 'text'
           ? 'Write detailed rich text, explanations, instructions, or policy articles here...'
           : undefined,
-      imageUrl:
-        type === 'image'
-          ? 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80'
-          : undefined,
+      imageUrl: type === 'image' ? '' : undefined,
       imageAlt: type === 'image' ? 'Illustration' : undefined,
-      videoUrl: type === 'video' ? 'https://www.youtube.com/embed/dQw4w9WgXcQ' : undefined,
+      videoUrl: type === 'video' ? '' : undefined,
       ctaText: type === 'cta' ? 'Get Started' : undefined,
       ctaUrl: type === 'cta' ? 'mining' : undefined,
       alignment: 'center',

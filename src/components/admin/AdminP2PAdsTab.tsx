@@ -46,8 +46,8 @@ export const AdminP2PAdsTab: React.FC<AdminP2PAdsTabProps> = ({
     merchantName: '',
     merchantEmail: '',
     merchantPhone: '',
-    location: 'Berlin, Germany',
-    country: 'Germany',
+    location: '',
+    country: '',
     cryptoSymbol: 'USDT',
     fiatCurrency: 'USD',
     price: 1.0,
@@ -97,13 +97,13 @@ export const AdminP2PAdsTab: React.FC<AdminP2PAdsTabProps> = ({
       userId: `usr_merchant_${Math.random().toString(36).substring(2, 6)}`,
       type: newAdForm.type,
       merchantName: newAdForm.merchantName.trim(),
-      merchantEmail: newAdForm.merchantEmail.trim() || 'merchant@dcoine.network',
-      merchantPhone: newAdForm.merchantPhone.trim() || '+1 (555) 0192',
+      merchantEmail: newAdForm.merchantEmail.trim(),
+      merchantPhone: newAdForm.merchantPhone.trim(),
       location: newAdForm.location,
       country: newAdForm.country,
-      ipAddress: '198.51.100.28',
-      merchantRating: 99.0,
-      completedOrdersCount: 45,
+      ipAddress: '',
+      merchantRating: 0,
+      completedOrdersCount: 0,
       cryptoSymbol: newAdForm.cryptoSymbol,
       fiatCurrency: newAdForm.fiatCurrency,
       price: Number(newAdForm.price) || 1,
@@ -113,14 +113,14 @@ export const AdminP2PAdsTab: React.FC<AdminP2PAdsTabProps> = ({
       paymentMethods: newAdForm.paymentMethods.split(',').map((p) => p.trim()).filter(Boolean),
       terms: newAdForm.terms,
       status: 'active',
-      avgReleaseTimeMinutes: 2.5,
+      avgReleaseTimeMinutes: 0,
       createdAt: Date.now(),
-      buyerName: newAdForm.type === 'buy' ? newAdForm.merchantName : 'Counterparty Trader',
-      buyerEmail: newAdForm.type === 'buy' ? newAdForm.merchantEmail : 'trader@dcoine.network',
-      buyerPhone: newAdForm.type === 'buy' ? newAdForm.merchantPhone : '+1 (555) 0912',
-      sellerName: newAdForm.type === 'sell' ? newAdForm.merchantName : 'Counterparty Trader',
-      sellerEmail: newAdForm.type === 'sell' ? newAdForm.merchantEmail : 'trader@dcoine.network',
-      sellerPhone: newAdForm.type === 'sell' ? newAdForm.merchantPhone : '+1 (555) 0912',
+      buyerName: newAdForm.type === 'buy' ? newAdForm.merchantName : '',
+      buyerEmail: newAdForm.type === 'buy' ? newAdForm.merchantEmail : '',
+      buyerPhone: newAdForm.type === 'buy' ? newAdForm.merchantPhone : '',
+      sellerName: newAdForm.type === 'sell' ? newAdForm.merchantName : '',
+      sellerEmail: newAdForm.type === 'sell' ? newAdForm.merchantEmail : '',
+      sellerPhone: newAdForm.type === 'sell' ? newAdForm.merchantPhone : '',
     };
 
     onAddOrder(newOrder);
@@ -297,13 +297,13 @@ export const AdminP2PAdsTab: React.FC<AdminP2PAdsTabProps> = ({
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                         </div>
                         <div className="text-[11px] text-slate-300 font-mono mt-0.5">
-                          {ad.merchantEmail || 'poster@dcoine.network'}
+                          {ad.merchantEmail || '—'}
                         </div>
                         <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
                           <MapPin className="w-2.5 h-2.5 text-rose-400" />
-                          <span>{ad.location || 'Berlin, Germany'}</span>
+                          <span>{ad.location || '—'}</span>
                           <span className="text-slate-600">•</span>
-                          <span>{ad.merchantPhone || '+1 (555) 0192'}</span>
+                          <span>{ad.merchantPhone || '—'}</span>
                         </div>
                       </td>
 
@@ -466,7 +466,7 @@ export const AdminP2PAdsTab: React.FC<AdminP2PAdsTabProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Elena Rostova"
+                  placeholder="e.g. Merchant display name"
                   value={newAdForm.merchantName}
                   onChange={(e) => setNewAdForm({ ...newAdForm, merchantName: e.target.value })}
                   className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none"

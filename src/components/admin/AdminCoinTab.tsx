@@ -88,7 +88,10 @@ export const AdminCoinTab: React.FC = () => {
 
   // Core state from StorageService
   const [config, setConfig] = useState<CoinTokenomicsConfig>(() => StorageService.getCoinTokenomicsConfig());
-  const [policies, setPolicies] = useState<CoinMigrationPolicy[]>(() => StorageService.getMigrationPolicies());
+  const [policies, setPolicies] = useState<CoinMigrationPolicy[]>(() => {
+    const list = StorageService.getMigrationPolicies();
+    return list.length > 0 ? list : [StorageService.getActiveMigrationPolicy()];
+  });
   const [userMigrations, setUserMigrations] = useState<UserMigrationStatus[]>(() =>
     StorageService.getUserMigrations()
   );
@@ -155,16 +158,10 @@ export const AdminCoinTab: React.FC = () => {
     return sum + (u.referees ? u.referees.filter((r: Referee) => r.status === 'active').length : 0);
   }, 0);
 
-  // Active Fleet: strictly connected to database count (supports admin manual override if explicitly set in config > 0)
-  const activeMinersCount =
-    config.activeMinersCount && config.activeMinersCount > 0 && dbUsersCount === 0
-      ? config.activeMinersCount
-      : dbUsersCount;
-
-  const activeReferralsCount =
-    config.activeReferralsCount && config.activeReferralsCount > 0 && dbReferralsCount === 0
-      ? config.activeReferralsCount
-      : dbReferralsCount;
+  // Active fleet and referrals strictly reflect registered accounts. Manual
+  // config overrides are ignored so admin telemetry can never show demo counts.
+  const activeMinersCount = dbUsersCount;
+  const activeReferralsCount = dbReferralsCount;
 
   const baseMiningRate = config.baseMiningRatePerUser24h ?? 1.0; // 1 DC / user / 24h
   const referralBonusRate = config.referralMiningRatePerRef24h ?? 0.1; // 0.1 DC / referral / 24h
@@ -190,22 +187,37 @@ export const AdminCoinTab: React.FC = () => {
     totalPlatformMining24h > 0 ? (totalPlatformMining24h * elapsedCycleSeconds) / 86400 : 0;
   const [coinsProducedLive, setCoinsProducedLive] = useState(initialCoinsProduced);
 
-  // Total minable cap (40,000,000 DC = 40M) and combined already mined baseline (1,000,000 DC = 1M)
+  // Total minable cap (40,000,000 DC = 40M)
   const totalMinableCap = config.minablePoolCap ?? 40000000;
-  const baseMinedBaseline = config.minedSupply ?? 1000000;
-  // Actual database aggregated user and referral locked mined balances
-  const usersSumMined = registeredUsers.reduce((sum: number, u: UserProfile) => sum + (u.lockedMinedBalance || 0), 0);
-  const initialCombinedMined = baseMinedBaseline + (usersSumMined > 0 ? usersSumMined : 0);
+  // Total coins mined is the sum of real, non-admin user mined balances only.
+  // No seeded baseline or synthetic ticker: it stays at 0 until users mine.
+  const usersSumMined = dbUsers.reduce(
+    (sum: number, u: UserProfile) => sum + (u.lockedMinedBalance || 0),
+    0
+  );
+  const minedCoinTicker = usersSumMined;
 
-  const [minedCoinTicker, setMinedCoinTicker] = useState(initialCombinedMined);
+  // Vesting schedule comes from real reserve allocations, never a hardcoded demo plan.
+  const vestingTranches = reserves
+    .filter((r) => r.allocatedAmount > 0 && r.status !== 'revoked')
+    .slice(0, 3);
+  const nextUnlockDate = reserves
+    .filter(
+      (r) =>
+        r.status !== 'fully_unlocked' &&
+        r.status !== 'revoked' &&
+        r.releasedAmount < r.allocatedAmount &&
+        Boolean(r.releaseDate)
+    )
+    .map((r) => r.releaseDate)
+    .sort()[0];
 
-  // Live Timer: runs every 1 second, counts UP live if miners exist
+  // Live Timer: runs every 1 second, counts UP live if real miners exist
   useEffect(() => {
     const timer = setInterval(() => {
       setSessionRemainingSeconds((prev: number) => (prev <= 1 ? 86400 : prev - 1));
       if (totalPlatformMining24h > 0) {
         setCoinsProducedLive((prev: number) => +(prev + platformMiningPerSecond).toFixed(6));
-        setMinedCoinTicker((prev: number) => +(prev + platformMiningPerSecond).toFixed(4));
       }
     }, 1000);
 
@@ -228,6 +240,21 @@ export const AdminCoinTab: React.FC = () => {
 
   // Current active migration policy
   const activePolicy = policies.find((p) => p.isActive) || policies[0];
+
+  // Migration aggregates are computed from real user migration records only.
+  const migrationTotals = userMigrations.reduce(
+    (acc, u) => {
+      acc.mined += u.totalMined || 0;
+      acc.unlocked += u.unlockedMigratableAmount || 0;
+      acc.locked += u.lockedReserveAmount || 0;
+      if (u.migrationHoldState === 'auto_hold_kyc_required') {
+        acc.autoHeld += u.totalMined || 0;
+      }
+      if ((u.totalMined || 0) > 0) acc.eligible += 1;
+      return acc;
+    },
+    { mined: 0, unlocked: 0, locked: 0, autoHeld: 0, eligible: 0 }
+  );
 
   // =========================================================================
   // HANDLERS: Circuit Breaker & Config
@@ -342,9 +369,6 @@ export const AdminCoinTab: React.FC = () => {
       updatedAt: Date.now(),
     };
     setConfig(updated);
-    if (cfgData.minedSupply !== undefined) {
-      setMinedCoinTicker(Number(cfgData.minedSupply));
-    }
     StorageService.saveCoinTokenomicsConfig(updated);
     setShowEditMiningModal(false);
     showToast('✓ Mining parameters updated and saved to database.');
@@ -431,15 +455,15 @@ export const AdminCoinTab: React.FC = () => {
       const newAllocation: CoinReserveAllocation = {
         id: `res-${Date.now()}`,
         category: resData.category || 'custom',
-        beneficiaryName: resData.beneficiaryName || 'Beneficiary',
-        walletAddress: resData.walletAddress || '0x0000...0000',
+        beneficiaryName: resData.beneficiaryName || '',
+        walletAddress: resData.walletAddress || '',
         allocatedAmount: Number(resData.allocatedAmount) || 0,
         releasedAmount: Number(resData.releasedAmount) || 0,
-        releaseDate: resData.releaseDate || '2026-12-31',
+        releaseDate: resData.releaseDate || '',
         status: resData.status || 'locked',
         notes: resData.notes || '',
-        vestingMonths: Number(resData.vestingMonths) || 24,
-        cliffMonths: Number(resData.cliffMonths) || 6,
+        vestingMonths: Number(resData.vestingMonths) || 0,
+        cliffMonths: Number(resData.cliffMonths) || 0,
         createdAt: Date.now(),
       };
       const updated = [newAllocation, ...reserves];
@@ -841,22 +865,22 @@ export const AdminCoinTab: React.FC = () => {
                     }`}
                   />
                   <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    {totalPlatformMining24h > 0 ? 'Live Coin Accumulator' : 'Mining Engine (Idle)'}
+                    {totalPlatformMining24h > 0 ? 'Projected 24h Accrual' : 'Mining Engine (Idle)'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1 text-[10px] font-mono text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
                   <Coins className="w-3.5 h-3.5 text-amber-400" />
-                  <span>COUNT UP LIVE</span>
+                  <span>LIVE PROJECTION</span>
                 </div>
               </div>
 
               <div className="my-2">
-                {/* Real-Time Coin Counter Adding Up Live */}
+                {/* Projected accrual based on real active account rates */}
                 <div className="text-2xl sm:text-3xl font-black text-amber-400 font-mono tracking-tight flex items-baseline gap-1.5">
                   <span>+{coinsProducedLive.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}</span>
                   <span className="text-sm font-bold text-amber-300">DC</span>
                   <span className="text-[10px] font-sans text-emerald-400 font-bold uppercase tracking-wider ml-1">
-                    {totalPlatformMining24h > 0 ? 'Mined Live' : '0 Users (Paused)'}
+                    {totalPlatformMining24h > 0 ? 'Projected' : '0 Users (Paused)'}
                   </span>
                 </div>
 
@@ -1205,20 +1229,20 @@ export const AdminCoinTab: React.FC = () => {
               </div>
             </div>
 
-            {/* Aggregate Simulation Summary */}
+            {/* Aggregate Migration Ledger (derived from real user records) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
               <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Total Aggregate Mined</div>
                 <div className="text-lg font-black text-white font-mono mt-0.5">
-                  {activePolicy.totalMinedAggregate.toLocaleString()} DC
+                  {migrationTotals.mined.toLocaleString()} DC
                 </div>
-                <div className="text-[10px] text-slate-500">Across {activePolicy.totalEligibleUsers} Active Miners</div>
+                <div className="text-[10px] text-slate-500">Across {migrationTotals.eligible} Active Miners</div>
               </div>
 
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
                 <div className="text-[10px] text-emerald-400 uppercase font-semibold">Authorized for Release ({activePolicy.globalReleasePercentage}%)</div>
                 <div className="text-lg font-black text-emerald-300 font-mono mt-0.5">
-                  {activePolicy.totalAuthorizedForRelease.toLocaleString()} DC
+                  {migrationTotals.unlocked.toLocaleString()} DC
                 </div>
                 <div className="text-[10px] text-emerald-400/80">Only for KYC Verified Accounts</div>
               </div>
@@ -1226,15 +1250,15 @@ export const AdminCoinTab: React.FC = () => {
               <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Retained in Lockup ({activePolicy.globalLockedPercentage}%)</div>
                 <div className="text-lg font-black text-slate-300 font-mono mt-0.5">
-                  {activePolicy.totalRetainedInLockup.toLocaleString()} DC
+                  {migrationTotals.locked.toLocaleString()} DC
                 </div>
-                <div className="text-[10px] text-slate-500">Custody Release Epoch #2</div>
+                <div className="text-[10px] text-slate-500">Held per migration policy</div>
               </div>
 
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">
                 <div className="text-[10px] text-rose-400 uppercase font-semibold">Non-KYC Auto-Hold Pool</div>
                 <div className="text-lg font-black text-rose-300 font-mono mt-0.5">
-                  {activePolicy.totalKycAutoHeld.toLocaleString()} DC
+                  {migrationTotals.autoHeld.toLocaleString()} DC
                 </div>
                 <div className="text-[10px] text-rose-400/80">Frozen Until KYC Approval</div>
               </div>
@@ -1444,69 +1468,67 @@ export const AdminCoinTab: React.FC = () => {
             </div>
           </div>
 
-          {/* Smart Vesting Milestone Schedule */}
+          {/* Vesting schedule derived from real reserve allocations */}
           <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Clock className="w-4 h-4 text-amber-400" />
-                  Automated Smart Vesting Release Schedule
+                  Vesting Release Schedule
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Cryptographic smart contract milestone unlocks for early backers, core engineers, and ecosystem growth.
+                  Live schedule built from the reserve and presale allocations you create below.
                 </p>
               </div>
 
               <div className="text-right">
                 <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1 font-mono">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Next Epoch Unlock: 2026-12-31
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {nextUnlockDate ? `Next Unlock: ${nextUnlockDate}` : 'No unlocks scheduled'}
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-white">
-                  <span>Tranche A: Core Team Vesting</span>
-                  <span className="text-amber-400 font-mono">25% Disbursed</span>
-                </div>
-                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                  <div className="bg-amber-400 h-full rounded-full" style={{ width: '25%' }} />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between">
-                  <span>1,000,000 / 4,000,000 DC</span>
-                  <span>48 Months Linear</span>
-                </div>
+            {vestingTranches.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                No reserve allocations yet. Add one in the Reserves &amp; Presale tab to build a vesting schedule.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {vestingTranches.map((r) => {
+                  const pct =
+                    r.allocatedAmount > 0
+                      ? Math.min(100, Math.max(0, (r.releasedAmount / r.allocatedAmount) * 100))
+                      : 0;
+                  return (
+                    <div
+                      key={r.id}
+                      className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold text-white gap-2">
+                        <span className="truncate">
+                          {r.category}: {r.beneficiaryName}
+                        </span>
+                        <span className="text-amber-400 font-mono shrink-0">
+                          {pct.toFixed(0)}% Released
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                        <div className="bg-amber-400 h-full rounded-full" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex justify-between gap-2">
+                        <span>
+                          {r.releasedAmount.toLocaleString()} / {r.allocatedAmount.toLocaleString()} DC
+                        </span>
+                        <span className="shrink-0">
+                          {r.vestingMonths ? `${r.vestingMonths} Months` : r.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-white">
-                  <span>Tranche B: Strategic Angels</span>
-                  <span className="text-blue-400 font-mono">40% Disbursed</span>
-                </div>
-                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                  <div className="bg-blue-400 h-full rounded-full" style={{ width: '40%' }} />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between">
-                  <span>4,200,000 / 10,500,000 DC</span>
-                  <span>18 Months Tranche</span>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-white">
-                  <span>Tranche C: Treasury Reserve</span>
-                  <span className="text-purple-400 font-mono">0% (Locked)</span>
-                </div>
-                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                  <div className="bg-purple-400 h-full rounded-full" style={{ width: '0%' }} />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between">
-                  <span>0 / 15,000,000 DC</span>
-                  <span>Cliff ends Jan 2027</span>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -2066,7 +2088,7 @@ export const AdminCoinTab: React.FC = () => {
                 <label className="block text-slate-300 font-semibold mb-1">Wallet Address</label>
                 <input
                   name="walletAddress"
-                  defaultValue={editingReserve?.walletAddress || '0x'}
+                  defaultValue={editingReserve?.walletAddress || ''}
                   required
                   placeholder="0x..."
                   className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
@@ -2080,7 +2102,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="allocatedAmount"
                     type="number"
                     step="any"
-                    defaultValue={editingReserve?.allocatedAmount || 1000000}
+                    defaultValue={editingReserve?.allocatedAmount ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -2090,7 +2112,7 @@ export const AdminCoinTab: React.FC = () => {
                   <input
                     name="releaseDate"
                     type="date"
-                    defaultValue={editingReserve?.releaseDate || '2027-01-01'}
+                    defaultValue={editingReserve?.releaseDate || ''}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-sans focus:outline-none focus:border-amber-400"
                   />
@@ -2190,7 +2212,7 @@ export const AdminCoinTab: React.FC = () => {
                 <label className="block text-slate-300 font-semibold mb-1">Target Wallet Address</label>
                 <input
                   name="accountAddress"
-                  defaultValue={editingLock?.accountAddress || '0x'}
+                  defaultValue={editingLock?.accountAddress || ''}
                   required
                   placeholder="0x..."
                   className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
@@ -2204,7 +2226,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="lockedAmount"
                     type="number"
                     step="any"
-                    defaultValue={editingLock?.lockedAmount || 50000}
+                    defaultValue={editingLock?.lockedAmount ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -2214,7 +2236,7 @@ export const AdminCoinTab: React.FC = () => {
                   <input
                     name="autoUnlockDate"
                     type="text"
-                    defaultValue={editingLock?.autoUnlockDate || '2026-12-31'}
+                    defaultValue={editingLock?.autoUnlockDate || ''}
                     placeholder="YYYY-MM-DD or indefinite"
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-sans focus:outline-none focus:border-amber-400"
                   />
@@ -2663,7 +2685,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="hashRateMHs"
                     type="number"
                     step="0.1"
-                    defaultValue={editingMiner?.hashRateMHs || 120.0}
+                    defaultValue={editingMiner?.hashRateMHs ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -2674,7 +2696,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="activeWorkers"
                     type="number"
                     step="1"
-                    defaultValue={editingMiner?.activeWorkers || 4}
+                    defaultValue={editingMiner?.activeWorkers ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -2688,7 +2710,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="validShares"
                     type="number"
                     step="1"
-                    defaultValue={editingMiner?.validShares || 25000}
+                    defaultValue={editingMiner?.validShares ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />
@@ -2699,7 +2721,7 @@ export const AdminCoinTab: React.FC = () => {
                     name="estDailyYieldDC"
                     type="number"
                     step="0.1"
-                    defaultValue={editingMiner?.estDailyYieldDC || 80.0}
+                    defaultValue={editingMiner?.estDailyYieldDC ?? 0}
                     required
                     className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono focus:outline-none focus:border-amber-400"
                   />

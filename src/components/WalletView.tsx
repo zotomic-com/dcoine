@@ -30,12 +30,11 @@ import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet,
 import { StorageService } from '../services/storage';
 import { ServerSync } from '../services/serverSync';
 import {
-  createEvmWallet,
-  deriveEvmAddress,
   generateAddress,
   generateTxHash,
   shortenAddress,
 } from '../utils/crypto';
+import { createEvmWallet, deriveEvmAddress } from '../utils/evm';
 import { keccak256, getBytes } from 'ethers';
 import {
   canWithdrawOnChain,
@@ -517,6 +516,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
     tokens.find((t) => t.symbol === symbol && t.network === chainId) ||
     tokens.find((t) => t.symbol === symbol);
 
+  /** Spendable balance for a coin symbol, using the real on-chain balance when known. */
+  const availableForSymbol = (symbol: string): number =>
+    tokens
+      .filter((t) => t.symbol.toUpperCase() === symbol.toUpperCase())
+      .reduce((sum, t) => sum + effectiveBalance(t), 0);
+
   const depositTokenChains = chainsForSymbol(depositCoin);
   const depositNetwork =
     depositTokenChains.find((n) => n.id === depositChain) ||
@@ -535,6 +540,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
     allNetworks[0];
   const withdrawToken =
     tokenForSymbolOnChain(selectedWithdrawToken, withdrawNetwork.id) || tokens[0];
+
+  // Available balance shown in the withdrawal/chain section (locked mined DC excluded).
+  const withdrawVariants = tokens.filter((t) => t.symbol === selectedWithdrawToken);
+  const withdrawLocked =
+    selectedWithdrawToken === 'DCOIN' ? withdrawToken?.lockedBalance || 0 : 0;
+  const withdrawAvailable = Math.max(
+    0,
+    withdrawVariants.reduce((sum, t) => sum + effectiveBalance(t), 0) - withdrawLocked
+  );
 
   // Every wallet supports every chain: make sure it has an address for each family.
   useEffect(() => {
@@ -1108,7 +1122,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           id: `tx-req-${Date.now()}`,
           senderAddress: activeWallet.address,
           senderName: currentUser?.username || 'User',
-          senderEmail: currentUser?.email || 'user@dcoine.network',
+          senderEmail: currentUser?.email || '',
           recipientAddress: withdrawAddress,
           amount: amountNum,
           twoFactorVerified: false,
@@ -1132,7 +1146,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           id: `tx-req-${Date.now()}`,
           senderAddress: activeWallet.address,
           senderName: currentUser?.username || 'User',
-          senderEmail: currentUser?.email || 'user@dcoine.network',
+          senderEmail: currentUser?.email || '',
           recipientAddress: withdrawAddress,
           amount: amountNum,
           twoFactorVerified: false,
@@ -1183,7 +1197,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         id: `tx-req-${Date.now()}`,
         senderAddress: activeWallet.address,
         senderName: currentUser?.username || 'User',
-        senderEmail: currentUser?.email || 'user@dcoine.network',
+        senderEmail: currentUser?.email || '',
         recipientAddress: withdrawAddress,
         amount: amountNum,
         twoFactorVerified: true,
@@ -2913,7 +2927,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   >
                     {coinOptions.map((t) => (
                       <option key={t.id} value={t.symbol}>
-                        {t.symbol} — {t.name} (Bal: {t.balance.toFixed(4)})
+                        {t.symbol} — {t.name} (Bal: {availableForSymbol(t.symbol).toFixed(4)})
                       </option>
                     ))}
                   </select>
@@ -2932,6 +2946,19 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs">
+                <span className="text-slate-400">
+                  Available balance in this wallet
+                </span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {withdrawAvailable.toLocaleString(undefined, {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 8,
+                  })}{' '}
+                  {selectedWithdrawToken}
+                </span>
               </div>
 
               {withdrawToken?.symbol === 'USDT' && (
@@ -2987,14 +3014,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <span className="font-medium text-slate-300">Amount ({withdrawToken?.symbol}) *</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      const t = withdrawToken;
-                      if (t) {
-                        const locked = t.symbol === 'DCOIN' ? (t.lockedBalance || 0) : 0;
-                        const avail = Math.max(0, t.balance - locked);
-                        setWithdrawAmount(avail.toString());
-                      }
-                    }}
+                    onClick={() => setWithdrawAmount(withdrawAvailable.toString())}
                     className="text-amber-400 hover:underline font-semibold"
                   >
                     Max Transferable

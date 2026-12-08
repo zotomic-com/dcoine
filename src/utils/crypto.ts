@@ -2,8 +2,6 @@
  * Cryptographic & Blockchain Utilities for Dcoine Ecosystem
  */
 
-import { Wallet as EthersWallet } from 'ethers';
-
 const BIP39_WORDS = [
   'abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse',
   'access', 'accident', 'account', 'accuse', 'achieve', 'acid', 'acoustic', 'acquire', 'across', 'act',
@@ -68,41 +66,6 @@ export function generateAddress(): string {
   return `0x${hex}`;
 }
 
-export interface GeneratedEvmWallet {
-  address: string;
-  privateKey: string;
-  mnemonic: string;
-}
-
-/**
- * Create a real HD wallet whose private key and mnemonic control the address.
- * This is what makes a platform wallet importable into MetaMask / TronLink and
- * therefore able to sign real withdrawals.
- */
-export function createEvmWallet(): GeneratedEvmWallet {
-  const wallet = EthersWallet.createRandom();
-  return {
-    address: wallet.address,
-    privateKey: wallet.privateKey,
-    mnemonic: wallet.mnemonic?.phrase || '',
-  };
-}
-
-/** Derive the EVM address controlled by a private key. */
-export function deriveEvmAddress(privateKey: string): string | null {
-  try {
-    return new EthersWallet(privateKey).address;
-  } catch {
-    return null;
-  }
-}
-
-/** True when the supplied private key controls the supplied address. */
-export function privateKeyMatchesAddress(privateKey: string, address: string): boolean {
-  const derived = deriveEvmAddress(privateKey);
-  return Boolean(derived && derived.toLowerCase() === address.toLowerCase());
-}
-
 /**
  * Generate a transaction hash
  */
@@ -133,31 +96,6 @@ export function shortenAddress(address: string, chars = 4): string {
   if (!address) return '';
   if (address.length <= chars * 2 + 2) return address;
   return `${address.substring(0, chars + 2)}...${address.substring(address.length - chars)}`;
-}
-
-/**
- * Generate mock Google Authenticator base32 secret
- */
-export function generateTwoFactorSecret(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let secret = '';
-  for (let i = 0; i < 16; i++) {
-    secret += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return secret;
-}
-
-/**
- * Verify 2FA code (TOTP standard verification)
- * Validates standard 6-digit numeric token
- */
-export function verifyTwoFactorCode(inputCode: string, _secret?: string): boolean {
-  const cleaned = inputCode.trim();
-  // Validates standard 6 digits format
-  if (!/^\d{6}$/.test(cleaned)) {
-    return false;
-  }
-  return true;
 }
 
 /**

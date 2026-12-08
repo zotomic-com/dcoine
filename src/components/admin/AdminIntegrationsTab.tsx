@@ -35,11 +35,15 @@ export const AdminIntegrationsTab: React.FC = () => {
   };
 
   const handleTestGemini = () => {
-    setTestResult('Connecting to Gemini AI Engine...');
-    setTimeout(() => {
-      setTestResult('✓ Successfully connected! Gemini AI Neural Engine response latency: 124ms.');
+    if (!integrations.geminiApiKey.trim()) {
+      setTestResult('No Gemini API key configured. Enter a key to enable this integration.');
       setTimeout(() => setTestResult(null), 4000);
-    }, 800);
+      return;
+    }
+    setTestResult(
+      'Gemini key is stored locally. Live validation should be performed server-side before enabling AI features.'
+    );
+    setTimeout(() => setTestResult(null), 5000);
   };
 
   return (

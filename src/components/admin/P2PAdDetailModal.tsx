@@ -113,7 +113,7 @@ export const P2PAdDetailModal: React.FC<P2PAdDetailModalProps> = ({
             <div>
               <span className="text-slate-400">Email Address:</span>
               <div className="font-mono text-slate-200 mt-0.5 flex items-center gap-1">
-                {order.merchantEmail || 'user@dcoine.network'}
+                {order.merchantEmail || '—'}
                 <button
                   onClick={() => copyToClipboard(order.merchantEmail || '', 'email')}
                   className="text-slate-400 hover:text-white"
@@ -126,21 +126,21 @@ export const P2PAdDetailModal: React.FC<P2PAdDetailModalProps> = ({
               <span className="text-slate-400">Phone Number:</span>
               <div className="font-mono text-slate-200 mt-0.5 flex items-center gap-1">
                 <Phone className="w-3 h-3 text-slate-400" />
-                {order.merchantPhone || '+1 (555) 019-2834'}
+                {order.merchantPhone || '—'}
               </div>
             </div>
             <div>
               <span className="text-slate-400">Location / Country:</span>
               <div className="font-medium text-slate-200 mt-0.5 flex items-center gap-1">
                 <MapPin className="w-3 h-3 text-rose-400" />
-                {order.location || 'Berlin, Germany'} ({order.country || 'Germany'})
+                {order.location || '—'} ({order.country || '—'})
               </div>
             </div>
             <div>
               <span className="text-slate-400">Publisher IP Address:</span>
               <div className="font-mono text-slate-300 mt-0.5 flex items-center gap-1">
                 <Globe className="w-3 h-3 text-blue-400" />
-                {order.ipAddress || '192.0.2.14'}
+                {order.ipAddress || '—'}
               </div>
             </div>
             <div>
@@ -199,15 +199,15 @@ export const P2PAdDetailModal: React.FC<P2PAdDetailModalProps> = ({
               </div>
               <div className="space-y-1">
                 <div className="font-semibold text-white">
-                  {order.buyerName || (isBuy ? order.merchantName : 'Liam O Connor')}
+                  {order.buyerName || (isBuy ? order.merchantName : '—')}
                 </div>
                 <div className="text-slate-300 flex items-center gap-1 font-mono text-[11px]">
                   <Mail className="w-3 h-3 text-slate-400" />
-                  {order.buyerEmail || (isBuy ? order.merchantEmail : 'liam.oc@dublinledger.ie')}
+                  {order.buyerEmail || (isBuy ? order.merchantEmail : '—')}
                 </div>
                 <div className="text-slate-300 flex items-center gap-1 font-mono text-[11px]">
                   <Phone className="w-3 h-3 text-slate-400" />
-                  {order.buyerPhone || (isBuy ? order.merchantPhone : '+353 87 2345678')}
+                  {order.buyerPhone || (isBuy ? order.merchantPhone : '—')}
                 </div>
               </div>
             </div>
@@ -223,11 +223,11 @@ export const P2PAdDetailModal: React.FC<P2PAdDetailModalProps> = ({
                 </div>
                 <div className="text-slate-300 flex items-center gap-1 font-mono text-[11px]">
                   <Mail className="w-3 h-3 text-slate-400" />
-                  {order.sellerEmail || (!isBuy ? order.merchantEmail : 'elena.rostova@berlinfintech.de')}
+                  {order.sellerEmail || (!isBuy ? order.merchantEmail : '—')}
                 </div>
                 <div className="text-slate-300 flex items-center gap-1 font-mono text-[11px]">
                   <Phone className="w-3 h-3 text-slate-400" />
-                  {order.sellerPhone || (!isBuy ? order.merchantPhone : '+49 152 9018234')}
+                  {order.sellerPhone || (!isBuy ? order.merchantPhone : '—')}
                 </div>
               </div>
             </div>

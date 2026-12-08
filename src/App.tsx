@@ -3,22 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { Header } from './components/Header';
 import { BottomNav, NavTab } from './components/BottomNav';
-import { MiningView } from './components/MiningView';
-import { WalletView } from './components/WalletView';
-import { P2PView } from './components/P2PView';
-import { SwapView } from './components/SwapView';
-import { NewsView } from './components/NewsView';
-import { ExplorerView } from './components/ExplorerView';
-import { DashboardView } from './components/DashboardView';
 import { GuestHomeView } from './components/GuestHomeView';
-import { AdminView } from './components/AdminView';
-import { AdminDashboard } from './components/AdminDashboard';
 import { AdminSidebar } from './components/AdminSidebar';
 import { UserSidebar } from './components/UserSidebar';
-import { AuthModal } from './components/AuthModal';
+
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { AnnouncementTicker } from './components/AnnouncementTicker';
 import { NotificationModal } from './components/NotificationModal';
@@ -29,10 +20,41 @@ import { MarketService } from './services/marketService';
 import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
 
+// Route-level code splitting: heavy views load on demand so first paint stays light.
+const MiningView = React.lazy(() =>
+  import('./components/MiningView').then((m) => ({ default: m.MiningView }))
+);
+const WalletView = React.lazy(() =>
+  import('./components/WalletView').then((m) => ({ default: m.WalletView }))
+);
+const P2PView = React.lazy(() =>
+  import('./components/P2PView').then((m) => ({ default: m.P2PView }))
+);
+const SwapView = React.lazy(() =>
+  import('./components/SwapView').then((m) => ({ default: m.SwapView }))
+);
+const NewsView = React.lazy(() =>
+  import('./components/NewsView').then((m) => ({ default: m.NewsView }))
+);
+const ExplorerView = React.lazy(() =>
+  import('./components/ExplorerView').then((m) => ({ default: m.ExplorerView }))
+);
+const DashboardView = React.lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const AdminView = React.lazy(() =>
+  import('./components/AdminView').then((m) => ({ default: m.AdminView }))
+);
+// Auth modal carries the TOTP library; load it only when the user opens it.
+const AuthModal = React.lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+
 const DEFAULT_VAULT: UserWallet = {
   id: 'w-primary',
   name: 'Main Dcoine Vault',
-  address: '0x9fa4b2e817c6e0018a99cde3194a02be9761e05a8d90',
+  // Address is generated per account by StorageService; never a shared constant.
+  address: '',
   network: 'dcoine',
   isNative: true,
   lockedBalance: 0.0,
@@ -469,6 +491,13 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-5 pb-24 sm:pb-28">
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-24 text-sm text-slate-400">
+              Loading…
+            </div>
+          }
+        >
         {/* REQUIREMENT 5: SEPARATE HOME PAGE FOR LOGGED IN & NON-LOGGED IN USER */}
         {currentTab === 'dashboard' && (
           user ? (
@@ -558,8 +587,8 @@ export default function App() {
             user={user || {
               id: 'guest',
               username: 'Guest Reader',
-              email: 'guest@dcoine.network',
-              referralCode: 'DCOIN-GUEST',
+              email: '',
+              referralCode: '',
               role: 'user',
               twoFactorEnabled: false,
               isMerchant: false,
@@ -590,6 +619,7 @@ export default function App() {
             onUpdateTokens={setTokens}
           />
         )}
+        </Suspense>
       </main>
 
       {/* Bottom Footer Navigation Bar */}
@@ -601,13 +631,17 @@ export default function App() {
       />
 
       {/* Authentication & 2FA Modal */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        currentUser={user}
-        onLoginSuccess={handleLoginSuccess}
-        initialMode={authModalInitialMode}
-      />
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            currentUser={user}
+            onLoginSuccess={handleLoginSuccess}
+            initialMode={authModalInitialMode}
+          />
+        </Suspense>
+      )}
 
       {/* Notification Center Modal */}
       <NotificationModal
@@ -619,8 +653,8 @@ export default function App() {
         user={user || {
           id: 'guest',
           username: 'Guest',
-          email: 'guest@dcoine.network',
-          referralCode: 'DCOIN-GUEST',
+          email: '',
+          referralCode: '',
           role: 'user',
           twoFactorEnabled: false,
           isMerchant: false,

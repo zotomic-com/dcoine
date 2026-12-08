@@ -60,8 +60,25 @@ function mergeTokens(catalog: TokenItem[], serverTokens: TokenItem[]): TokenItem
 function applyServerState(state: ServerState, isAdmin: boolean) {
   const localNotifications = StorageService.getNotifications();
   const tokens = mergeTokens(StorageService.getTokens(), state.tokens);
+  const localWallets = StorageService.getWallets();
+  // Non-custodial: server rows never carry seed phrases/private keys. Merge
+  // local secrets back into the server wallet list by id (or address+network).
   const wallets: UserWallet[] =
-    state.wallets.length > 0 ? state.wallets : StorageService.getWallets();
+    state.wallets.length > 0
+      ? state.wallets.map((wallet) => {
+          const local =
+            localWallets.find((w) => w.id === wallet.id) ||
+            localWallets.find(
+              (w) => w.address === wallet.address && w.network === wallet.network
+            );
+          if (!local) return wallet;
+          return {
+            ...wallet,
+            mnemonicPhrase: wallet.mnemonicPhrase || local.mnemonicPhrase,
+            privateKey: wallet.privateKey || local.privateKey,
+          };
+        })
+      : localWallets;
 
   const app = state.merchantApplication;
   if (app) {

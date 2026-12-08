@@ -10,10 +10,8 @@ import {
   CheckCircle,
   Copy,
   Check,
-  QrCode,
   Save,
   Laptop,
-  Smartphone,
   Eye,
   EyeOff,
   Plus,
@@ -25,6 +23,8 @@ import {
 } from 'lucide-react';
 import { AdminProfileSettings } from '../../types';
 import { StorageService } from '../../services/storage';
+import { generateTwoFactorSecret } from '../../utils/twoFactor';
+import { TwoFactorQr } from '../TwoFactorQr';
 
 export const AdminProfileTab: React.FC = () => {
   const [profile, setProfile] = useState<AdminProfileSettings>(() =>
@@ -144,6 +144,7 @@ export const AdminProfileTab: React.FC = () => {
       currentUser.phone = profile.phone;
       currentUser.avatarUrl = profile.avatarUrl;
       currentUser.twoFactorEnabled = profile.twoFactorEnabled;
+      currentUser.twoFactorSecret = profile.twoFactorSecret || undefined;
       StorageService.saveUser(currentUser);
       StorageService.updateUser(currentUser);
     }
@@ -587,9 +588,27 @@ export const AdminProfileTab: React.FC = () => {
 
           <button
             onClick={() => {
-              const updated = { ...profile, twoFactorEnabled: !profile.twoFactorEnabled };
+              const enabling = !profile.twoFactorEnabled;
+              const updated = {
+                ...profile,
+                twoFactorEnabled: enabling,
+                twoFactorSecret: enabling
+                  ? profile.twoFactorSecret || generateTwoFactorSecret()
+                  : '',
+              };
               setProfile(updated);
               StorageService.saveAdminProfileSettings(updated);
+
+              const currentUser = StorageService.getUser();
+              if (currentUser && currentUser.role === 'admin') {
+                const nextUser = {
+                  ...currentUser,
+                  twoFactorEnabled: updated.twoFactorEnabled,
+                  twoFactorSecret: updated.twoFactorSecret || undefined,
+                };
+                StorageService.saveUser(nextUser);
+                StorageService.updateUser(nextUser);
+              }
             }}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
               profile.twoFactorEnabled
@@ -603,27 +622,32 @@ export const AdminProfileTab: React.FC = () => {
 
         {profile.twoFactorEnabled && (
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800/80 flex flex-wrap items-center gap-6">
-            <div className="w-24 h-24 bg-white p-2 rounded-xl flex items-center justify-center flex-shrink-0">
-              <QrCode className="w-20 h-20 text-slate-900" />
+            <div className="w-24 h-24 bg-white p-2 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
+              <TwoFactorQr
+                secret={profile.twoFactorSecret}
+                accountName={profile.email || 'admin'}
+                size={80}
+              />
             </div>
 
             <div className="space-y-1.5 flex-1 min-w-[200px]">
               <span className="text-xs font-semibold text-slate-300">Manual Setup Secret Key:</span>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-sm font-bold text-amber-400 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
-                  {profile.twoFactorSecret}
+                <span className="font-mono text-sm font-bold text-amber-400 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 break-all">
+                  {profile.twoFactorSecret || 'Generating…'}
                 </span>
                 <button
                   type="button"
                   onClick={copySecret}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  disabled={!profile.twoFactorSecret}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 disabled:opacity-40"
                   title="Copy Secret"
                 >
                   {copiedSecret ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
               <p className="text-[11px] text-slate-400">
-                Scan this simulated QR code or paste the 16-character secret key into Google Authenticator.
+                Scan the QR code with Google Authenticator or Authy, then enter the current 6-digit code when signing in.
               </p>
             </div>
           </div>
@@ -707,46 +731,31 @@ export const AdminProfileTab: React.FC = () => {
       <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">
         <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-slate-800">
           <Shield className="w-4 h-4 text-purple-400" />
-          Active Login Sessions & Security Audit Log
+          Current Login Session
         </h3>
 
         <div className="space-y-2.5 text-xs">
-          {/* Current Session */}
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Laptop className="w-4 h-4 text-emerald-400" />
-              <div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Laptop className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <div className="min-w-0">
                 <div className="font-semibold text-white flex items-center gap-1.5">
-                  Current Session (Chrome on macOS)
+                  Current Session
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 </div>
-                <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                  IP: 127.0.0.1 • San Francisco, USA • Active Now
+                <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate max-w-[280px]">
+                  {typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown browser'}
                 </div>
               </div>
             </div>
-            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full whitespace-nowrap">
               THIS DEVICE
             </span>
           </div>
 
-          {/* Past Session */}
-          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Smartphone className="w-4 h-4 text-slate-400" />
-              <div>
-                <div className="font-semibold text-white">
-                  Mobile Session (Safari on iPhone 16)
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                  IP: 84.115.22.10 • Berlin, Germany • 2 days ago
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-mono">
-              Signed Out
-            </span>
-          </div>
+          <p className="text-[11px] text-slate-500">
+            Only the browser session you are using now is shown. Historical device sessions are not stored in this app.
+          </p>
         </div>
       </div>
     </div>

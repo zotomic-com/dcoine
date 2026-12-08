@@ -334,161 +334,34 @@ export const BOOST_PER_CLICK_24H = 0.2; // 5 clicks = +1 DC per 24h
 export const MAX_BOOST_CLICKS = 5;
 export const BOOST_COOLDOWN_MS = 15 * 1000; // minimum 15s between boost clicks (ad gate)
 
-// Production initial news without fake comments
-const INITIAL_NEWS: NewsArticle[] = [
-  {
-    id: 'news-1',
-    title: 'Dcoine Launches Layer-1 Mobile Mining Protocol with Zero Battery Drain',
-    excerpt: 'The revolutionary Proof-of-Engagement consensus algorithm allows smartphone users to mine DCOIN in lightweight 24-hour cycles.',
-    content: 'Dcoine has officially deployed its next-generation consensus mechanism allowing decentralization enthusiasts worldwide to participate in network validation without expensive GPU rigs or battery exhaustion. By leveraging synchronized cryptographic time-locks and proof-of-engagement, miners lock 24-hour non-custodial sessions and earn daily network emissions along with layered referral boosts.',
-    source: 'CoinDesk',
-    sourceUrl: 'https://coindesk.com',
-    imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80',
-    category: 'Dcoine',
-    publishedAt: '2 hours ago',
-    readTime: '3 min read',
-    likes: 342,
-    comments: [],
-  },
-  {
-    id: 'news-2',
-    title: 'Bitcoin Surges Towards New All-Time Highs Amid Global Institutional Inflows',
-    excerpt: 'Sustained ETF demand and macroeconomic easing push BTC market capitalization above $1.75 Trillion.',
-    content: 'Institutional capital continues to pour into sovereign and spot digital asset reserves as global treasuries explore Bitcoin allocations. Analysts point to cross-chain liquidity networks and decentralized stablecoin rails as key catalysts accelerating transaction velocities across major financial centers.',
-    source: 'CoinTelegraph',
-    sourceUrl: 'https://cointelegraph.com',
-    imageUrl: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=80',
-    category: 'Bitcoin',
-    publishedAt: '4 hours ago',
-    readTime: '4 min read',
-    likes: 512,
-    comments: [],
-  },
-  {
-    id: 'news-3',
-    title: 'Ethereum Layer-2 Fees Drop 90% Following Modular Data Availability Upgrade',
-    excerpt: 'Rollups on Arbitrum, Base, and Polygon report record daily active wallets following blob transaction optimizations.',
-    content: 'Gas fee compression across Ethereum Layer-2 rollups has democratized micro-transactions for Web3 users. Swapping tokens and bridging assets across decentralized liquidity pools now costs fractions of a cent, opening the gates for mass retail DeFi adoption.',
-    source: 'Decrypt',
-    sourceUrl: 'https://decrypt.co',
-    imageUrl: 'https://images.unsplash.com/photo-1622979135225-d2ba269bc1df?auto=format&fit=crop&w=1200&q=80',
-    category: 'Ethereum',
-    publishedAt: '6 hours ago',
-    readTime: '3 min read',
-    likes: 289,
-    comments: [],
-  },
-  {
-    id: 'news-4',
-    title: 'Cross-Chain Decentralized P2P Escrow Emerges as Prime Alternative to CEXs',
-    excerpt: 'Automated smart contract escrow protections eliminate counterparty risk for global fiat-to-crypto traders.',
-    content: 'Traders across emerging economies are rapidly migrating to decentralized P2P trading desks. By locking crypto in non-custodial smart escrow contracts until fiat payment verification is confirmed, platforms like Dcoine safeguard both buyer and merchant without requiring third-party fund custody.',
-    source: 'The Block',
-    sourceUrl: 'https://theblock.co',
-    imageUrl: 'https://images.unsplash.com/photo-1642543492481-44e81e3914a7?auto=format&fit=crop&w=1200&q=80',
-    category: 'DeFi',
-    publishedAt: '12 hours ago',
-    readTime: '5 min read',
-    likes: 419,
-    comments: [],
-  },
-  {
-    id: 'news-5',
-    title: 'Global Regulators Form Unified Digital Asset Framework Supporting Web3 Innovation',
-    excerpt: 'Standardized guidelines emphasize transparency, self-custody rights, and verifiable reserve credentials.',
-    content: 'International financial regulators have published a comprehensive framework recognizing non-custodial wallets and decentralized autonomous protocols while establishing strict anti-fraud rules for centralized brokers.',
-    source: 'Bloomberg Crypto',
-    sourceUrl: 'https://bloomberg.com/crypto',
-    imageUrl: 'https://images.unsplash.com/photo-1526304640581-d334cdbbf45e?auto=format&fit=crop&w=1200&q=80',
-    category: 'Regulation',
-    publishedAt: '1 day ago',
-    readTime: '4 min read',
-    likes: 198,
-    comments: [],
-  },
-];
+// News starts empty. Only articles published through the admin panel appear here.
+// No fabricated articles, sources, likes, or engagement counts are seeded.
+const INITIAL_NEWS: NewsArticle[] = [];
 
-const INITIAL_DAPPS: DAppItem[] = [
-  {
-    id: 'dapp-dcoine-stake',
-    name: 'Dcoine Liquidity Pool',
-    category: 'Staking',
-    description: 'Stake DCOIN/USDT pairs and earn up to 24.5% APY yield with auto-compounder.',
-    url: 'https://dcoine.network/stake',
-    iconBg: 'bg-amber-500/20 text-amber-400 border-amber-500/40',
-    badge: 'Verified',
-    rating: 4.9,
-    chain: 'Dcoine Mainnet',
-  },
-  {
-    id: 'dapp-uniswap',
-    name: 'Uniswap V3',
-    category: 'DEX',
-    description: 'Swap tokens across Ethereum, Arbitrum, and Polygon with concentrated liquidity.',
-    url: 'https://app.uniswap.org',
-    iconBg: 'bg-pink-500/20 text-pink-400 border-pink-500/40',
-    badge: 'Popular',
-    rating: 4.8,
-    chain: 'Multi-Chain',
-  },
-  {
-    id: 'dapp-pancakeswap',
-    name: 'PancakeSwap',
-    category: 'DEX',
-    description: 'Trade, earn, and win crypto on all-in-one decentralized DEX on BNB Chain.',
-    url: 'https://pancakeswap.finance',
-    iconBg: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40',
-    badge: 'DeFi',
-    rating: 4.7,
-    chain: 'BNB Chain',
-  },
-  {
-    id: 'dapp-aave',
-    name: 'Aave Protocol',
-    category: 'DeFi',
-    description: 'Decentralized non-custodial liquidity market protocol to earn interest on deposits.',
-    url: 'https://app.aave.com',
-    iconBg: 'bg-teal-500/20 text-teal-400 border-teal-500/40',
-    badge: 'Lending',
-    rating: 4.9,
-    chain: 'Ethereum',
-  },
-  {
-    id: 'dapp-opensea',
-    name: 'OpenSea Marketplace',
-    category: 'NFT',
-    description: 'Discover, collect, and sell extraordinary Web3 digital collectibles and NFTs.',
-    url: 'https://opensea.io',
-    iconBg: 'bg-blue-500/20 text-blue-400 border-blue-500/40',
-    badge: 'NFT',
-    rating: 4.6,
-    chain: 'Multi-Chain',
-  },
-];
+// DApp directory starts empty. Only listings added by the admin appear here.
+const INITIAL_DAPPS: DAppItem[] = [];
 
-// Production Master Admin Seed
+// Production Master Admin Seed. Credentials live in Supabase Auth; this record
+// only keeps the local, non-secret identity used to label the admin account.
 const MASTER_ADMIN_SEED: UserProfile = {
   id: 'usr_admin_root',
   username: 'Admin',
   email: 'dcoiner.com@gmail.com',
-  password: 'Admin@dcoiner.com',
   referralCode: 'DCOIN-ROOT',
   role: 'admin',
-  twoFactorEnabled: true,
-  twoFactorSecret: 'JBSWY3DPEHPK3PXP',
-  isMerchant: true,
-  merchantSecurityPledge: 5000,
+  twoFactorEnabled: false,
+  isMerchant: false,
+  merchantSecurityPledge: 0,
   kycStatus: 'verified',
-  avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  country: 'United States',
+  avatarUrl: '',
+  country: '',
   preferredCurrency: 'USD',
   createdAt: 1700000000000,
   lockedMinedBalance: 0.0,
   referees: [],
-  phone: '+1 (415) 890-2341',
   status: 'active',
-  isLoggedIn: true,
-  lastLogin: Date.now() - 1800000,
+  isLoggedIn: false,
+  lastLogin: 0,
   walletBalance: 0,
 };
 
@@ -497,10 +370,10 @@ const DEFAULT_SITE_SETTINGS: FullSiteSettings = {
   siteUrl: 'https://dcoine.network',
   supportEmail: 'support@dcoine.network',
   supportTelegram: '@dcoine_official',
-  supportPhone: '+1 (888) 326-4631',
+  supportPhone: '',
   maintenanceMode: false,
   maintenanceNotice: 'Dcoine network scheduled maintenance. Core blockchain services remain fully operational.',
-  baseMiningRate: 1.25,
+  baseMiningRate: 1.0,
   sessionDurationHours: 24,
   minWithdrawalDcoin: 10.0,
   referralMiningBonusPercent: 10,
@@ -511,50 +384,50 @@ const DEFAULT_SITE_SETTINGS: FullSiteSettings = {
   gasMultiplier: 1.15,
   swapFeePercent: 0.25,
   p2pSellFeePercent: 0.50,
-  treasuryWalletAddress: '0x9fa4b2e817c6e0018a99cde3194a02be9761e05a8d90',
+  treasuryWalletAddress: '',
   enforce2FaWithdrawals: true,
   enforceKycP2P: true,
   autoFreezeSuspicious: true,
 };
 
 const DEFAULT_INTEGRATION_SETTINGS: IntegrationSettings = {
-  geminiApiKey: 'AIzaSyDcoine_SampleLiveIntegrationKey_99182',
-  rpcDcoineEndpoint: 'https://rpc.dcoine.network/v1/mainnet',
-  etherscanApiKey: 'ETH_SCAN_7A88B92K119Q',
-  bscscanApiKey: 'BSC_SCAN_8192X0192',
+  geminiApiKey: '',
+  rpcDcoineEndpoint: '',
+  etherscanApiKey: '',
+  bscscanApiKey: '',
   polygonRpc: 'https://polygon-rpc.com',
   solanaRpc: 'https://api.mainnet-beta.solana.com',
-  coinGeckoApiKey: 'CG-PRO_99824X88A10',
-  webhookUrl: 'https://api.dcoine.network/v1/webhooks/blockchain-events',
-  webhookSecret: 'whsec_99a8b1c4e7f80dcoine2026',
+  coinGeckoApiKey: '',
+  webhookUrl: '',
+  webhookSecret: '',
   metaTitle: 'Dcoine - Decentralized Coin Ecosystem & Cloud Mining',
   metaDescription: 'Next-generation decentralized blockchain ecosystem featuring 24h cloud mining, multi-chain non-custodial wallet management, P2P escrow trading, and DEX swap.',
   metaKeywords: 'crypto, dcoine, cloud mining, p2p escrow, dex swap, decentralized wallet, web3',
-  ogImageUrl: 'https://dcoine.network/logo.png',
+  ogImageUrl: '/logo.png',
   twitterHandle: '@DcoineNetwork',
-  canonicalUrl: 'https://dcoine.network',
-  robotsTxt: 'User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://dcoine.network/sitemap.xml',
-  googleAnalyticsId: 'G-DCOINE9988',
-  metaPixelId: 'fbq_9918273645',
-  tikTokPixelId: 'tt_dcoine_pixel_77',
-  googleTagManagerId: 'GTM-DCOINE1',
-  adSensePublisherId: 'pub-8192849182948192',
+  canonicalUrl: 'https://dcoine.vercel.app',
+  robotsTxt: 'User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://dcoine.vercel.app/sitemap.xml',
+  googleAnalyticsId: '',
+  metaPixelId: '',
+  tikTokPixelId: '',
+  googleTagManagerId: '',
+  adSensePublisherId: '',
   enableHeaderBanner: true,
   enableSidebarBanner: true,
   enableMiningBanner: true,
-  simulatedAdsRevenueUsd: 1420.50,
+  simulatedAdsRevenueUsd: 0,
 };
 
 const DEFAULT_ADMIN_PROFILE: AdminProfileSettings = {
-  name: 'Chief Administrator',
+  name: 'Administrator',
   username: 'Admin',
   email: 'dcoiner.com@gmail.com',
-  phone: '+1 (415) 890-2341',
-  country: 'United States',
-  avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+  phone: '',
+  country: '',
+  avatarUrl: '',
   roleTitle: 'Super Administrator',
-  twoFactorEnabled: true,
-  twoFactorSecret: 'JBSWY3DPEHPK3PXP',
+  twoFactorEnabled: false,
+  twoFactorSecret: '',
 };
 
 export class StorageService {
@@ -610,6 +483,19 @@ export class StorageService {
     const cleaned = saved.filter(
       (u) => u.role === 'admin' || !DEMO_USER_IDS.some((demoId) => u.id.startsWith(demoId))
     );
+    // Strip legacy test referral rows (example.com addresses and e2e/seed names)
+    // so fake invitees never inflate public or admin telemetry.
+    for (const user of cleaned) {
+      if (!user.referees || user.referees.length === 0) continue;
+      user.referees = user.referees.filter((ref) => {
+        const email = (ref.email || '').toLowerCase();
+        const name = (ref.name || '').toLowerCase();
+        return (
+          !/@(example\.(com|org|net)|test\.(com|org|net))$/.test(email) &&
+          !/^(e2e|usrmx|adsmx|prodmx|expmx|triggertest)/.test(name)
+        );
+      });
+    }
     // Ensure admin exists
     const adminIndex = cleaned.findIndex((u) => u.email === 'dcoiner.com@gmail.com' || u.role === 'admin');
     if (adminIndex === -1) {
@@ -804,12 +690,11 @@ export class StorageService {
       referredBy: referrerUser ? referrerUser.referralCode : cleanRefCode,
       role: 'user',
       twoFactorEnabled: false,
-      twoFactorSecret: 'JBSWY3DPEHPK3PXP',
       isMerchant: false,
       merchantSecurityPledge: 0,
       kycStatus: 'unverified',
       avatarUrl: '',
-      country: 'United States',
+      country: '',
       preferredCurrency: 'USD',
       createdAt: Date.now(),
       lockedMinedBalance: 0.0,
@@ -1745,7 +1630,18 @@ export class StorageService {
   // ============================================================================
 
   public static getSiteSettings(): FullSiteSettings {
-    return this.getItem<FullSiteSettings>('full_site_settings', DEFAULT_SITE_SETTINGS);
+    const settings = this.getItem<FullSiteSettings>('full_site_settings', DEFAULT_SITE_SETTINGS);
+    let dirty = false;
+    if (settings.supportPhone === '+1 (888) 326-4631') {
+      settings.supportPhone = '';
+      dirty = true;
+    }
+    if (settings.treasuryWalletAddress === '0x9fa4b2e817c6e0018a99cde3194a02be9761e05a8d90') {
+      settings.treasuryWalletAddress = '';
+      dirty = true;
+    }
+    if (dirty) this.setItem('full_site_settings', settings);
+    return settings;
   }
 
   public static saveSiteSettings(settings: FullSiteSettings): void {
@@ -1753,19 +1649,34 @@ export class StorageService {
   }
 
   public static getIntegrationSettings(): IntegrationSettings {
-    return this.getItem<IntegrationSettings>('integration_settings', DEFAULT_INTEGRATION_SETTINGS);
+    const settings = this.getItem<IntegrationSettings>('integration_settings', DEFAULT_INTEGRATION_SETTINGS);
+    const FAKE_KEYS = new Set([
+      'AIzaSyDcoine_SampleLiveIntegrationKey_99182',
+      'ETH_SCAN_7A88B92K119Q',
+      'BSC_SCAN_8192X0192',
+      'CG-PRO_99824X88A10',
+      'whsec_99a8b1c4e7f80dcoine2026',
+    ]);
+    let dirty = false;
+    for (const key of ['geminiApiKey', 'etherscanApiKey', 'bscscanApiKey', 'coinGeckoApiKey', 'webhookSecret'] as const) {
+      if (settings[key] && FAKE_KEYS.has(settings[key])) {
+        settings[key] = '';
+        dirty = true;
+      }
+    }
+    if (settings.simulatedAdsRevenueUsd === 1420.5) {
+      settings.simulatedAdsRevenueUsd = 0;
+      dirty = true;
+    }
+    if (dirty) this.setItem('integration_settings', settings);
+    return settings;
   }
 
   public static saveIntegrationSettings(settings: IntegrationSettings): void {
     this.setItem('integration_settings', settings);
   }
 
-  public static DEFAULT_ADMIN_AVATAR_PRESETS: string[] = [
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&q=80',
-    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80',
-  ];
+  public static DEFAULT_ADMIN_AVATAR_PRESETS: string[] = [];
 
   public static getAdminAvatarPresets(): string[] {
     return this.getItem<string[]>('admin_avatar_presets', this.DEFAULT_ADMIN_AVATAR_PRESETS);
@@ -1776,7 +1687,26 @@ export class StorageService {
   }
 
   public static getAdminProfileSettings(): AdminProfileSettings {
-    return this.getItem<AdminProfileSettings>('admin_profile_settings', DEFAULT_ADMIN_PROFILE);
+    const profile = this.getItem<AdminProfileSettings>('admin_profile_settings', DEFAULT_ADMIN_PROFILE);
+    let dirty = false;
+    if (profile.phone === '+1 (415) 890-2341') {
+      profile.phone = '';
+      dirty = true;
+    }
+    if (profile.country === 'United States') {
+      profile.country = '';
+      dirty = true;
+    }
+    if (/unsplash\.com/i.test(profile.avatarUrl || '')) {
+      profile.avatarUrl = '';
+      dirty = true;
+    }
+    if (profile.twoFactorSecret === 'JBSWY3DPEHPK3PXP') {
+      profile.twoFactorSecret = '';
+      dirty = true;
+    }
+    if (dirty) this.setItem('admin_profile_settings', profile);
+    return profile;
   }
 
   public static saveAdminProfileSettings(profile: AdminProfileSettings): void {
@@ -1798,21 +1728,35 @@ export class StorageService {
     this.setItem('crypto_news', news);
   }
 
-  // DApps
+  // DApps (only admin-added listings; legacy seeded entries are stripped)
   public static getDApps(): DAppItem[] {
-    return this.getItem<DAppItem[]>('dapps_list', INITIAL_DAPPS);
+    const list = this.getItem<DAppItem[]>('dapps_list', INITIAL_DAPPS);
+    const LEGACY_IDS = new Set([
+      'dapp-dcoine-stake',
+      'dapp-uniswap',
+      'dapp-pancakeswap',
+      'dapp-aave',
+      'dapp-opensea',
+    ]);
+    const cleaned = (list || []).filter(
+      (d) => !LEGACY_IDS.has(d.id) && !/24\.5%|APY yield/i.test(d.description || '')
+    );
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('dapps_list', cleaned);
+    }
+    return cleaned;
   }
 
   // Admin Settings
   public static DEFAULT_SWAP_CONFIG: SwapConfig = {
     enabled: true,
     maintenanceMessage: 'DEX Liquidity Swap is temporarily paused for protocol upgrade. Please check back shortly.',
-    announcementBanner: '⚡ Zero protocol fee promotion on Dcoine Mainnet swaps!',
+    announcementBanner: 'Swap supported tokens with configurable slippage and price-impact protection.',
     allowCustomTokens: true,
     defaultFromToken: 'DCOIN',
     defaultToToken: 'USDT',
     protocolFeePercent: 0.15,
-    feeCollectorAddress: '0x9fa4b2e817c6e0018a99cde3194a02be9761e05a8d90',
+    feeCollectorAddress: '',
     routerName: 'Dcoine Multi-Hop Auto Router',
     routerContractAddress: '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D',
     factoryContractAddress: '0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f',
@@ -1829,34 +1773,25 @@ export class StorageService {
   public static getAdminSettings(): AdminSettings {
     const defaultSettings: AdminSettings = {
       apiKeys: {
-        rpcDcoineEndpoint: 'https://rpc.dcoine.network/v1/mainnet',
-        etherscanApiKey: 'ETH_SCAN_7A88B92K119Q',
-        coinGeckoApiKey: 'CG-PRO_99824X88A10',
-        supabaseProjectUrl: 'https://dcoine-db.supabase.co',
-        supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
-        bscscanApiKey: 'BSC_SCAN_8192X0192',
-        customWebhookSecret: 'whsec_99a8b1c4e7f80',
+        rpcDcoineEndpoint: '',
+        etherscanApiKey: '',
+        coinGeckoApiKey: '',
+        supabaseProjectUrl: '',
+        supabaseAnonKey: '',
+        bscscanApiKey: '',
+        customWebhookSecret: '',
       },
       seo: {
-        googleSearchConsoleTag: 'google-site-verification=dcoine_7F819A0192X881',
-        googleAnalyticsId: 'G-DCOINE9988',
-        googleTagManagerId: 'GTM-DCOINE1',
-        facebookPixelId: 'fbq_9918273645',
-        googleDomainVerification: 'google-domain-verification=dcoine.network',
-        customMetaKeywords: 'crypto mining, dcoine, p2p crypto, non custodial wallet, dex swap, blockchain',
+        googleSearchConsoleTag: '',
+        googleAnalyticsId: '',
+        googleTagManagerId: '',
+        facebookPixelId: '',
+        googleDomainVerification: '',
+        customMetaKeywords: '',
       },
-      emails: [
-        {
-          id: 'email-1',
-          subject: 'Welcome to Dcoine Mining 2.0 & Gas Rebates!',
-          body: 'Hello Miners,\n\nWe have boosted the network mining pool bonus by 15% for all active sessions. Invite your friends to unlock second-layer rewards.\n\nBest,\nThe Dcoine Ecosystem Team',
-          recipientGroup: 'all',
-          status: 'sent',
-          sentAt: Date.now() - 86400000 * 2,
-        },
-      ],
+      emails: [],
       miningConfig: {
-        baseRatePerHour: 1.25,
+        baseRatePerHour: 1.0,
         sessionDurationHours: 24,
         referralBonusPercent: 10,
         minWithdrawalDcoin: 10.0,
@@ -1885,6 +1820,40 @@ export class StorageService {
     if (!loaded.swapConfig) {
       loaded.swapConfig = this.DEFAULT_SWAP_CONFIG;
     }
+    let dirty = false;
+    const fakeKeyValues = new Set([
+      'https://rpc.dcoine.network/v1/mainnet',
+      'ETH_SCAN_7A88B92K119Q',
+      'CG-PRO_99824X88A10',
+      'https://dcoine-db.supabase.co',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+      'BSC_SCAN_8192X0192',
+      'whsec_99a8b1c4e7f80',
+    ]);
+    for (const key of Object.keys(loaded.apiKeys || {}) as Array<keyof AdminSettings['apiKeys']>) {
+      if (loaded.apiKeys[key] && fakeKeyValues.has(loaded.apiKeys[key])) {
+        loaded.apiKeys[key] = '';
+        dirty = true;
+      }
+    }
+    const fakeSeo = new Set([
+      'google-site-verification=dcoine_7F819A0192X881',
+      'G-DCOINE9988',
+      'GTM-DCOINE1',
+      'fbq_9918273645',
+      'google-domain-verification=dcoine.network',
+    ]);
+    for (const key of Object.keys(loaded.seo || {}) as Array<keyof AdminSettings['seo']>) {
+      if (loaded.seo[key] && fakeSeo.has(loaded.seo[key])) {
+        loaded.seo[key] = '';
+        dirty = true;
+      }
+    }
+    if ((loaded.emails || []).some((e) => e.id === 'email-1')) {
+      loaded.emails = (loaded.emails || []).filter((e) => e.id !== 'email-1');
+      dirty = true;
+    }
+    if (dirty) this.setItem('admin_settings', loaded);
     return loaded;
   }
 
@@ -1908,8 +1877,8 @@ export class StorageService {
 
   private static DEFAULT_ANNOUNCEMENTS: AnnouncementItem[] = [
     {
-      id: 'ann-1',
-      text: '🚀 Mainnet 2.0 Cloud Mining is live! Every active user earns 1 DC every 24h. Referrals boost hashrate by +0.1 DC/24h per active invitee.',
+      id: 'ann-mining',
+      text: 'Cloud mining is live. Every active user accrues DCOIN over a 24h session; referral invites add hashrate.',
       linkText: 'Start Mining',
       linkUrl: 'mining',
       type: 'reward',
@@ -1918,21 +1887,21 @@ export class StorageService {
       createdAt: Date.now() - 86400000,
     },
     {
-      id: 'ann-2',
-      text: '🛡️ P2P Escrow Marketplace 100% Protected: Zero counterparty risk with audited multi-sig decentralized smart contracts.',
+      id: 'ann-p2p',
+      text: 'The P2P marketplace uses escrow contracts that hold funds until the trade is confirmed by both sides.',
       linkText: 'Explore P2P',
       linkUrl: 'p2p',
-      type: 'urgent',
+      type: 'info',
       isActive: true,
       priority: 2,
       createdAt: Date.now() - 86400000 * 2,
     },
     {
-      id: 'ann-3',
-      text: '⚡ Multi-Chain DEX Swap now supports 7 major blockchains with automated low-slippage routing & liquidity pools.',
+      id: 'ann-swap',
+      text: 'DEX swap routes supported networks through liquidity pools with adjustable slippage.',
       linkText: 'Swap Coins',
       linkUrl: 'swap',
-      type: 'event',
+      type: 'info',
       isActive: true,
       priority: 3,
       createdAt: Date.now() - 86400000 * 3,
@@ -1946,7 +1915,11 @@ export class StorageService {
   };
 
   public static getAnnouncements(): AnnouncementItem[] {
-    return this.getItem<AnnouncementItem[]>('announcements_list', this.DEFAULT_ANNOUNCEMENTS);
+    const list = this.getItem<AnnouncementItem[]>('announcements_list', this.DEFAULT_ANNOUNCEMENTS);
+    // Drop legacy seeded announcements that carried unverifiable marketing claims.
+    const legacyIds = new Set(['ann-1', 'ann-2', 'ann-3']);
+    const cleaned = list.filter((a) => !legacyIds.has(a.id));
+    return cleaned.length > 0 ? cleaned : this.DEFAULT_ANNOUNCEMENTS;
   }
 
   public static saveAnnouncements(list: AnnouncementItem[]): void {
@@ -1984,38 +1957,8 @@ export class StorageService {
   // NOTIFICATIONS (User & Admin)
   // ============================================================================
 
-  private static DEFAULT_NOTIFICATIONS: AppNotification[] = [
-    {
-      id: 'notif-1',
-      recipientRole: 'all',
-      title: 'Welcome to Dcoine Ecosystem',
-      message: 'Your decentralized multi-chain wallet is ready. Begin 24h cloud mining or explore verified P2P escrow trades.',
-      type: 'info',
-      linkTab: 'dashboard',
-      isRead: false,
-      createdAt: Date.now() - 3600000 * 2,
-    },
-    {
-      id: 'notif-2',
-      recipientRole: 'user',
-      title: 'Mining Session Ready',
-      message: 'Your 24-hour mining reward is accumulating! Remember to check your native platform wallet balance.',
-      type: 'mining',
-      linkTab: 'mining',
-      isRead: false,
-      createdAt: Date.now() - 3600000 * 4,
-    },
-    {
-      id: 'notif-3',
-      recipientRole: 'user',
-      title: 'P2P Escrow Protection Active',
-      message: 'Zero maker fees and 100% smart contract escrow protection are enabled for all fiat-crypto trades.',
-      type: 'trade',
-      linkTab: 'p2p',
-      isRead: true,
-      createdAt: Date.now() - 86400000,
-    },
-  ];
+  // Notifications start empty; only real events populate this list.
+  private static DEFAULT_NOTIFICATIONS: AppNotification[] = [];
 
   public static getNotifications(): AppNotification[] {
     return this.getItem<AppNotification[]>('notifications_list', []);
@@ -2071,7 +2014,7 @@ export class StorageService {
     p2pSellRatePercent: 0.2,
     swapBuyRatePercent: 0.15,
     swapSellRatePercent: 0.15,
-    treasuryWalletAddress: '0x71C0F4A972b2c45163D8a0B5d4Ce45Fa91f24A22',
+    treasuryWalletAddress: '',
     discountTokenSymbol: 'DCOIN',
     discountPercent: 25,
     rules: [
@@ -2147,22 +2090,29 @@ export class StorageService {
   private static DEFAULT_HERO_CONTENT: CMSHeroContent = {
     headline: 'Decentralized Non-Custodial Multi-Chain Ecosystem &',
     highlightWord: '24h Cloud Mining',
-    subheadline: 'Trade crypto securely with zero counterparty risk through audited P2P escrow, swap cross-chain tokens instantly, and mine DC tokens with high-yield boost.',
+    subheadline: 'Manage non-custodial wallets, trade through escrow-protected P2P listings, swap supported tokens, and accrue DCOIN with a 24-hour mining cycle.',
     primaryCtaText: 'Start Mining DC Now',
     secondaryCtaText: 'Explore P2P Escrow',
-    badgeText: 'Dcoine Mainnet 2.0 Live & Audited',
-    promoBannerText: '⚡ Zero protocol fee promotion on Dcoine Mainnet swaps + 15% Hashrate Boost this week!',
+    badgeText: 'Dcoine Platform',
+    promoBannerText: 'Cloud mining is live. Start a 24-hour DCOIN mining session from your dashboard.',
     isBannerActive: true,
     stats: [
-      { label: 'Active Miners', value: '148,200+' },
-      { label: '24h P2P Volume', value: '$12.4M' },
-      { label: 'Supported Chains', value: '7 Chains' },
-      { label: 'Escrow Success Rate', value: '99.98%' },
+      { label: 'Mining Cycle', value: '24 Hours' },
+      { label: 'Wallet Model', value: 'Non-Custodial' },
+      { label: 'P2P Settlement', value: 'Escrow' },
+      { label: 'Supported Chains', value: '7' },
     ],
   };
 
   public static getHeroContent(): CMSHeroContent {
-    return this.getItem<CMSHeroContent>('cms_hero_content', this.DEFAULT_HERO_CONTENT);
+    const hero = this.getItem<CMSHeroContent>('cms_hero_content', this.DEFAULT_HERO_CONTENT);
+    // Remove legacy demo marketing stats saved in older local storage.
+    const legacyStats = new Set(['148,200+', '$12.4M', '99.98%', '7 Chains']);
+    const hasLegacyStats = (hero.stats || []).some((s) => legacyStats.has(s.value));
+    if (hasLegacyStats || /audited/i.test(hero.badgeText || '')) {
+      return this.DEFAULT_HERO_CONTENT;
+    }
+    return hero;
   }
 
   public static saveHeroContent(hero: CMSHeroContent): void {
@@ -2188,8 +2138,8 @@ export class StorageService {
     },
     {
       id: 'faq-2',
-      question: 'How does the P2P Escrow smart contract protect buyers and sellers?',
-      answer: 'When a trade is initiated, the seller crypto is instantly locked into an audited decentralized escrow smart contract. The seller cannot withdraw or run away with the funds. Once the buyer pays fiat and the seller confirms receipt, the escrow contract releases the crypto automatically.',
+      question: 'How does the P2P Escrow protect buyers and sellers?',
+      answer: 'When a trade is initiated, the seller crypto is locked by the platform escrow. The seller cannot withdraw or move those funds while the trade is open. Once the buyer pays fiat and the seller confirms receipt, escrow releases the crypto to the buyer.',
       category: 'p2p',
       order: 2,
       isPublished: true,
@@ -2198,7 +2148,7 @@ export class StorageService {
     {
       id: 'faq-3',
       question: 'Are my private keys and seed phrases custodial?',
-      answer: 'No. Dcoine is 100% non-custodial. Your 12-word recovery seed and private keys are encrypted locally on your device with AES-256. Neither Dcoine administrators nor staff ever have access to your keys.',
+      answer: 'No. Dcoine is non-custodial. Your recovery seed and private keys are generated and stored only on your device and are never uploaded to Dcoine servers. Keep your device and backups secure.',
       category: 'security',
       order: 3,
       isPublished: true,
@@ -2216,7 +2166,15 @@ export class StorageService {
   ];
 
   public static getFAQs(): FAQItem[] {
-    return this.getItem<FAQItem[]>('cms_faqs', this.DEFAULT_FAQS);
+    const list = this.getItem<FAQItem[]>('cms_faqs', this.DEFAULT_FAQS);
+    const hasLegacyClaims = (list || []).some(
+      (f) =>
+        /AES-256|custodial smart contract|audited decentralized escrow|zero counterparty risk/i.test(
+          f.answer || ''
+        )
+    );
+    if (hasLegacyClaims) return this.DEFAULT_FAQS;
+    return list;
   }
 
   public static saveFAQs(faqs: FAQItem[]): void {
@@ -2388,8 +2346,8 @@ export class StorageService {
         {
           id: 'b-priv-2',
           type: 'text',
-          heading: '1. Local Client-Side AES-256 Storage',
-          text: 'All private keys, mnemonics, and personal credentials are encrypted on the client device before touching any persistent storage. No centralized surveillance or behavioral tracking is executed against on-chain transactions.',
+          heading: '1. Local Client-Side Key Storage',
+          text: 'Wallet recovery phrases and private keys are generated and kept on your device and are never uploaded to Dcoine servers. You are the sole custodian of your keys; keep your device and backups secure.',
           alignment: 'left',
           containerWidth: 'medium',
           paddingY: 'normal',
@@ -2399,13 +2357,13 @@ export class StorageService {
         },
       ],
       seo: {
-        metaTitle: 'Decentralized Privacy Policy | Dcoine Network',
-        metaDescription: 'Learn how Dcoine safeguards your sovereignty with zero-knowledge authentication, client-side AES encryption, and decentralized privacy.',
-        tags: ['privacy policy', 'zero-knowledge', 'AES-256', 'crypto security', 'data sovereignty'],
-        ogTitle: 'Decentralized Privacy Policy – Dcoine',
-        ogDescription: 'Zero tracking. Client-side encryption. Transparent on-chain privacy.',
-        ogImageUrl: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=1200&q=80',
-        canonicalUrl: 'https://dcoine.network/privacy',
+        metaTitle: 'Privacy Policy | Dcoine Network',
+        metaDescription: 'Learn how Dcoine keeps wallet keys on your device and limits data collection across the platform.',
+        tags: ['privacy policy', 'self-custody', 'crypto security', 'data sovereignty'],
+        ogTitle: 'Privacy Policy – Dcoine',
+        ogDescription: 'Client-side key storage. Minimal data collection.',
+        ogImageUrl: '',
+        canonicalUrl: 'https://dcoine.vercel.app/privacy',
         robotsDirective: 'index, follow',
         schemaType: 'WebPage',
       },
@@ -2437,9 +2395,9 @@ export class StorageService {
           id: 'b-about-2',
           type: 'image',
           heading: 'Global Multi-Chain Decentralized Architecture',
-          imageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80',
-          imageAlt: 'Dcoine Multi-Chain Protocol Illustration',
-          imageCaption: 'Seamlessly bridging Dcoine Mainnet, Ethereum, BNB Smart Chain, Solana, Polygon, Arbitrum & Base.',
+          imageUrl: '',
+          imageAlt: 'Dcoine multi-chain architecture',
+          imageCaption: 'Supports Dcoine Mainnet, Ethereum, BNB Smart Chain, Solana, Polygon, Arbitrum & Base.',
           alignment: 'center',
           containerWidth: 'medium',
           paddingY: 'normal',
@@ -2448,22 +2406,10 @@ export class StorageService {
           hasBorder: true,
         },
         {
-          id: 'b-about-3',
-          type: 'video',
-          heading: 'Video Overview: How Dcoine 24h Cloud Mining Works',
-          videoUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
-          alignment: 'center',
-          containerWidth: 'medium',
-          paddingY: 'normal',
-          bgTheme: 'slate_dark',
-          accentColor: 'amber',
-          hasBorder: true,
-        },
-        {
           id: 'b-about-4',
           type: 'cta',
           heading: 'Ready to Start Mining & Trading?',
-          subheading: 'Join over 148,000 active global miners and start accumulating DCOIN with zero hardware costs.',
+          subheading: 'Create an account to start a 24-hour DCOIN mining session and access the P2P marketplace with zero hardware costs.',
           ctaText: 'Launch Cloud Mining',
           ctaUrl: 'mining',
           alignment: 'center',
@@ -2475,13 +2421,13 @@ export class StorageService {
         },
       ],
       seo: {
-        metaTitle: 'About Dcoine Ecosystem & Mission | Web3 Cloud Mining',
-        metaDescription: 'Discover Dcoine mission: democratizing decentralized finance with 24h proof-of-engagement cloud mining, multi-chain non-custodial vaults, and P2P escrow.',
+        metaTitle: 'About Dcoine Ecosystem & Mission',
+        metaDescription: 'Discover the Dcoine mission: 24-hour proof-of-engagement mining, multi-chain non-custodial vaults, and P2P escrow trading.',
         tags: ['about dcoine', 'cloud mining', 'web3', 'p2p trading', 'crypto mission', 'blockchain'],
         ogTitle: 'About Dcoine – The Sovereign Financial Layer',
-        ogDescription: 'Democratizing decentralized cloud mining and P2P trading across 7 blockchains.',
-        ogImageUrl: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80',
-        canonicalUrl: 'https://dcoine.network/about',
+        ogDescription: 'Decentralized cloud mining and P2P trading across supported blockchains.',
+        ogImageUrl: '',
+        canonicalUrl: 'https://dcoine.vercel.app/about',
         robotsDirective: 'index, follow',
         schemaType: 'AboutPage',
       },
@@ -2489,7 +2435,35 @@ export class StorageService {
   ];
 
   public static getCMSPages(): CMSPage[] {
-    return this.getItem<CMSPage[]>('cms_custom_pages', this.DEFAULT_CMS_PAGES);
+    const pages = this.getItem<CMSPage[]>('cms_custom_pages', this.DEFAULT_CMS_PAGES);
+    let dirty = false;
+    const cleaned = (pages || []).map((page) => {
+      const blocks = (page.blocks || [])
+        .filter((b) => b.videoUrl !== 'https://www.youtube.com/embed/dQw4w9WgXcQ')
+        .map((b) => {
+          const block = { ...b };
+          if (/148,000 active global miners/i.test(block.subheading || '')) {
+            block.subheading =
+              'Create an account to start a 24-hour DCOIN mining session and access the P2P marketplace with zero hardware costs.';
+            dirty = true;
+          }
+          if (/AES-256/i.test(block.heading || '') || /AES-256/i.test(block.text || '')) {
+            block.heading = '1. Local Client-Side Key Storage';
+            block.text =
+              'Wallet recovery phrases and private keys are generated and kept on your device and are never uploaded to Dcoine servers. You are the sole custodian of your keys; keep your device and backups secure.';
+            dirty = true;
+          }
+          if (/images\.unsplash\.com/i.test(block.imageUrl || '')) {
+            block.imageUrl = '';
+            dirty = true;
+          }
+          return block;
+        });
+      if (blocks.length !== (page.blocks || []).length) dirty = true;
+      return { ...page, blocks };
+    });
+    if (dirty) this.setItem('cms_custom_pages', cleaned);
+    return cleaned;
   }
 
   public static saveCMSPages(pages: CMSPage[]): void {
@@ -2539,91 +2513,19 @@ export class StorageService {
   // STAFF & TEAM MANAGEMENT (Managers & Moderators + Activity Logs)
   // ============================================================================
 
-  private static DEFAULT_EMPLOYEES: Employee[] = [
-    {
-      id: 'emp-001',
-      name: 'Marcus Vance',
-      email: 'marcus.vance@dcoine.network',
-      phone: '+1 (555) 234-8901',
-      role: 'manager',
-      department: 'P2P Escrow & Fraud Prevention',
-      avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-      status: 'active',
-      permissions: ['kyc_approval', 'p2p_disputes', 'user_moderation', 'refund_escalation', 'transaction_audit'],
-      assignedTicketsCount: 14,
-      actionsCount: 382,
-      lastActive: Date.now() - 1000 * 60 * 12,
-      joinedAt: Date.now() - 86400000 * 180,
-      notes: 'Senior compliance lead handling tier-3 merchant verification and cross-border escrow resolutions.',
-    },
-    {
-      id: 'emp-002',
-      name: 'Elena Rostova',
-      email: 'elena.rostova@dcoine.network',
-      phone: '+44 20 7946 0912',
-      role: 'moderator',
-      department: 'KYC Compliance & Verification',
-      avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80',
-      status: 'active',
-      permissions: ['kyc_approval', 'user_moderation'],
-      assignedTicketsCount: 9,
-      actionsCount: 614,
-      lastActive: Date.now() - 1000 * 60 * 4,
-      joinedAt: Date.now() - 86400000 * 120,
-      notes: 'Specialist in European AML passport vetting and biometric matching audits.',
-    },
-    {
-      id: 'emp-003',
-      name: 'Kenji Takahashi',
-      email: 'kenji.t@dcoine.network',
-      phone: '+81 3 5555 0143',
-      role: 'manager',
-      department: 'Content, CMS & Community',
-      avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
-      status: 'active',
-      permissions: ['cms_publishing', 'announcements_management', 'news_editorial', 'community_broadcast'],
-      assignedTicketsCount: 5,
-      actionsCount: 247,
-      lastActive: Date.now() - 1000 * 60 * 45,
-      joinedAt: Date.now() - 86400000 * 90,
-      notes: 'Manages official announcements, market research blogs, and homepage campaigns.',
-    },
-    {
-      id: 'emp-004',
-      name: 'Sophia Al-Mansoor',
-      email: 'sophia.m@dcoine.network',
-      phone: '+971 4 312 8900',
-      role: 'moderator',
-      department: 'P2P Escrow & Disputes',
-      avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=200&q=80',
-      status: 'active',
-      permissions: ['p2p_disputes', 'suspicious_flagging'],
-      assignedTicketsCount: 18,
-      actionsCount: 429,
-      lastActive: Date.now() - 1000 * 60 * 18,
-      joinedAt: Date.now() - 86400000 * 60,
-      notes: 'Handles high-volume Middle East & Asian fiat banking transfer receipts verification.',
-    },
-    {
-      id: 'emp-005',
-      name: "David O'Connor",
-      email: 'david.oc@dcoine.network',
-      phone: '+1 (555) 489-3321',
-      role: 'moderator',
-      department: 'Risk & Transaction Audit',
-      avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&q=80',
-      status: 'suspended',
-      permissions: ['transaction_audit'],
-      assignedTicketsCount: 0,
-      actionsCount: 118,
-      lastActive: Date.now() - 86400000 * 7,
-      joinedAt: Date.now() - 86400000 * 200,
-      notes: 'Temporary access restriction pending internal security review rotation.',
-    },
-  ];
+  // Staff accounts start empty and are created explicitly by the admin.
+  private static DEFAULT_EMPLOYEES: Employee[] = [];
 
   public static getEmployees(): Employee[] {
-    return this.getItem<Employee[]>('admin_employees_list', this.DEFAULT_EMPLOYEES);
+    const list = this.getItem<Employee[]>('admin_employees_list', this.DEFAULT_EMPLOYEES);
+    const LEGACY_IDS = new Set(['emp-001', 'emp-002', 'emp-003', 'emp-004', 'emp-005']);
+    const cleaned = (list || []).filter(
+      (e) => !LEGACY_IDS.has(e.id) && !/@dcoine\.network$/i.test(e.email || '')
+    );
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_employees_list', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveEmployees(list: Employee[]): void {
@@ -2682,101 +2584,20 @@ export class StorageService {
     this.saveEmployees(list);
   }
 
-  private static DEFAULT_ACTIVITY_LOGS: EmployeeActivityLog[] = [
-    {
-      id: 'act-001',
-      employeeId: 'emp-001',
-      employeeName: 'Marcus Vance',
-      employeeRole: 'manager',
-      actionType: 'p2p_escrow_released',
-      actionTitle: 'Released P2P Escrow',
-      targetDetails: 'Order #P2P-10492 ($3,500 USDT) - Payment receipt confirmed by bank wire',
-      ipAddress: '192.168.1.104',
-      timestamp: Date.now() - 1000 * 60 * 15,
-      status: 'success',
-      notes: 'Seller confirmed fiat receipt after bank delay was resolved.',
-    },
-    {
-      id: 'act-002',
-      employeeId: 'emp-002',
-      employeeName: 'Elena Rostova',
-      employeeRole: 'moderator',
-      actionType: 'kyc_approved',
-      actionTitle: 'Approved KYC Level 2',
-      targetDetails: 'User @oliver_queen (ID: u-88124) - Passport and live face biometric verified',
-      ipAddress: '185.220.101.5',
-      timestamp: Date.now() - 1000 * 60 * 32,
-      status: 'success',
-    },
-    {
-      id: 'act-003',
-      employeeId: 'emp-003',
-      employeeName: 'Kenji Takahashi',
-      employeeRole: 'manager',
-      actionType: 'cms_article_published',
-      actionTitle: 'Published News Article',
-      targetDetails: 'Article: "Bitcoin Surges Past $90K as Institutional Inflows Hit Record High"',
-      ipAddress: '118.103.24.99',
-      timestamp: Date.now() - 1000 * 60 * 55,
-      status: 'success',
-    },
-    {
-      id: 'act-004',
-      employeeId: 'emp-004',
-      employeeName: 'Sophia Al-Mansoor',
-      employeeRole: 'moderator',
-      actionType: 'dispute_resolved',
-      actionTitle: 'Resolved Escrow Dispute',
-      targetDetails: 'Dispute #DISP-9921 - Ruled in favor of Buyer (@dcoin_whale) with signed SWIFT advice',
-      ipAddress: '94.200.45.12',
-      timestamp: Date.now() - 1000 * 60 * 120,
-      status: 'success',
-    },
-    {
-      id: 'act-005',
-      employeeId: 'emp-002',
-      employeeName: 'Elena Rostova',
-      employeeRole: 'moderator',
-      actionType: 'kyc_rejected',
-      actionTitle: 'Rejected Fraudulent KYC',
-      targetDetails: 'User @crypto_ghost - Altered utility bill detected during automated optical check',
-      ipAddress: '185.220.101.5',
-      timestamp: Date.now() - 1000 * 60 * 180,
-      status: 'flagged',
-      notes: 'Fraud attempt flagged to Risk and IP blacklisted.',
-    },
-    {
-      id: 'act-006',
-      employeeId: 'emp-001',
-      employeeName: 'Marcus Vance',
-      employeeRole: 'manager',
-      actionType: 'user_banned',
-      actionTitle: 'Permanently Banned Malicious Account',
-      targetDetails: 'User @scam_arbiter - Repeated chargeback attempts on P2P marketplace',
-      ipAddress: '192.168.1.104',
-      timestamp: Date.now() - 1000 * 60 * 240,
-      status: 'success',
-    },
-    {
-      id: 'act-007',
-      employeeId: 'emp-003',
-      employeeName: 'Kenji Takahashi',
-      employeeRole: 'manager',
-      actionType: 'ticker_updated',
-      actionTitle: 'Updated Header Announcement Ticker',
-      targetDetails: 'Added "🚀 Mainnet 2.0 Cloud Mining is live! Earn DC tokens every 24h"',
-      ipAddress: '118.103.24.99',
-      timestamp: Date.now() - 1000 * 60 * 360,
-      status: 'success',
-    },
-  ];
+  // Activity logs start empty; only real admin/staff actions are recorded.
+  private static DEFAULT_ACTIVITY_LOGS: EmployeeActivityLog[] = [];
 
   public static getEmployeeActivityLogs(employeeId?: string): EmployeeActivityLog[] {
-    const list = this.getItem<EmployeeActivityLog[]>('admin_employee_activity_logs', this.DEFAULT_ACTIVITY_LOGS);
-    if (employeeId) {
-      return list.filter((a) => a.employeeId === employeeId);
+    const saved = this.getItem<EmployeeActivityLog[]>('admin_employee_activity_logs', this.DEFAULT_ACTIVITY_LOGS);
+    const LEGACY_IDS = new Set(['act-001', 'act-002', 'act-003', 'act-004', 'act-005', 'act-006', 'act-007']);
+    const cleaned = (saved || []).filter((a) => !LEGACY_IDS.has(a.id));
+    if (cleaned.length !== (saved || []).length) {
+      this.setItem('admin_employee_activity_logs', cleaned);
     }
-    return list;
+    if (employeeId) {
+      return cleaned.filter((a) => a.employeeId === employeeId);
+    }
+    return cleaned;
   }
 
   public static saveEmployeeActivityLogs(logs: EmployeeActivityLog[]): void {
@@ -2854,14 +2675,14 @@ export class StorageService {
   private static DEFAULT_COIN_TOKENOMICS: CoinTokenomicsConfig = {
     totalSupply: 100000000, // 100M DC Cap
     minablePoolCap: 40000000, // 40M DC Total Minable Pool
-    circulatingSupply: 14520300,
-    minedSupply: 1000000, // 1M DC Combined Mined baseline
-    reserveSupply: 30000000, // 30M Platform Reserve
-    presaleSupply: 14228810, // 14.2M Strategic Presale
+    circulatingSupply: 0, // Derived from real balances only
+    minedSupply: 0, // No coins mined until real users mine
+    reserveSupply: 0, // No reserves allocated yet
+    presaleSupply: 0, // No presale recorded in-app
     miningRewardPerBlock: 5.0,
     blockTimeSeconds: 15,
-    nextHalvingBlock: 2100000,
-    currentBlockHeight: 1489205,
+    nextHalvingBlock: 0,
+    currentBlockHeight: 0,
     baseMiningRatePerUser24h: 1.0, // 1.0 DC / user / 24h
     referralMiningRatePerRef24h: 0.1, // 0.1 DC / referral / 24h
     activeMinersCount: 0, // Dynamic from real database (0 if no users joined)
@@ -2875,378 +2696,50 @@ export class StorageService {
     updatedAt: Date.now(),
   };
 
-  private static DEFAULT_MIGRATION_POLICIES: CoinMigrationPolicy[] = [
-    {
-      id: 'mig-phase-1',
-      phaseName: 'Phase 1: Genesis Mainnet Migration (60% Unlocked)',
-      globalReleasePercentage: 60,
-      globalLockedPercentage: 40,
-      maxTransferCapPerUser: 500000,
-      minMinedThreshold: 10,
-      requireKycVerification: true,
-      isActive: true,
-      totalEligibleUsers: 124,
-      totalMinedAggregate: 41250890,
-      totalAuthorizedForRelease: 24750534, // 60% of mined
-      totalRetainedInLockup: 16500356, // 40% locked in custody
-      totalKycAutoHeld: 5420100, // Non-KYC miners on hold
-      updatedAt: Date.now() - 3600000,
-    },
-    {
-      id: 'mig-phase-2',
-      phaseName: 'Phase 2: Milestone 2 Expansion (80% Release)',
-      globalReleasePercentage: 80,
-      globalLockedPercentage: 20,
-      maxTransferCapPerUser: 1000000,
-      minMinedThreshold: 25,
-      requireKycVerification: true,
-      isActive: false,
-      totalEligibleUsers: 124,
-      totalMinedAggregate: 41250890,
-      totalAuthorizedForRelease: 33000712,
-      totalRetainedInLockup: 8250178,
-      totalKycAutoHeld: 7226800,
-      updatedAt: Date.now() - 86400000,
-    },
-  ];
-
-  private static DEFAULT_USER_MIGRATIONS: UserMigrationStatus[] = [
-    {
-      userId: 'usr_alex_v',
-      walletAddress: '0x71C...4e8B',
-      userName: 'Alex Vance',
-      userEmail: 'alex.vance@cryptomail.org',
-      kycStatus: 'verified',
-      totalMined: 382400,
-      unlockedMigratableAmount: 229440, // 60%
-      lockedReserveAmount: 152960, // 40%
-      migrationHoldState: 'active_unlocked',
-      alreadyTransferredAmount: 0,
-      lastUpdated: Date.now() - 86400000,
-    },
-    {
-      userId: 'usr_liam_o',
-      walletAddress: '0x94B...2F19',
-      userName: 'Liam O Connor',
-      userEmail: 'liam.oc@dublinledger.ie',
-      kycStatus: 'pending',
-      totalMined: 450000,
-      unlockedMigratableAmount: 270000,
-      lockedReserveAmount: 180000,
-      migrationHoldState: 'auto_hold_kyc_required', // Auto-hold because non-KYC!
-      alreadyTransferredAmount: 0,
-      lastUpdated: Date.now() - 43200000,
-    },
-    {
-      userId: 'usr_priya_p',
-      walletAddress: '0x32A...8E72',
-      userName: 'Priya Patel',
-      userEmail: 'priya.patel@mumbaitech.in',
-      kycStatus: 'verified',
-      totalMined: 125000,
-      unlockedMigratableAmount: 75000, // 60%
-      lockedReserveAmount: 50000, // 40%
-      migrationHoldState: 'active_unlocked',
-      alreadyTransferredAmount: 0,
-      lastUpdated: Date.now() - 12000000,
-    },
-    {
-      userId: 'usr_sarah_c',
-      walletAddress: '0x55C...1D90',
-      userName: 'Sarah Chen',
-      userEmail: 'sarah.chen@pacificdecentral.io',
-      kycStatus: 'unverified',
-      totalMined: 920000,
-      unlockedMigratableAmount: 552000,
-      lockedReserveAmount: 368000,
-      migrationHoldState: 'auto_hold_kyc_required', // Auto-hold!
-      alreadyTransferredAmount: 0,
-      lastUpdated: Date.now() - 5000000,
-    },
-    {
-      userId: 'usr_elena_r',
-      walletAddress: '0x18B...3F44',
-      userName: 'Elena Rostova',
-      userEmail: 'elena.rostova@dcoin.internal',
-      kycStatus: 'verified',
-      totalMined: 640000,
-      unlockedMigratableAmount: 384000,
-      lockedReserveAmount: 256000,
-      migrationHoldState: 'active_unlocked',
-      alreadyTransferredAmount: 45000,
-      lastUpdated: Date.now() - 1000000,
-    },
-    {
-      userId: 'usr_dcoin_whale',
-      walletAddress: '0x88A...99FF',
-      userName: 'Crypto Sovereign',
-      userEmail: 'whale@genesisnodes.org',
-      kycStatus: 'verified',
-      totalMined: 1850000,
-      unlockedMigratableAmount: 1110000,
-      lockedReserveAmount: 740000,
-      migrationHoldState: 'active_unlocked',
-      alreadyTransferredAmount: 0,
-      lastUpdated: Date.now() - 600000,
-    },
-  ];
-
-  private static DEFAULT_RESERVES: CoinReserveAllocation[] = [
-    {
-      id: 'res-001',
-      category: 'treasury',
-      beneficiaryName: 'Platform Reserve Multi-Sig Vault',
-      walletAddress: '0x10A981dE8c2B52B7eFeC62c6d48f7d983411a001',
-      allocatedAmount: 15000000,
-      releasedAmount: 0,
-      releaseDate: '2027-01-01',
-      status: 'locked',
-      notes: 'Strategic long-term platform backing reserve. Immutable time-lock.',
-      vestingMonths: 36,
-      cliffMonths: 12,
-      createdAt: Date.now() - 90 * 86400000,
-    },
-    {
-      id: 'res-002',
-      category: 'team',
-      beneficiaryName: 'Core Protocol Engineers & Security Team',
-      walletAddress: '0x71Fb29B851cC138374e2079234f9a0F98722b4E8',
-      allocatedAmount: 8000000,
-      releasedAmount: 1000000,
-      releaseDate: '2026-12-31',
-      status: 'partially_unlocked',
-      notes: '4-year linear vesting schedule with quarterly disbursement milestone verification.',
-      vestingMonths: 48,
-      cliffMonths: 6,
-      createdAt: Date.now() - 180 * 86400000,
-    },
-    {
-      id: 'res-003',
-      category: 'liquidity',
-      beneficiaryName: 'Automated Market Maker & CEX Liquidity Pool',
-      walletAddress: '0x32Ab994F8812cE78129Fa0231924519924599A02',
-      allocatedAmount: 5000000,
-      releasedAmount: 2500000,
-      releaseDate: '2026-08-30',
-      status: 'partially_unlocked',
-      notes: 'Initial decentralized pool depth paired against USDT and ETH.',
-      vestingMonths: 12,
-      cliffMonths: 0,
-      createdAt: Date.now() - 120 * 86400000,
-    },
-    {
-      id: 'res-004',
-      category: 'presale',
-      beneficiaryName: 'Early Strategic Institutional Angels & Backers',
-      walletAddress: '0x991Fe89A2140a7bE3120Fa98103F61314B819441',
-      allocatedAmount: 14228810,
-      releasedAmount: 4200000,
-      releaseDate: '2026-09-15',
-      status: 'partially_unlocked',
-      notes: 'Private presale round allocations. Subject to 12-month cliff and strict monthly tranche releases.',
-      vestingMonths: 18,
-      cliffMonths: 6,
-      createdAt: Date.now() - 150 * 86400000,
-    },
-    {
-      id: 'res-005',
-      category: 'ecosystem',
-      beneficiaryName: 'Decentralized Community Grants & Security Bounties',
-      walletAddress: '0x62C10a489Fe77c61B9245180Fa441A9b9104A108',
-      allocatedAmount: 2000000,
-      releasedAmount: 250000,
-      releaseDate: '2026-11-01',
-      status: 'partially_unlocked',
-      notes: 'Funding developer integrations, open-source SDK contributions, and protocol audits.',
-      vestingMonths: 24,
-      cliffMonths: 0,
-      createdAt: Date.now() - 60 * 86400000,
-    },
-  ];
-
-  private static DEFAULT_ACCOUNT_LOCKS: AccountLockRule[] = [
-    {
-      id: 'lock-001',
-      accountAddress: '0x94B73...2F19',
-      accountName: 'Liam O Connor',
-      accountEmail: 'liam.oc@dublinledger.ie',
-      lockedAmount: 180000,
-      isFullBalanceLock: false,
-      lockReason: 'Phase 1 Migration 40% Custody Hold - Unverified KYC',
-      autoUnlockDate: '2026-12-31',
-      status: 'active',
-      createdBy: 'System Migration Engine',
-      createdAt: Date.now() - 86400000 * 2,
-    },
-    {
-      id: 'lock-002',
-      accountAddress: '0x55C19...1D90',
-      accountName: 'Sarah Chen',
-      accountEmail: 'sarah.chen@pacificdecentral.io',
-      lockedAmount: 368000,
-      isFullBalanceLock: false,
-      lockReason: 'Non-KYC Auto-Hold Security Restriction',
-      autoUnlockDate: 'indefinite',
-      status: 'active',
-      createdBy: 'Compliance Daemon',
-      createdAt: Date.now() - 86400000 * 5,
-    },
-    {
-      id: 'lock-003',
-      accountAddress: '0x32A44...9F21',
-      accountName: 'Elena Rostova',
-      accountEmail: 'elena.rostova@dcoin.internal',
-      lockedAmount: 50000,
-      isFullBalanceLock: false,
-      lockReason: 'Verified Merchant Escrow Collateral Security Pledge',
-      autoUnlockDate: '2027-06-30',
-      status: 'active',
-      createdBy: 'Marcus Vance (Admin)',
-      createdAt: Date.now() - 86400000 * 15,
-    },
-  ];
-
-  private static DEFAULT_TRANSFER_REQUESTS: CoinTransferRequest[] = [
-    {
-      id: 'tx-req-001',
-      senderAddress: '0x94B73...2F19',
-      senderName: 'Liam O Connor',
-      senderEmail: 'liam.oc@dublinledger.ie',
-      recipientAddress: '0x112A...990B',
-      amount: 25000,
-      twoFactorVerified: false,
-      kycVerified: false,
-      migrationChecked: false,
-      status: 'auto_rejected',
-      rejectionReason: 'Auto-Rejected: Native DC Coin transfers paused by master administrator circuit breaker & user KYC unverified.',
-      ledgerHash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-      createdAt: Date.now() - 1000 * 60 * 18,
-    },
-    {
-      id: 'tx-req-002',
-      senderAddress: '0x55C19...1D90',
-      senderName: 'Sarah Chen',
-      senderEmail: 'sarah.chen@pacificdecentral.io',
-      recipientAddress: '0x8891...33F1',
-      amount: 150000,
-      twoFactorVerified: true,
-      kycVerified: false,
-      migrationChecked: false,
-      status: 'auto_rejected',
-      rejectionReason: 'Auto-Hold Gated: Non-KYC account attempted DC coin migration withdrawal.',
-      ledgerHash: '7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069',
-      createdAt: Date.now() - 1000 * 60 * 45,
-    },
-    {
-      id: 'tx-req-003',
-      senderAddress: '0x71C82...4e8B',
-      senderName: 'Alex Vance',
-      senderEmail: 'alex.vance@cryptomail.org',
-      recipientAddress: '0x32A44...9F21',
-      amount: 40000,
-      twoFactorVerified: true,
-      kycVerified: true,
-      migrationChecked: true, // within 60% quota
-      status: 'pending_admin_review',
-      ledgerHash: 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb',
-      createdAt: Date.now() - 1000 * 60 * 8,
-    },
-    {
-      id: 'tx-req-004',
-      senderAddress: '0x88A19...99FF',
-      senderName: 'Crypto Sovereign',
-      senderEmail: 'whale@genesisnodes.org',
-      recipientAddress: '0x991Fe...9441',
-      amount: 500000,
-      twoFactorVerified: true,
-      kycVerified: true,
-      migrationChecked: true,
-      status: 'approved',
-      ledgerHash: 'b5a2c9b149dcd15b130e8c8b42a65e17d7456535cf7982fb244274c3e85eee49',
-      createdAt: Date.now() - 1000 * 60 * 180,
-      reviewedAt: Date.now() - 1000 * 60 * 150,
-      reviewedBy: 'Marcus Vance (Super Admin)',
-      adminNotes: 'Cryptographic identity and source of funds verified against genesis node mining telemetry.',
-    },
-  ];
-
-  private static DEFAULT_LIVE_MINERS: LiveMinerTelemetry[] = [
-    {
-      minerId: 'miner-node-01',
-      userAddress: '0x88A19...99FF',
-      userName: 'Crypto Sovereign (Genesis Farm)',
-      hashRateMHs: 485.4,
-      validShares: 142890,
-      activeWorkers: 16,
-      lastHeartbeat: Date.now() - 3000,
-      estDailyYieldDC: 320.5,
-      status: 'mining',
-    },
-    {
-      minerId: 'miner-node-02',
-      userAddress: '0x71C82...4e8B',
-      userName: 'Alex Vance (Node Rig 1)',
-      hashRateMHs: 142.8,
-      validShares: 48120,
-      activeWorkers: 4,
-      lastHeartbeat: Date.now() - 5000,
-      estDailyYieldDC: 94.2,
-      status: 'mining',
-    },
-    {
-      minerId: 'miner-node-03',
-      userAddress: '0x32A44...9F21',
-      userName: 'Elena Rostova (Validator Cluster)',
-      hashRateMHs: 218.6,
-      validShares: 67910,
-      activeWorkers: 8,
-      lastHeartbeat: Date.now() - 2000,
-      estDailyYieldDC: 144.0,
-      status: 'mining',
-    },
-    {
-      minerId: 'miner-node-04',
-      userAddress: '0x55C19...1D90',
-      userName: 'Sarah Chen (Mobile ASIC)',
-      hashRateMHs: 88.2,
-      validShares: 24100,
-      activeWorkers: 2,
-      lastHeartbeat: Date.now() - 8000,
-      estDailyYieldDC: 58.1,
-      status: 'mining',
-    },
-    {
-      minerId: 'miner-node-05',
-      userAddress: '0x94B73...2F19',
-      userName: 'Liam O Connor (Dublin Rig)',
-      hashRateMHs: 64.0,
-      validShares: 18450,
-      activeWorkers: 2,
-      lastHeartbeat: Date.now() - 12000,
-      estDailyYieldDC: 42.2,
-      status: 'mining',
-    },
-    {
-      minerId: 'miner-node-06',
-      userAddress: '0x32A...8E72',
-      userName: 'Priya Patel (Cloud Instance)',
-      hashRateMHs: 112.5,
-      validShares: 33400,
-      activeWorkers: 3,
-      lastHeartbeat: Date.now() - 4000,
-      estDailyYieldDC: 74.8,
-      status: 'mining',
-    },
-  ];
+  private static DEFAULT_MIGRATION_POLICIES: CoinMigrationPolicy[] = [];
+  private static DEFAULT_USER_MIGRATIONS: UserMigrationStatus[] = [];
+  private static DEFAULT_RESERVES: CoinReserveAllocation[] = [];
+  private static DEFAULT_ACCOUNT_LOCKS: AccountLockRule[] = [];
+  private static DEFAULT_TRANSFER_REQUESTS: CoinTransferRequest[] = [];
+  private static DEFAULT_LIVE_MINERS: LiveMinerTelemetry[] = [];
 
   public static getCoinTokenomicsConfig(): CoinTokenomicsConfig {
     const saved = this.getItem<CoinTokenomicsConfig>('admin_coin_tokenomics_config', this.DEFAULT_COIN_TOKENOMICS);
-    // If saved config still holds legacy 6 and 46 mock values, reset to dynamic DB defaults
-    if (saved && (saved.activeMinersCount === 6 || saved.activeReferralsCount === 46)) {
-      saved.activeMinersCount = 0;
-      saved.activeReferralsCount = 0;
-      saved.mining24hMined = 0.0;
-      this.setItem('admin_coin_tokenomics_config', saved);
+    let dirty = false;
+    // Legacy seeded values shipped with the demo build. Zero them so the UI
+    // never reports mined/circulating supply that no real user produced.
+    if (saved) {
+      if (saved.activeMinersCount === 6 || saved.activeReferralsCount === 46) {
+        saved.activeMinersCount = 0;
+        saved.activeReferralsCount = 0;
+        saved.mining24hMined = 0.0;
+        dirty = true;
+      }
+      if (saved.minedSupply === 1000000) {
+        saved.minedSupply = 0;
+        dirty = true;
+      }
+      if (saved.circulatingSupply === 14520300) {
+        saved.circulatingSupply = 0;
+        dirty = true;
+      }
+      if (saved.reserveSupply === 30000000) {
+        saved.reserveSupply = 0;
+        dirty = true;
+      }
+      if (saved.presaleSupply === 14228810) {
+        saved.presaleSupply = 0;
+        dirty = true;
+      }
+      if (saved.currentBlockHeight === 1489205) {
+        saved.currentBlockHeight = 0;
+        dirty = true;
+      }
+      if (saved.nextHalvingBlock === 2100000) {
+        saved.nextHalvingBlock = 0;
+        dirty = true;
+      }
+      if (dirty) this.setItem('admin_coin_tokenomics_config', saved);
     }
     return saved || this.DEFAULT_COIN_TOKENOMICS;
   }
@@ -3256,7 +2749,13 @@ export class StorageService {
   }
 
   public static getMigrationPolicies(): CoinMigrationPolicy[] {
-    return this.getItem<CoinMigrationPolicy[]>('admin_coin_migration_policies', this.DEFAULT_MIGRATION_POLICIES);
+    const list = this.getItem<CoinMigrationPolicy[]>('admin_coin_migration_policies', this.DEFAULT_MIGRATION_POLICIES);
+    const LEGACY_IDS = new Set(['mig-phase-1', 'mig-phase-2']);
+    const cleaned = (list || []).filter((p) => !LEGACY_IDS.has(p.id) && p.totalEligibleUsers !== 124);
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_coin_migration_policies', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveMigrationPolicies(policies: CoinMigrationPolicy[]): void {
@@ -3265,7 +2764,24 @@ export class StorageService {
 
   public static getActiveMigrationPolicy(): CoinMigrationPolicy {
     const list = this.getMigrationPolicies();
-    return list.find((p) => p.isActive) || list[0] || this.DEFAULT_MIGRATION_POLICIES[0];
+    const active = list.find((p) => p.isActive) || list[0];
+    if (active) return active;
+    return {
+      id: 'mig-default',
+      phaseName: 'Migration phase not configured',
+      globalReleasePercentage: 60,
+      globalLockedPercentage: 40,
+      maxTransferCapPerUser: 0,
+      minMinedThreshold: 0,
+      requireKycVerification: true,
+      isActive: true,
+      totalEligibleUsers: 0,
+      totalMinedAggregate: 0,
+      totalAuthorizedForRelease: 0,
+      totalRetainedInLockup: 0,
+      totalKycAutoHeld: 0,
+      updatedAt: Date.now(),
+    };
   }
 
   public static getUserMigrationStatuses(): UserMigrationStatus[] {
@@ -3321,7 +2837,13 @@ export class StorageService {
   }
 
   public static getReserveAllocations(): CoinReserveAllocation[] {
-    return this.getItem<CoinReserveAllocation[]>('admin_coin_reserves', this.DEFAULT_RESERVES);
+    const list = this.getItem<CoinReserveAllocation[]>('admin_coin_reserves', this.DEFAULT_RESERVES);
+    const LEGACY_IDS = new Set(['res-001', 'res-002', 'res-003', 'res-004', 'res-005']);
+    const cleaned = (list || []).filter((r) => !LEGACY_IDS.has(r.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_coin_reserves', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveReserveAllocations(allocations: CoinReserveAllocation[]): void {
@@ -3329,7 +2851,13 @@ export class StorageService {
   }
 
   public static getAccountLockRules(): AccountLockRule[] {
-    return this.getItem<AccountLockRule[]>('admin_coin_account_locks', this.DEFAULT_ACCOUNT_LOCKS);
+    const list = this.getItem<AccountLockRule[]>('admin_coin_account_locks', this.DEFAULT_ACCOUNT_LOCKS);
+    const LEGACY_IDS = new Set(['lock-001', 'lock-002', 'lock-003']);
+    const cleaned = (list || []).filter((r) => !LEGACY_IDS.has(r.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_coin_account_locks', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveAccountLockRules(rules: AccountLockRule[]): void {
@@ -3337,7 +2865,13 @@ export class StorageService {
   }
 
   public static getCoinTransferRequests(): CoinTransferRequest[] {
-    return this.getItem<CoinTransferRequest[]>('admin_coin_transfer_requests', this.DEFAULT_TRANSFER_REQUESTS);
+    const list = this.getItem<CoinTransferRequest[]>('admin_coin_transfer_requests', this.DEFAULT_TRANSFER_REQUESTS);
+    const LEGACY_IDS = new Set(['tx-req-001', 'tx-req-002', 'tx-req-003', 'tx-req-004']);
+    const cleaned = (list || []).filter((r) => !LEGACY_IDS.has(r.id));
+    if (cleaned.length !== (list || []).length) {
+      this.setItem('admin_coin_transfer_requests', cleaned);
+    }
+    return cleaned;
   }
 
   public static saveCoinTransferRequests(requests: CoinTransferRequest[]): void {

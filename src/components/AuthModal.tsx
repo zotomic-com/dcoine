@@ -14,7 +14,7 @@ import { UserProfile, AuthContentSection } from '../types';
 import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
 import { ServerSync } from '../services/serverSync';
-import { verifyTwoFactorCode } from '../utils/crypto';
+import { verifyTwoFactorCode } from '../utils/twoFactor';
 import { friendlyError } from '../utils/friendlyError';
 
 interface AuthModalProps {
@@ -170,16 +170,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const authenticatedUser = result.user;
 
-      // If user is Admin, challenge with 2FA step before granting admin session
-      if (authenticatedUser.role === 'admin') {
+      // Admin accounts only require a TOTP challenge when 2FA is enabled with a real secret.
+      if (
+        authenticatedUser.role === 'admin' &&
+        authenticatedUser.twoFactorEnabled &&
+        authenticatedUser.twoFactorSecret
+      ) {
         setPendingAdminUser(authenticatedUser);
         setEmail(authenticatedUser.email);
         setMode('admin_step2');
         return;
       }
 
-      // Regular user login -> routes directly to User Dashboard
-      onLoginSuccess(authenticatedUser, false);
+      // Regular user (or admin without 2FA) -> route straight in
+      StorageService.saveUser(authenticatedUser);
+      onLoginSuccess(authenticatedUser, authenticatedUser.role === 'admin');
       onClose();
       confetti({ particleCount: 35, spread: 60 });
     } finally {
@@ -282,9 +287,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
-      setPendingAdminUser(result.user);
-      setEmail(result.user.email);
-      setMode('admin_step2');
+      // Only ask for a TOTP code when 2FA is actually enabled with a real secret.
+      if (result.user.twoFactorEnabled && result.user.twoFactorSecret) {
+        setPendingAdminUser(result.user);
+        setEmail(result.user.email);
+        setMode('admin_step2');
+        return;
+      }
+
+      StorageService.saveUser(result.user);
+      onLoginSuccess(result.user, true);
+      onClose();
     } finally {
       setBusy(false);
     }
@@ -295,11 +308,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setErrorMsg('');
 
-    if (!verifyTwoFactorCode(twoFactorCode)) {
-      setErrorMsg('Invalid 6-digit Authenticator code. Try 123456 or your Google Authenticator code.');
-      return;
-    }
-
     const adminUser =
       pendingAdminUser ||
       StorageService.getUser() ||
@@ -308,6 +316,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!adminUser || adminUser.role !== 'admin') {
       setErrorMsg('Administrator session expired. Please sign in again.');
       setMode('admin_step1');
+      return;
+    }
+
+    const secret =
+      adminUser.twoFactorSecret || StorageService.getAdminProfileSettings().twoFactorSecret;
+
+    if (!verifyTwoFactorCode(twoFactorCode, secret)) {
+      setErrorMsg('Invalid Authenticator code. Enter the current 6-digit code from your app.');
       return;
     }
 
