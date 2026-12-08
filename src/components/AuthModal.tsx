@@ -45,6 +45,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [pendingAdminUser, setPendingAdminUser] = useState<UserProfile | null>(null);
   const [remoteReferralCheck, setRemoteReferralCheck] = useState<{
@@ -145,6 +146,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setErrorMsg('');
     setInfoMsg('');
+    setPendingConfirmationEmail('');
   }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
@@ -164,7 +166,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const result = await UserSession.signIn(emailOrUsername.trim(), password.trim());
       if (!result.success || !result.user) {
-        setErrorMsg(friendlyError(result.error, 'Invalid credentials.'));
+        const message = friendlyError(result.error, 'Invalid credentials.');
+        setErrorMsg(message);
+        if (/confirm your email/i.test(message) && emailOrUsername.includes('@')) {
+          setPendingConfirmationEmail(emailOrUsername.trim().toLowerCase());
+        }
         return;
       }
 
@@ -229,7 +235,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       if (!result.success || !result.user) {
         if (result.needsEmailConfirmation) {
-          setInfoMsg(result.error || 'Check your email to confirm your account, then sign in.');
+          const address = email.trim().toLowerCase();
+          setPendingConfirmationEmail(address);
+          setInfoMsg(
+            result.error ||
+              `We emailed a confirmation link from noreplay@dcoine.com to ${address}. Open it to activate your account, then sign in.`
+          );
         } else {
           setErrorMsg(friendlyError(result.error, 'Registration failed. Please try again.'));
         }
@@ -254,14 +265,55 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Handle Forgot Password
-  const handleForgot = (e: React.FormEvent) => {
+  // Handle Forgot Password (sends a real Supabase recovery email)
+  const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+
     if (!email.trim()) {
       setErrorMsg('Please enter your registered email address.');
       return;
     }
-    setInfoMsg(`Password recovery instructions sent to ${email}. Check your inbox.`);
+
+    setBusy(true);
+    try {
+      const result = await UserSession.requestPasswordReset(email.trim());
+      if (!result.success && result.error) {
+        setErrorMsg(result.error);
+        return;
+      }
+      setInfoMsg(
+        `If an account exists for ${email.trim()}, a password reset link is on its way from noreplay@dcoine.com. Check your inbox and spam folder.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Resend the activation email when a signup is awaiting confirmation.
+  const handleResendConfirmation = async () => {
+    const target = pendingConfirmationEmail.trim();
+    if (!target) {
+      setErrorMsg('Enter the email address you signed up with, then try again.');
+      return;
+    }
+
+    setBusy(true);
+    setErrorMsg('');
+    setInfoMsg('');
+    try {
+      const result = await UserSession.resendConfirmation(target);
+      if (!result.success) {
+        setErrorMsg(result.error || 'Could not resend the email. Please wait a minute and try again.');
+        return;
+      }
+      setInfoMsg(
+        `A new confirmation link was sent to ${target}. Check your inbox and spam folder, then open the link to activate your account.`
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Handle Admin Portal Step 1
@@ -376,9 +428,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
         {infoMsg && (
-          <div className="mb-4 p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-            <span>{infoMsg}</span>
+          <div className="mb-4 p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs space-y-2">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400 mt-0.5" />
+              <span className="leading-relaxed">{infoMsg}</span>
+            </div>
+            {pendingConfirmationEmail && mode !== 'forgot' && (
+              <button
+                type="button"
+                onClick={handleResendConfirmation}
+                disabled={busy}
+                className="w-full py-2 rounded-lg border border-emerald-500/40 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-60 transition cursor-pointer"
+              >
+                {busy ? 'Sending…' : 'Resend confirmation email'}
+              </button>
+            )}
           </div>
         )}
 
@@ -542,6 +606,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {busy ? 'Creating Account…' : 'Sign Up & Unlock Mining Pool'}
             </button>
 
+            <p className="text-[10px] text-slate-500 text-center leading-relaxed px-1">
+              We&apos;ll email a confirmation link from{' '}
+              <span className="font-mono text-amber-300/90">noreplay@dcoine.com</span>. Open it to
+              activate your account before signing in.
+            </p>
+
             <div className="pt-1 text-center text-xs text-slate-400">
               Already have an account?{' '}
               <button
@@ -571,9 +641,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition cursor-pointer"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-md transition cursor-pointer"
             >
-              Send Reset Token
+              {busy ? 'Sending Reset Link…' : 'Send Reset Link'}
             </button>
             <button
               type="button"
@@ -598,7 +669,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@dcoine.network"
+                placeholder="admin@dcoine.com"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
               />
             </div>
@@ -638,7 +709,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <strong>Step 2 of 2: Google Authenticator 2FA</strong>
               <p className="mt-1 text-slate-300">
                 Please enter the 6-digit verification code from your Google Authenticator app for account{' '}
-                <strong>{email || 'admin@dcoine.network'}</strong>.
+                <strong>{email || 'admin@dcoine.com'}</strong>.
               </p>
             </div>
             <div>

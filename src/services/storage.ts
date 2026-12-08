@@ -368,7 +368,7 @@ const MASTER_ADMIN_SEED: UserProfile = {
 const DEFAULT_SITE_SETTINGS: FullSiteSettings = {
   siteName: 'Dcoine Network',
   siteUrl: 'https://dcoine.network',
-  supportEmail: 'support@dcoine.network',
+  supportEmail: 'support@dcoine.com',
   supportTelegram: '@dcoine_official',
   supportPhone: '',
   maintenanceMode: false,

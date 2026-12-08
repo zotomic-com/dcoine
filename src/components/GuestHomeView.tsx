@@ -16,6 +16,10 @@ import {
   Clock,
   Layers,
   Award,
+  Mail,
+  LifeBuoy,
+  Handshake,
+  ShieldAlert,
 } from 'lucide-react';
 import { BlockchainNetwork, TokenItem } from '../types';
 import { StorageService } from '../services/storage';
@@ -322,7 +326,76 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
         </div>
       </div>
 
-      {/* 5. HIGH-CONVERSION BOTTOM CALL TO ACTION BANNER */}
+      {/* 5. OFFICIAL CONTACT DESKS */}
+      <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl space-y-5">
+        <div className="text-center max-w-xl mx-auto space-y-1">
+          <span className="text-[11px] font-bold text-amber-400 uppercase tracking-widest">
+            Official Contact
+          </span>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-white">Reach the Right Desk</h2>
+          <p className="text-xs sm:text-sm text-slate-400">
+            Use the official address for your request. Every desk is operated by the Dcoine team.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            {
+              label: 'Support',
+              email: 'support@dcoine.com',
+              note: 'Accounts, mining, wallets and P2P help',
+              icon: LifeBuoy,
+              tone: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
+            },
+            {
+              label: 'Team',
+              email: 'team@dcoine.com',
+              note: 'Partnerships, listings and press',
+              icon: Handshake,
+              tone: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/30',
+            },
+            {
+              label: 'Admin',
+              email: 'admin@dcoine.com',
+              note: 'Security and compliance reports',
+              icon: ShieldAlert,
+              tone: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+            },
+          ].map((desk) => (
+            <a
+              key={desk.email}
+              href={`mailto:${desk.email}`}
+              className="group p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-slate-700 transition flex items-start gap-3"
+            >
+              <span
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center flex-shrink-0 ${desk.tone}`}
+              >
+                <desk.icon className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="text-xs font-bold text-white block">{desk.label}</span>
+                <span className="text-[11px] font-mono text-amber-300 group-hover:underline break-all block">
+                  {desk.email}
+                </span>
+                <span className="text-[10px] text-slate-400 leading-snug block mt-0.5">
+                  {desk.note}
+                </span>
+              </span>
+            </a>
+          ))}
+        </div>
+
+        <p className="text-[11px] text-slate-400 text-center leading-relaxed flex items-center justify-center gap-1.5">
+          <Mail className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" aria-hidden="true" />
+          <span>
+            Account emails are sent from{' '}
+            <span className="font-mono text-amber-300">noreplay@dcoine.com</span>. Add it to your
+            contacts so activation links don&apos;t land in spam.
+          </span>
+        </p>
+      </div>
+
+      {/* 6. HIGH-CONVERSION BOTTOM CALL TO ACTION BANNER */}
       <div className="rounded-3xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 p-6 sm:p-8 text-slate-950 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-5 text-center sm:text-left">
         <div>
           <span className="text-[11px] font-black uppercase tracking-widest text-slate-900 bg-slate-950/10 px-2.5 py-0.5 rounded-full inline-block mb-1">

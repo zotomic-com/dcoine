@@ -14,6 +14,23 @@ export interface AuthResult {
   needsEmailConfirmation?: boolean;
 }
 
+/** Production fallback used when the app runs outside a browser context. */
+const FALLBACK_ORIGIN = 'https://dcoine.vercel.app';
+
+function siteOrigin(): string {
+  try {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return window.location.origin;
+    }
+  } catch {}
+  return FALLBACK_ORIGIN;
+}
+
+/** Where Supabase sends users after they click a confirmation or recovery link. */
+function authRedirect(query = ''): string {
+  return `${siteOrigin()}/auth/confirm${query}`;
+}
+
 /**
  * Thin wrapper around Supabase Auth (email + password).
  * All user credentials live in Supabase Auth; the app never stores passwords
@@ -31,6 +48,7 @@ export const AuthService = {
         email: email.trim().toLowerCase(),
         password,
         options: {
+          emailRedirectTo: authRedirect(),
           data: {
             username: meta.username,
             referred_by: meta.referredBy || null,
@@ -41,21 +59,16 @@ export const AuthService = {
       if (error) return { success: false, error: friendlyError(error, 'Signup failed. Please try again.') };
       if (!data.user) return { success: false, error: 'Signup failed. Please try again.' };
 
-      // Email confirmation may be enabled on the project; surface that clearly.
+      // With email confirmation enabled Supabase creates the user but returns no
+      // session until the emailed activation link is opened.
       if (!data.session) {
-        const signIn = await supabase.auth.signInWithPassword({
-          email: email.trim().toLowerCase(),
-          password,
-        });
-        if (signIn.error || !signIn.data.session) {
-          return {
-            success: true,
-            userId: data.user.id,
-            needsEmailConfirmation: true,
-            error: 'Check your email to confirm your account, then sign in.',
-          };
-        }
-        return { success: true, userId: data.user.id };
+        return {
+          success: true,
+          userId: data.user.id,
+          needsEmailConfirmation: true,
+          error:
+            'We emailed a confirmation link from noreplay@dcoine.com. Open it to activate your account, then sign in.',
+        };
       }
 
       return { success: true, userId: data.user.id };
@@ -136,6 +149,91 @@ export const AuthService = {
       return !error;
     } catch {
       return false;
+    }
+  },
+
+  /** Resend the signup confirmation email for an unverified account. */
+  async resendConfirmation(email: string): Promise<AuthResult> {
+    if (!supabase) {
+      return { success: false, error: 'Email is temporarily unavailable. Please try again shortly.' };
+    }
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+        options: { emailRedirectTo: authRedirect() },
+      });
+      if (error) {
+        return {
+          success: false,
+          error: friendlyError(error, 'Could not resend the email. Please wait a minute and try again.'),
+        };
+      }
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: friendlyError(e, 'Could not resend the email. Please try again.') };
+    }
+  },
+
+  /**
+   * Ask Supabase to email a recovery link. The result is intentionally generic
+   * so the UI never reveals whether an address is registered.
+   */
+  async requestPasswordReset(email: string): Promise<AuthResult> {
+    if (!supabase) {
+      return { success: false, error: 'Email is temporarily unavailable. Please try again shortly.' };
+    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: authRedirect('?type=recovery'),
+      });
+      if (error) {
+        if (/rate limit|too many|over_email_send_rate_limit/i.test(error.message || '')) {
+          return {
+            success: false,
+            error: 'Too many attempts. Please wait a minute and try again.',
+          };
+        }
+        return { success: true };
+      }
+      return { success: true };
+    } catch (e: any) {
+      const message = String(e?.message || '');
+      if (/rate limit|too many/i.test(message)) {
+        return { success: false, error: 'Too many attempts. Please wait a minute and try again.' };
+      }
+      return { success: true };
+    }
+  },
+
+  /** Verify a token_hash from a confirmation or recovery email link. */
+  async verifyEmailLink(
+    tokenHash: string,
+    type: string
+  ): Promise<{ success: boolean; error?: string }> {
+    if (!supabase) {
+      return { success: false, error: 'Email links are unavailable right now. Please try again shortly.' };
+    }
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: type as any,
+      });
+      if (error) {
+        return {
+          success: false,
+          error: friendlyError(
+            error,
+            'This link is invalid or has expired. Request a new email and try again.'
+          ),
+        };
+      }
+      return { success: true };
+    } catch (e: any) {
+      return {
+        success: false,
+        error: friendlyError(e, 'This link is invalid or has expired. Request a new email and try again.'),
+      };
     }
   },
 };

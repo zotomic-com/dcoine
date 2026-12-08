@@ -444,6 +444,16 @@ export const UserSession = {
     StorageService.logoutUser();
   },
 
+  /** Resend the account activation email for an unverified address. */
+  async resendConfirmation(email: string): Promise<{ success: boolean; error?: string }> {
+    return AuthService.resendConfirmation(email);
+  },
+
+  /** Send a password reset email through Supabase Auth. */
+  async requestPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
+    return AuthService.requestPasswordReset(email);
+  },
+
   /** Used by the admin console to delete another user. */
   async deleteUserAsAdmin(userId: string): Promise<boolean> {
     if (supabase) {
