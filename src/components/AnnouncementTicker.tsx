@@ -101,6 +101,9 @@ export const AnnouncementTicker: React.FC<AnnouncementTickerProps> = ({ onNaviga
                 key={group}
                 className="flex items-center gap-8 pr-8 shrink-0"
                 aria-hidden={group === 1}
+                // The duplicate track is visual only; make it inert so its
+                // buttons never enter the tab order or accessibility tree.
+                inert={group === 1}
               >
                 {activeAnnouncements.map((item) => {
                   const badge = getTypeBadge(item.type);

@@ -27,6 +27,7 @@
     <meta name="apple-mobile-web-app-title" content="Dcoine" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/logo.png" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="llms" href="/llms.txt" />
     <link rel="preconnect" href="https://qjyueqvvomgyuvxknlaw.supabase.co" crossorigin />
@@ -82,7 +83,35 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      First-paint hero. React's createRoot clears this container on mount, so
+      this only shows while the JS bundle downloads. It gives search/LLM
+      crawlers real page text and gives users an immediate LCP paint instead of
+      a blank screen. Kept inline so it needs no stylesheet or JS.
+    -->
+    <div id="root">
+      <div
+        style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 2rem 1.25rem; box-sizing: border-box; text-align: center; background: radial-gradient(circle at 50% 0%, #1e293b 0%, #020617 60%); color: #e2e8f0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif"
+      >
+        <img
+          src="/logo.png"
+          alt="Dcoine logo"
+          width="72"
+          height="72"
+          style="width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 12px 32px rgba(245, 158, 11, 0.28)"
+        />
+        <h1 style="margin: 8px 0 0; font-size: 1.9rem; font-weight: 900; letter-spacing: -0.02em; color: #ffffff">
+          Dcoine
+        </h1>
+        <p style="margin: 0; max-width: 34rem; font-size: 0.95rem; line-height: 1.65; color: #cbd5e1">
+          Decentralized coin ecosystem with 24-hour cloud mining, non-custodial multi-chain
+          wallets, P2P escrow trading, and token swap.
+        </p>
+        <p style="margin: 10px 0 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #f59e0b">
+          Loading secure app…
+        </p>
+      </div>
+    </div>
     <noscript>
       <main style="max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem; color: #e2e8f0; background: #020617; font-family: system-ui, sans-serif; line-height: 1.6">
         <h1 style="font-size: 1.75rem; margin-bottom: 0.75rem">Dcoine — Decentralized Coin Ecosystem</h1>

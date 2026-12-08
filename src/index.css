@@ -24,6 +24,16 @@
   }
 }
 
+/* ----------------------------------------------------------------------------
+   DARK THEME CONTRAST
+   slate-500 (#62748e) at 10px on slate-900 panels is below WCAG AA (3.74:1).
+   Lift it to slate-400 so small captions stay readable in the dark theme.
+   Unlayered, so it wins over Tailwind's utility layer without !important.
+   -------------------------------------------------------------------------- */
+html:not(.light) [class*='text-slate-500'] {
+  color: #94a3b8;
+}
+
 /* ============================================================================
    LIGHT THEME
    The app was authored against a dark Tailwind palette, so light mode works by

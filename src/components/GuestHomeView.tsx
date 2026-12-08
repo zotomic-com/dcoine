@@ -249,7 +249,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('p2p')}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>View P2P Market</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -273,7 +273,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('swap')}
-              className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>Launch DEX Swap</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -294,7 +294,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <div className="w-8 h-8 mx-auto rounded-full bg-amber-500/20 text-amber-400 font-extrabold text-sm flex items-center justify-center">
               1
             </div>
-            <h4 className="text-sm font-bold text-white">Create Account</h4>
+            <h3 className="text-sm font-bold text-white">Create Account</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               Register using your inviter's referral code to instantly unlock 24-hour mining access and a 10% hashrate boost.
             </p>
@@ -304,7 +304,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <div className="w-8 h-8 mx-auto rounded-full bg-amber-500/20 text-amber-400 font-extrabold text-sm flex items-center justify-center">
               2
             </div>
-            <h4 className="text-sm font-bold text-white">Activate 24H Mining</h4>
+            <h3 className="text-sm font-bold text-white">Activate 24H Mining</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               Tap &quot;Start 24H Mining Session&quot;. Mining accrues server-side; no device CPU or battery load is required.
             </p>
@@ -314,7 +314,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <div className="w-8 h-8 mx-auto rounded-full bg-amber-500/20 text-amber-400 font-extrabold text-sm flex items-center justify-center">
               3
             </div>
-            <h4 className="text-sm font-bold text-white">Trade &amp; Swap</h4>
+            <h3 className="text-sm font-bold text-white">Trade &amp; Swap</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               Deposit crypto to your non-custodial vault, swap across 7 chains on DEX, or sell via P2P escrow for local fiat.
             </p>
