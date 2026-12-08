@@ -51,7 +51,7 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
     },
     {
-      "source": "/(pwa-192x192.png|pwa-512x512.png|apple-touch-icon.png|favicon.png|logo.png|manifest.json|robots.txt|llms.txt|sitemap.xml)",
+      "source": "/(pwa-192x192.png|pwa-512x512.png|pwa-maskable-192x192.png|pwa-maskable-512x512.png|apple-touch-icon.png|favicon.png|logo.png|manifest.json|robots.txt|llms.txt|sitemap.xml)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
     }
   ],
