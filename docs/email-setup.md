@@ -53,6 +53,7 @@ The script sets:
 - `smtp_user=dcoine.com@gmail.com` (the Google account that owns the aliases)
 - `smtp_admin_email=noreplay@dcoine.com`, `smtp_sender_name=Dcoine`
 - `mailer_autoconfirm=false` (confirmation is mandatory)
+- `rate_limit_email_sent=30` (projects default to 2 emails/hour until custom SMTP)
 - `site_url=https://dcoine.vercel.app`
 - allowed redirect URLs for `/auth/confirm`
 - the branded confirmation and recovery templates from `supabase/email-templates/`

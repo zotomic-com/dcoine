@@ -53,6 +53,10 @@ const payload = {
   mailer_allow_unverified_email_sign_ins: false,
   mailer_otp_exp: 3600,
 
+  // Supabase caps projects at 2 emails/hour until custom SMTP is configured.
+  // Google SMTP allows far more, so raise the project limit to a sane value.
+  rate_limit_email_sent: 30,
+
   site_url: siteUrl,
   uri_allow_list: [
     `${siteUrl}/**`,
