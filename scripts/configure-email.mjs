@@ -28,7 +28,11 @@ const smtpUser = process.env.SMTP_USER;
 const smtpPass = process.env.SMTP_PASS;
 const smtpFrom = process.env.SMTP_FROM || 'noreply@dcoine.com';
 const smtpName = process.env.SMTP_NAME || 'Dcoine';
-const siteUrl = process.env.SITE_URL || 'https://dcoine.com';
+const siteUrl = (process.env.SITE_URL || 'https://dcoine.com').replace(/\/+$/, '');
+const fallbackSites = (process.env.SITE_URL_FALLBACKS || 'https://dcoine.vercel.app')
+  .split(',')
+  .map((value) => value.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 if (!token || !smtpUser || !smtpPass) {
   console.error('Missing SUPABASE_ACCESS_TOKEN, SMTP_USER or SMTP_PASS.');
@@ -59,9 +63,10 @@ const payload = {
 
   site_url: siteUrl,
   uri_allow_list: [
+    siteUrl,
+    ...fallbackSites,
     `${siteUrl}/**`,
-    `${siteUrl}/auth/confirm`,
-    `${siteUrl}/auth/reset`,
+    ...fallbackSites.map((value) => `${value}/**`),
   ].join(','),
 
   mailer_subjects_confirmation: 'Confirm your Dcoine account',
