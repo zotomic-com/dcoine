@@ -156,7 +156,7 @@ const INITIAL_TOKENS: TokenItem[] = [
     balance: 0.0,
     priceUsd: 0, // DCOIN has no public market price until minting/listing
     change24h: 0,
-    iconUrl: '/logo.png',
+    iconUrl: '/logo.png?v=2',
     lockedBalance: 0.0,
   },
   {
@@ -403,7 +403,7 @@ const DEFAULT_INTEGRATION_SETTINGS: IntegrationSettings = {
   metaTitle: 'Dcoine - Decentralized Coin Ecosystem & Cloud Mining',
   metaDescription: 'Next-generation decentralized blockchain ecosystem featuring 24h cloud mining, multi-chain non-custodial wallet management, P2P escrow trading, and DEX swap.',
   metaKeywords: 'crypto, dcoine, cloud mining, p2p escrow, dex swap, decentralized wallet, web3',
-  ogImageUrl: '/logo.png',
+  ogImageUrl: '/logo.png?v=2',
   twitterHandle: '@DcoineNetwork',
   canonicalUrl: 'https://dcoine.vercel.app',
   robotsTxt: 'User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://dcoine.vercel.app/sitemap.xml',

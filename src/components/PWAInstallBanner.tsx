@@ -91,7 +91,7 @@ export const PWAInstallBanner: React.FC = () => {
           <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl text-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
-                <img src="/logo.png" alt="Dcoine Logo" className="w-8 h-8 rounded-xl object-contain bg-amber-500/10 p-1 border border-amber-500/30" />
+                <img src="/logo.png?v=2" alt="Dcoine Logo" className="w-8 h-8 rounded-xl object-contain bg-amber-500/10 p-1 border border-amber-500/30" />
                 <div>
                   <h3 className="text-base font-bold text-white">Install Dcoine App</h3>
                   <span className="text-[10px] text-amber-400 font-semibold uppercase tracking-wider">

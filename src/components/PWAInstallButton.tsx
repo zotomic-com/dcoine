@@ -48,7 +48,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 p-6 shadow-2xl text-slate-100">
               <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
-                  <img src="/logo.png" alt="Dcoine" className="w-7 h-7 rounded-full" />
+                  <img src="/logo.png?v=2" alt="Dcoine" className="w-7 h-7 rounded-full" />
                   <h3 className="text-base font-bold text-amber-400">Install Dcoine on iOS</h3>
                 </div>
                 <button

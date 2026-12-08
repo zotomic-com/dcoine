@@ -354,7 +354,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
           <div className="flex sm:flex-col items-center sm:items-end gap-2 w-full sm:w-auto justify-between sm:justify-start border-t sm:border-t-0 border-slate-800 pt-3 sm:pt-0">
             <span className="text-xs text-slate-400">Total Lifetime Mined</span>
             <div className="flex items-center gap-1.5 bg-slate-950/60 px-3 py-1.5 rounded-2xl border border-slate-800">
-              <img src="/logo.png" alt="DCOIN" className="w-5 h-5 rounded-full" />
+              <img src="/logo.png?v=2" alt="DCOIN" className="w-5 h-5 rounded-full" />
               <span className="text-base sm:text-lg font-mono font-bold text-amber-300">
                 {(user ? miningSession.totalMinedLifetime : 0).toFixed(2)}
               </span>
@@ -411,7 +411,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
             {/* Central Coin & Button */}
             <div className="relative z-10 flex flex-col items-center justify-center p-4">
               <img
-                src="/logo.png"
+                src="/logo.png?v=2"
                 alt="Dcoine Logo"
                 className={`w-20 h-20 sm:w-24 sm:h-24 object-contain filter drop-shadow-[0_0_20px_rgba(245,158,11,0.6)] transition-transform duration-500 ${
                   user && miningSession.isActive ? 'scale-105 animate-[bounce_4s_ease-in-out_infinite]' : 'opacity-85'

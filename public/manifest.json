@@ -6,13 +6,13 @@
   "dir": "ltr",
   "icons": [
     {
-      "src": "/pwa-192x192.png",
+      "src": "/pwa-any-192x192.png",
       "type": "image/png",
       "sizes": "192x192",
       "purpose": "any"
     },
     {
-      "src": "/pwa-512x512.png",
+      "src": "/pwa-any-512x512.png",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "any"

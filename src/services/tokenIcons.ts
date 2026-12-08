@@ -11,7 +11,7 @@ import { TokenItem } from '../types';
  * tokens that are not in the short list below.
  */
 export const TOKEN_ICON_URLS: Record<string, string> = {
-  DCOIN: '/logo.png',
+  DCOIN: '/logo.png?v=2',
   SDA: '/sda.png',
   BTC: 'https://assets.coingecko.com/coins/images/1/large/bitcoin.png',
   WBTC: 'https://assets.coingecko.com/coins/images/7598/large/wrapped_bitcoin_wbtc.png',

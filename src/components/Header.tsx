@@ -129,7 +129,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <div className="relative flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center">
               <img
-                src="/logo.png"
+                src="/logo.png?v=2"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src =

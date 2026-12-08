@@ -2760,8 +2760,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <img
                         src={
                           depositToken
-                            ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || '/logo.png'
-                            : depositNetwork.iconUrl || '/logo.png'
+                            ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || '/logo.png?v=2'
+                            : depositNetwork.iconUrl || '/logo.png?v=2'
                         }
                         alt={depositToken?.symbol || 'Coin'}
                         className="absolute w-8 h-8 rounded-full bg-white p-0.5 shadow-md object-contain"

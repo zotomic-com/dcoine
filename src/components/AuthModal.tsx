@@ -351,7 +351,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Modal Header */}
         <div className="text-center mb-5">
           <div className="inline-flex p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 mb-2">
-            <img src="/logo.png" alt="Dcoine" className="w-10 h-10 object-contain drop-shadow" />
+            <img src="/logo.png?v=2" alt="Dcoine" className="w-10 h-10 object-contain drop-shadow" />
           </div>
           <h2 className="text-xl font-extrabold text-white">
             {mode === 'login' && 'Sign In to Dcoine'}
