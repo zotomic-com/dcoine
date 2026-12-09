@@ -855,6 +855,18 @@ export interface AdsManagementConfig {
   headCode?: string;
   /** Global ad code injected at the end of <body> on every frontend page. */
   bodyCode?: string;
+  /**
+   * Rewarded-ad script injected into the top-level <head>. It must define
+   * `window.dcoineShowRewardedAd(done)` and call done('rewarded') only after the
+   * ad completes. Used by the Boost button.
+   */
+  rewardedCode?: string;
+  /**
+   * Interstitial script injected into the top-level <head>. It must define
+   * `window.dcoineShowInterstitial(slot, done)` for the claim/start_mining
+   * buttons.
+   */
+  interstitialCode?: string;
   updatedAt: number;
 }
 

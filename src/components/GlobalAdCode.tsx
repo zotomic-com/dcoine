@@ -5,7 +5,9 @@ import { StorageService } from '../services/storage';
  * Injects the admin-managed global ad code (e.g. Monetag multitag / in-page push)
  * into the real document <head> and <body> on every frontend page.
  *
- * Slot ads (claim / start / boost) render inside sandboxed iframes via <AdSlot />.
+ * Click-triggered ad bridges (claim / start / boost) are injected first: they
+ * only define window.dcoineShowRewardedAd / dcoineShowInterstitial and must not
+ * render anything until the user presses one of those three buttons.
  * Global code runs here so networks that require first-party execution
  * (service workers, verification meta tags, push subscriptions) keep working.
  */
@@ -58,7 +60,13 @@ export const GlobalAdCode: React.FC = () => {
       clearInjected();
       const config = StorageService.getAdsConfig();
       if (!config.isPublished) return;
-      headNodes = injectHtml(config.headCode || '', document.head);
+      // Click-triggered ad bridges first: they only define globals and must not
+      // render anything on their own.
+      headNodes = [
+        ...injectHtml(config.rewardedCode || '', document.head),
+        ...injectHtml(config.interstitialCode || '', document.head),
+        ...injectHtml(config.headCode || '', document.head),
+      ];
       bodyNodes = injectHtml(config.bodyCode || '', document.body);
     };
 

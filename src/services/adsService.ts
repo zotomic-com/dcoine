@@ -25,6 +25,8 @@ const mergeConfig = (
     isPublished: remote.isPublished ?? local.isPublished,
     headCode: remote.headCode ?? local.headCode ?? '',
     bodyCode: remote.bodyCode ?? local.bodyCode ?? '',
+    rewardedCode: remote.rewardedCode ?? local.rewardedCode ?? '',
+    interstitialCode: remote.interstitialCode ?? local.interstitialCode ?? '',
     slots: local.slots.map((slot) => {
       const found = remoteSlots.find((s) => s.id === slot.id);
       return found ? { ...slot, ...found } : slot;

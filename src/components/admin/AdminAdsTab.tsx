@@ -23,18 +23,18 @@ import { AdsService } from '../../services/adsService';
 
 const SLOT_META: Record<AdSlotId, { title: string; hint: string; icon: React.ElementType }> = {
   claim: {
-    title: 'Claim Reward Ad',
-    hint: 'Rendered directly under the "Claim ... DCOIN Reward" button in Mining.',
+    title: 'Claim Reward Ad (legacy)',
+    hint: 'Not rendered inline anymore. Use the Claim/Start interstitial bridge above.',
     icon: Award,
   },
   start_mining: {
-    title: 'Start Mining Ad',
-    hint: 'Rendered under the "START 24H MINING SESSION" button in Mining.',
+    title: 'Start Mining Ad (legacy)',
+    hint: 'Not rendered inline anymore. Use the Claim/Start interstitial bridge above.',
     icon: Pickaxe,
   },
   boost_mining: {
-    title: 'Boost Mining Ad',
-    hint: 'Rendered under the "Boost Mining" button in Mining (15s cooldown between clicks).',
+    title: 'Boost Mining Ad (legacy)',
+    hint: 'Not rendered inline anymore. Use the Boost rewarded bridge above.',
     icon: Zap,
   },
 };
@@ -51,6 +51,54 @@ const MONETAG_HEAD_TEMPLATE = `<!-- Monetag Multitag — replace ZONE_ID with yo
 const MONETAG_BODY_TEMPLATE = `<!-- Optional: paste a second Monetag zone (in-page push / vignette / interstitial) here.
      Replace ZONE_ID with the matching zone id. -->
 <script src="https://libtl.com/sdk.js" data-zone="ZONE_ID" data-sdk="show-ZONE_ID"></script>`;
+
+const INTERSTITIAL_TEMPLATE = `<!-- Must define window.dcoineShowInterstitial(slot, done) -->
+<script>
+  window.dcoineShowInterstitial = function (slot, done) {
+    // slot === 'claim' or 'start_mining'
+    // Show your network's interstitial here, then call:
+    //   done('skipped')     -> ad closed (claim/start continues)
+    //   done('unavailable') -> no fill / ad blocker (claim/start continues)
+    //
+    // Example shape (replace with your zone's real function):
+    //   show_INTERSTITIAL_ZONE();
+    //   setTimeout(function () { done('skipped'); }, 5000);
+    done('unavailable');
+  };
+</script>`;
+
+const REWARDED_TEMPLATE = `<!-- Must define window.dcoineShowRewardedAd(done) -->
+<script>
+  window.dcoineShowRewardedAd = function (done) {
+    // Show your network's rewarded ad here.
+    // Call done('rewarded') ONLY after the ad finishes and the user earned it.
+    //   done('skipped')     -> user closed early (no bonus)
+    //   done('unavailable') -> no fill / ad blocker (no bonus)
+    //
+    // Example shape (replace with your zone's real callbacks):
+    //   show_REWARDED_ZONE({
+    //     onComplete: function () { done('rewarded'); },
+    //     onClose:    function () { done('skipped'); },
+    //     onError:    function () { done('unavailable'); }
+    //   });
+    done('unavailable');
+  };
+</script>`;
+
+const REWARDED_TEST_BRIDGE = `<!-- TEST BRIDGE — remove before going live -->
+<script>
+  window.dcoineShowRewardedAd = function (done) {
+    var ok = window.confirm('TEST REWARDED AD\n\nOK = ad completed (grant bonus)\nCancel = skipped');
+    done(ok ? 'rewarded' : 'skipped');
+  };
+</script>`;
+
+const INTERSTITIAL_TEST_BRIDGE = `<!-- TEST BRIDGE — remove before going live -->
+<script>
+  window.dcoineShowInterstitial = function (slot, done) {
+    setTimeout(function () { done('skipped'); }, 1500);
+  };
+</script>`;
 
 export const AdminAdsTab: React.FC = () => {
   const [config, setConfig] = useState<AdsManagementConfig>(() => StorageService.getAdsConfig());
@@ -294,6 +342,140 @@ export const AdminAdsTab: React.FC = () => {
         </div>
       </div>
 
+      {/* ============================================================
+          CLICK-TRIGGERED ADS — the only places ads may appear
+         ============================================================ */}
+      <div className="rounded-2xl border border-purple-500/40 bg-gradient-to-br from-purple-500/10 via-slate-950 to-slate-950 p-4 sm:p-5 space-y-4 shadow-lg shadow-purple-500/5">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-2xl bg-purple-500/15 border border-purple-500/30 text-purple-300 shrink-0">
+            <MousePointerClick className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-white">
+              Click-Triggered Ads (Claim · Start Mining · Boost)
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              These scripts only run when the user presses one of the three buttons. They must
+              define the bridge globals below — no auto-playing ads anywhere else.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-3">
+          {/* Interstitial bridge */}
+          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-emerald-400" />
+                Claim / Start Mining (interstitial)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    interstitialCode: INTERSTITIAL_TEMPLATE,
+                  }))
+                }
+                className="text-[10px] font-semibold text-purple-300 hover:text-purple-200 shrink-0"
+              >
+                Insert template
+              </button>
+            </div>
+            <textarea
+              value={config.interstitialCode || ''}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, interstitialCode: e.target.value }))
+              }
+              placeholder={`window.dcoineShowInterstitial = function (slot, done) {\n  // slot is 'claim' or 'start_mining'\n  // call done('skipped') or done('unavailable') when the ad closes\n};`}
+              spellCheck={false}
+              className="w-full h-44 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-emerald-200 focus:outline-none focus:border-purple-500 resize-y"
+            />
+            <p className="text-[10px] text-slate-500">
+              Max <strong className="text-slate-300">1 completed ad per rolling 24h</strong> per
+              button, enforced in Supabase. If no ad fills, the claim/start still completes.
+            </p>
+          </div>
+
+          {/* Rewarded bridge */}
+          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-fuchsia-400" />
+                Boost (rewarded)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({ ...prev, rewardedCode: REWARDED_TEMPLATE }))
+                }
+                className="text-[10px] font-semibold text-purple-300 hover:text-purple-200 shrink-0"
+              >
+                Insert template
+              </button>
+            </div>
+            <textarea
+              value={config.rewardedCode || ''}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, rewardedCode: e.target.value }))
+              }
+              placeholder={`window.dcoineShowRewardedAd = function (done) {\n  // call done('rewarded') ONLY after the ad completes\n  // done('skipped') if closed early, done('unavailable') if no fill\n};`}
+              spellCheck={false}
+              className="w-full h-44 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-fuchsia-200 focus:outline-none focus:border-purple-500 resize-y"
+            />
+            <p className="text-[10px] text-slate-500">
+              Max <strong className="text-slate-300">3 completed ads per rolling 24h</strong> →
+              +1 DC/24h for that session. Reward is confirmed server-side; skipping costs nothing.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setConfig((prev) => ({
+                ...prev,
+                rewardedCode: REWARDED_TEST_BRIDGE,
+                interstitialCode: INTERSTITIAL_TEST_BRIDGE,
+              }))
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-purple-500/30 text-purple-200 hover:text-white text-[11px] font-semibold transition"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Insert test bridges
+          </button>
+          <span className="text-[10px] text-slate-500">
+            Test bridges use a confirm dialog / short timer. Remove them before going live.
+          </span>
+        </div>
+
+        <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200 mb-2">
+            <Info className="w-3.5 h-3.5 text-purple-300" />
+            Bridge contract
+          </div>
+          <ul className="list-disc list-inside space-y-1 text-[11px] text-slate-400">
+            <li>
+              <span className="font-mono text-slate-300">done('rewarded')</span> — ad finished; the
+              bonus is granted (Boost only).
+            </li>
+            <li>
+              <span className="font-mono text-slate-300">done('skipped')</span> — closed early; no
+              bonus, no penalty.
+            </li>
+            <li>
+              <span className="font-mono text-slate-300">done('unavailable')</span> — no fill or
+              ad blocker; the app continues without an ad.
+            </li>
+            <li>
+              Call <span className="font-mono text-slate-300">done</span> exactly once. The bridge
+              also accepts a Promise that resolves to one of those strings.
+            </li>
+          </ul>
+        </div>
+      </div>
+
       {/* Master publish + summary */}
       <div className="grid sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
@@ -333,7 +515,7 @@ export const AdminAdsTab: React.FC = () => {
       <div className="flex items-center gap-3 pt-1">
         <div className="h-px flex-1 bg-slate-800" />
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Mining button ad slots
+          Mining button ad slots (legacy — not rendered)
         </span>
         <div className="h-px flex-1 bg-slate-800" />
       </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Pickaxe,
   Zap,
@@ -17,11 +17,14 @@ import {
   Lock,
   LogIn,
   Rocket,
+  Info,
+  Loader2,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MiningSession, Referee, UserProfile } from '../types';
-import { BOOST_COOLDOWN_MS, BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
-import { AdSlot } from './AdSlot';
+import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
+import { AdGateService, AdGateStatus } from '../services/adGateService';
+import { AdBridge } from '../services/adBridge';
 
 interface MiningViewProps {
   user: UserProfile | null;
@@ -53,19 +56,45 @@ export const MiningView: React.FC<MiningViewProps> = ({
     formatted: '00:00:00',
   });
   const [combinedTotalMined, setCombinedTotalMined] = useState<number>(0);
-  const [boostCooldown, setBoostCooldown] = useState(0); // seconds until next boost click is allowed
+  const [boostStatus, setBoostStatus] = useState<AdGateStatus | null>(null);
+  const [boostBusy, setBoostBusy] = useState(false);
+  const [boostNotice, setBoostNotice] = useState<string | null>(null);
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [startBusy, setStartBusy] = useState(false);
 
-  // 15s per-click boost cooldown (survives reload via miningSession.lastBoostClickAt)
+  const refreshBoostStatus = useCallback(async () => {
+    if (!user) {
+      setBoostStatus(null);
+      return;
+    }
+    const status = await AdGateService.getStatus('boost_mining', user.id);
+    setBoostStatus(status);
+  }, [user]);
+
   useEffect(() => {
-    const tick = () => {
-      const last = miningSession.lastBoostClickAt || 0;
-      const remainingMs = last + BOOST_COOLDOWN_MS - Date.now();
-      setBoostCooldown(remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0);
-    };
-    tick();
-    const interval = setInterval(tick, 500);
-    return () => clearInterval(interval);
-  }, [miningSession.lastBoostClickAt]);
+    void refreshBoostStatus();
+  }, [refreshBoostStatus, miningSession.isActive, miningSession.boostClicks]);
+
+  // At most one click-triggered interstitial per rolling 24h. Best effort: if no
+  // ad fills, the mining action still completes.
+  const maybeShowInterstitialAd = useCallback(
+    async (action: 'claim' | 'start_mining') => {
+      if (!user || !AdBridge.hasInterstitial()) return;
+      try {
+        const status = await AdGateService.getStatus(action, user.id);
+        if (status.rewardClaimed) return;
+        const begun = await AdGateService.begin(action, user.id);
+        if (begun.status !== 'ok' || !begun.eventId) return;
+        const outcome = await AdBridge.showInterstitial(action);
+        if (outcome === 'unavailable') {
+          await AdGateService.cancel(begun.eventId, user.id);
+          return;
+        }
+        await AdGateService.complete(begun.eventId, action, user.id);
+      } catch {}
+    },
+    [user]
+  );
 
   // Auto-refresh referees registry dynamically so active count updates in real time
   useEffect(() => {
@@ -165,73 +194,159 @@ export const MiningView: React.FC<MiningViewProps> = ({
     ? `${window.location.origin}/?ref=${user.referralCode}`
     : `${window.location.origin}/?ref=DCOIN-ROOT`;
 
-  const handleStartMining = () => {
+  const handleStartMining = async () => {
     // REQUIREMENT 4: Non-login users CANNOT start mining
     if (!user) {
       onOpenAuthModal();
       return;
     }
+    if (startBusy) return;
+    setStartBusy(true);
+    try {
+      await maybeShowInterstitialAd('start_mining');
 
-    const now = Date.now();
-    const updated: MiningSession = {
-      ...miningSession,
-      isActive: true,
-      startTime: now,
-      endTime: now + 24 * 3600 * 1000,
-      baseRatePerHour: parseFloat(baseHourlyRate.toFixed(6)),
-      boostMultiplier: parseFloat((total24hYield / baseReward24h).toFixed(4)),
-      referralRatePerActiveRef: parseFloat((refBonusPerRef24h / 24).toFixed(6)),
-      currentSessionMined: 0,
-    };
-    onUpdateSession(updated);
-    StorageService.saveMiningSession(updated);
-    StorageService.logActivity('mining_start', `24h mining session started · ${baseReward24h} DC base`, {
-      startTime: now,
-      endTime: updated.endTime,
-      baseRatePerHour: updated.baseRatePerHour,
-      boostMultiplier: updated.boostMultiplier,
-      userId: user.id,
-    });
+      const now = Date.now();
+      const updated: MiningSession = {
+        ...miningSession,
+        isActive: true,
+        startTime: now,
+        endTime: now + 24 * 3600 * 1000,
+        baseRatePerHour: parseFloat(baseHourlyRate.toFixed(6)),
+        boostMultiplier: parseFloat((total24hYield / baseReward24h).toFixed(4)),
+        referralRatePerActiveRef: parseFloat((refBonusPerRef24h / 24).toFixed(6)),
+        currentSessionMined: 0,
+      };
+      onUpdateSession(updated);
+      StorageService.saveMiningSession(updated);
+      StorageService.logActivity('mining_start', `24h mining session started · ${baseReward24h} DC base`, {
+        startTime: now,
+        endTime: updated.endTime,
+        baseRatePerHour: updated.baseRatePerHour,
+        boostMultiplier: updated.boostMultiplier,
+        userId: user.id,
+      });
 
-    confetti({
-      particleCount: 50,
-      spread: 60,
-      origin: { y: 0.6 },
-      colors: ['#f59e0b', '#fbbf24', '#fef08a'],
-    });
+      confetti({
+        particleCount: 50,
+        spread: 60,
+        origin: { y: 0.6 },
+        colors: ['#f59e0b', '#fbbf24', '#fef08a'],
+      });
+    } finally {
+      setStartBusy(false);
+    }
   };
 
-  // Boost Mining: max 5 clicks, each click = +0.2 DC / 24h (5 clicks = +1 DC / 24h)
-  const handleBoost = () => {
+  // Boost Mining bonus: watch 3 short ads (max 3 per rolling 24h) to unlock
+  // +1 DC/24h for the current session. Optional: skipping costs no bonus.
+  const handleBoost = async () => {
     if (!user) {
       onOpenAuthModal();
       return;
     }
-    if (boostClicks >= MAX_BOOST_CLICKS) return;
-    if (boostCooldown > 0) return;
+    if (boostBusy) return;
+    if (!miningSession.isActive) {
+      setBoostNotice('Start a 24h mining session first, then watch ads to boost it.');
+      return;
+    }
 
-    const updated: MiningSession = {
-      ...miningSession,
-      boostClicks: boostClicks + 1,
-      lastBoostClickAt: Date.now(),
-    };
-    onUpdateSession(updated);
-    StorageService.saveMiningSession(updated);
+    const status = boostStatus ?? (await AdGateService.getStatus('boost_mining', user.id));
+    if (status.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
+      setBoostNotice('Bonus already claimed for this 24h window.');
+      return;
+    }
 
-    confetti({
-      particleCount: 18,
-      spread: 45,
-      origin: { y: 0.7 },
-      colors: ['#f59e0b', '#fb923c'],
-    });
+    setBoostBusy(true);
+    setBoostNotice(null);
+    let eventId: string | undefined;
+    try {
+      const begun = await AdGateService.begin('boost_mining', user.id);
+      if (begun.status !== 'ok' || !begun.eventId) {
+        setBoostNotice(
+          begun.status === 'too_new'
+            ? 'The ad bonus unlocks 10 minutes after signup. Try again shortly.'
+            : begun.status === 'busy'
+            ? 'Finish the current ad before starting another.'
+            : begun.status === 'limit'
+            ? 'Bonus already claimed for this 24h window.'
+            : begun.status === 'device_limit' || begun.status === 'ip_limit'
+            ? 'Ad limit reached on this device. Try again later.'
+            : 'No ad available right now. Try again later.'
+        );
+        await refreshBoostStatus();
+        return;
+      }
+      eventId = begun.eventId;
+
+      const outcome = await AdBridge.showRewarded();
+      if (outcome !== 'rewarded') {
+        await AdGateService.cancel(eventId, user.id);
+        setBoostNotice(
+          outcome === 'unavailable'
+            ? 'No ad available right now. You can try again later.'
+            : 'Ad closed early — no bonus this time.'
+        );
+        return;
+      }
+
+      const result = await AdGateService.complete(eventId, 'boost_mining', user.id);
+      if (result.status !== 'ok') {
+        setBoostNotice('Could not confirm the ad. Please try again.');
+        return;
+      }
+
+      if (result.rewarded) {
+        const boosted24h = BOOST_PER_CLICK_24H * MAX_BOOST_CLICKS;
+        const updated: MiningSession = {
+          ...miningSession,
+          boostClicks: MAX_BOOST_CLICKS,
+          boostMultiplier: parseFloat(
+            ((baseReward24h + boosted24h + referralBonus24h) / baseReward24h).toFixed(4)
+          ),
+        };
+        onUpdateSession(updated);
+        StorageService.saveMiningSession(updated);
+        confetti({
+          particleCount: 70,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#a855f7', '#d946ef', '#f59e0b'],
+        });
+        setBoostNotice('+1 DC / 24h bonus unlocked. Nice work!');
+      } else {
+        const remaining = Math.max(result.remaining, 0);
+        setBoostNotice(
+          remaining > 0
+            ? `Ad ${result.watched}/${result.required} counted. Watch ${remaining} more to unlock +1 DC.`
+            : `Ad ${result.watched}/${result.required} counted.`
+        );
+      }
+      await refreshBoostStatus();
+    } catch {
+      if (eventId) await AdGateService.cancel(eventId, user.id);
+      setBoostNotice('Something went wrong while loading the ad. Please try again.');
+    } finally {
+      setBoostBusy(false);
+    }
   };
 
-  const handleClaim = () => {
+  const handleClaim = async () => {
     if (!user) {
       onOpenAuthModal();
       return;
     }
+    if (claimBusy) return;
+    setClaimBusy(true);
+    try {
+      await maybeShowInterstitialAd('claim');
+      performClaim();
+    } finally {
+      setClaimBusy(false);
+    }
+  };
 
+  const performClaim = () => {
+    if (!user) return;
     const claimed = currentSessionMined > 0 ? currentSessionMined : parseFloat(total24hYield.toFixed(4));
     const updated: MiningSession = {
       ...miningSession,
@@ -331,6 +446,22 @@ export const MiningView: React.FC<MiningViewProps> = ({
   };
 
   const isSessionFinished = miningSession.isActive && timeLeft.hours === 0 && timeLeft.minutes === 0 && timeLeft.seconds === 0;
+
+  const requiredBoostAds = AdGateService.requiredAds('boost_mining');
+  const boostWatched = Math.max(
+    boostStatus?.watched ?? 0,
+    boostClicks >= MAX_BOOST_CLICKS ? requiredBoostAds : 0
+  );
+  const boostClaimed =
+    boostClicks >= MAX_BOOST_CLICKS || Boolean(boostStatus?.rewardClaimed);
+  const boostResetText = (() => {
+    if (!boostClaimed || !boostStatus?.nextResetAt) return null;
+    const ms = boostStatus.nextResetAt - Date.now();
+    if (ms <= 0) return null;
+    const hours = Math.floor(ms / 3_600_000);
+    const mins = Math.floor((ms % 3_600_000) / 60_000);
+    return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  })();
 
   return (
     <div className="space-y-5 pb-24 max-w-3xl mx-auto px-3 sm:px-4">
@@ -456,8 +587,6 @@ export const MiningView: React.FC<MiningViewProps> = ({
                       <Award className="w-5 h-5 flex-shrink-0" />
                       <span>Claim {currentSessionMined.toFixed(2)} DCOIN Reward</span>
                     </button>
-                    {/* Admin-managed ad slot: Claim */}
-                    <AdSlot slotId="claim" className="mt-2" />
                   </>
                 ) : (
                   <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-xs text-slate-300 inline-flex items-center justify-center gap-2 text-center w-full">
@@ -475,63 +604,71 @@ export const MiningView: React.FC<MiningViewProps> = ({
                   <Pickaxe className="w-5 h-5 fill-slate-950 flex-shrink-0" />
                   <span>{user ? 'START 24H MINING SESSION' : 'SIGN IN TO START MINING'}</span>
                 </button>
-                {/* Admin-managed ad slot: Start Mining */}
-                <AdSlot slotId="start_mining" className="mt-2" />
               </>
             )}
 
-            {/* Boost Mining — max 5 clicks, each click +0.2 DC/24h (5 clicks = +1 DC/24h) */}
+            {/* Boost: optional rewarded ads (max 3 per rolling 24h -> +1 DC/24h) */}
             {user && (
               <div className="space-y-2">
                 <button
                   onClick={handleBoost}
-                  disabled={boostClicks >= MAX_BOOST_CLICKS || boostCooldown > 0}
-                  aria-disabled={boostClicks >= MAX_BOOST_CLICKS || boostCooldown > 0}
+                  disabled={boostBusy || boostClaimed || !miningSession.isActive}
+                  aria-disabled={boostBusy || boostClaimed || !miningSession.isActive}
                   className={`w-full py-3 px-6 rounded-2xl font-extrabold text-sm tracking-wide transition transform inline-flex items-center justify-center gap-2.5 text-center ${
-                    boostClicks >= MAX_BOOST_CLICKS
+                    boostClaimed
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                      : boostCooldown > 0
+                      : !miningSession.isActive
                       ? 'bg-slate-800/80 text-slate-400 cursor-not-allowed border border-purple-500/20'
                       : 'bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500 hover:from-fuchsia-400 hover:to-indigo-400 text-white shadow-lg shadow-purple-500/25 active:scale-98 cursor-pointer'
                   }`}
                 >
-                  {boostCooldown > 0 && boostClicks < MAX_BOOST_CLICKS ? (
-                    <Clock className="w-5 h-5 flex-shrink-0 animate-pulse" />
+                  {boostBusy ? (
+                    <Loader2 className="w-5 h-5 flex-shrink-0 animate-spin" />
                   ) : (
                     <Rocket className="w-5 h-5 flex-shrink-0" />
                   )}
                   <span>
-                    {boostClicks >= MAX_BOOST_CLICKS
-                      ? 'BOOST MAXED (5/5)'
-                      : boostCooldown > 0
-                      ? `COOLDOWN ${boostCooldown}s`
-                      : `BOOST MINING (+${BOOST_PER_CLICK_24H} DC/24h)`}
+                    {boostClaimed
+                      ? 'BONUS CLAIMED (RESETS IN 24H)'
+                      : boostBusy
+                      ? 'LOADING AD…'
+                      : !miningSession.isActive
+                      ? 'START MINING TO UNLOCK BOOST'
+                      : 'WATCH AD & BOOST (+1 DC)'}
                   </span>
                 </button>
-                {boostCooldown > 0 && boostClicks < MAX_BOOST_CLICKS && (
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-purple-300/90 font-medium">
-                    <Clock className="w-3 h-3" />
-                    <span>Next boost unlocks in {boostCooldown}s</span>
+
+                <p className="text-center text-[11px] text-purple-200/90 font-medium">
+                  Watch {requiredBoostAds} short ads → +1 DC
+                  <span className="text-slate-500"> · optional, skip anytime</span>
+                </p>
+
+                {boostNotice && (
+                  <div className="flex items-start justify-center gap-1.5 text-[11px] text-amber-300/90 font-medium px-1 text-center">
+                    <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                    <span>{boostNotice}</span>
                   </div>
                 )}
+
                 <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
                   <span>
-                    {boostClicks}/{MAX_BOOST_CLICKS} boost clicks
+                    {boostWatched}/{requiredBoostAds} ads watched
+                    {boostResetText ? ` · resets in ${boostResetText}` : ''}
                   </span>
-                  <span className="font-mono text-purple-300 font-semibold">+{boostReward24h.toFixed(2)} DC / 24h</span>
+                  <span className="font-mono text-purple-300 font-semibold">
+                    +{boostReward24h.toFixed(2)} DC / 24h
+                  </span>
                 </div>
                 <div className="flex gap-1.5 justify-center">
-                  {Array.from({ length: MAX_BOOST_CLICKS }).map((_, i) => (
+                  {Array.from({ length: requiredBoostAds }).map((_, i) => (
                     <span
                       key={i}
                       className={`h-1.5 flex-1 rounded-full transition-colors ${
-                        i < boostClicks ? 'bg-purple-400' : 'bg-slate-800'
+                        i < boostWatched ? 'bg-purple-400' : 'bg-slate-800'
                       }`}
                     />
                   ))}
                 </div>
-                {/* Admin-managed ad slot: Boost Mining */}
-                <AdSlot slotId="boost_mining" className="mt-1" />
               </div>
             )}
           </div>
@@ -555,7 +692,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
               +{boostReward24h.toFixed(2)} DC
             </span>
             <span className="text-[10px] text-purple-400/80 leading-tight whitespace-nowrap mt-auto">
-              {boostClicks}/{MAX_BOOST_CLICKS} clicks · +{BOOST_PER_CLICK_24H}/click
+              {boostClaimed ? 'Bonus unlocked' : `${boostWatched}/${requiredBoostAds} ads`} · +1 DC
             </span>
           </div>
 

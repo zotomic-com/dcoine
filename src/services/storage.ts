@@ -332,7 +332,6 @@ const INITIAL_TOKENS: TokenItem[] = [
 export const SIGNUP_BONUS_DC = 10; // Fixed joining bonus - never more than 10 DC
 export const BOOST_PER_CLICK_24H = 0.2; // 5 clicks = +1 DC per 24h
 export const MAX_BOOST_CLICKS = 5;
-export const BOOST_COOLDOWN_MS = 15 * 1000; // minimum 15s between boost clicks (ad gate)
 
 // News starts empty. Only articles published through the admin panel appear here.
 // No fabricated articles, sources, likes, or engagement counts are seeded.
@@ -2648,13 +2647,22 @@ export class StorageService {
       slots: this.DEFAULT_AD_SLOTS,
       headCode: '',
       bodyCode: '',
+      rewardedCode: '',
+      interstitialCode: '',
       updatedAt: Date.now(),
     });
     const slots = this.DEFAULT_AD_SLOTS.map((def) => {
       const found = saved.slots?.find((s) => s.id === def.id);
       return found ? { ...def, ...found } : def;
     });
-    return { headCode: '', bodyCode: '', ...saved, slots };
+    return {
+      headCode: '',
+      bodyCode: '',
+      rewardedCode: '',
+      interstitialCode: '',
+      ...saved,
+      slots,
+    };
   }
 
   public static saveAdsConfig(config: AdsManagementConfig): void {
