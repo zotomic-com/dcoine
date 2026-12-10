@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react
 import { Header } from './components/Header';
 import { BottomNav, NavTab } from './components/BottomNav';
 import { GuestHomeView } from './components/GuestHomeView';
+import { SiteFooter } from './components/SiteFooter';
 import { AdminSidebar } from './components/AdminSidebar';
 import { UserSidebar } from './components/UserSidebar';
 
@@ -19,6 +20,7 @@ import { NETWORKS, StorageService } from './services/storage';
 import { MarketService } from './services/marketService';
 import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
+import { applyBranding } from './services/branding';
 
 // Route-level code splitting: heavy views load on demand so first paint stays light.
 const MiningView = React.lazy(() =>
@@ -128,6 +130,24 @@ export default function App() {
   useEffect(() => {
     void AdsService.pull();
   }, []);
+
+  // Apply admin-managed favicon / PWA icon once content is hydrated.
+  useEffect(() => {
+    if (!contentReady) return;
+    applyBranding();
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('dcoine_branding_bus');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'BRANDING_UPDATED') applyBranding(event.data.payload);
+        };
+      }
+    } catch {}
+    return () => {
+      bc?.close();
+    };
+  }, [contentReady]);
 
   // Restore the Supabase Auth session on boot and hydrate server-side state
   useEffect(() => {
@@ -471,6 +491,7 @@ export default function App() {
         isAdminMode={isAdminMode}
         unreadNotificationsCount={unreadNotificationsCount}
         onOpenNotifications={() => setNotificationModalOpen(true)}
+        onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
       />
 
       {/* Install App Banner (All Pages, PC / Tablet / Mobile) */}
@@ -638,6 +659,8 @@ export default function App() {
           />
         )}
         </Suspense>
+
+        {!isAdminMode && <SiteFooter onNavigateTab={(tab) => handleTabChange(tab as NavTab)} />}
       </main>
 
       {/* Bottom Footer Navigation Bar */}

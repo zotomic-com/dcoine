@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   Copy,
@@ -9,8 +9,8 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { BlockchainNetwork, UserProfile, UserWallet } from '../types';
-import { NETWORKS } from '../services/storage';
+import { BlockchainNetwork, SiteBranding, SiteNavLink, UserProfile, UserWallet } from '../types';
+import { NETWORKS, StorageService } from '../services/storage';
 import { shortenAddress } from '../utils/crypto';
 
 interface HeaderProps {
@@ -32,6 +32,7 @@ interface HeaderProps {
   isAdminMode: boolean;
   onOpenNotifications?: () => void;
   unreadNotificationsCount?: number;
+  onNavigateTab?: (tab: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -53,9 +54,49 @@ export const Header: React.FC<HeaderProps> = ({
   isAdminMode,
   onOpenNotifications,
   unreadNotificationsCount = 0,
+  onNavigateTab,
 }) => {
   const [showNetworkMenu, setShowNetworkMenu] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [branding, setBranding] = useState<SiteBranding>(() => StorageService.getSiteBranding());
+  const [headerLinks, setHeaderLinks] = useState<SiteNavLink[]>(
+    () => StorageService.getSiteChrome().headerLinks
+  );
+
+  useEffect(() => {
+    let brandingBus: BroadcastChannel | null = null;
+    let chromeBus: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        brandingBus = new BroadcastChannel('dcoine_branding_bus');
+        brandingBus.onmessage = (event) => {
+          if (event.data?.type === 'BRANDING_UPDATED') setBranding(event.data.payload);
+        };
+        chromeBus = new BroadcastChannel('dcoine_chrome_bus');
+        chromeBus.onmessage = (event) => {
+          if (event.data?.type === 'CHROME_UPDATED') setHeaderLinks(event.data.payload.headerLinks || []);
+        };
+      }
+    } catch {}
+    const handleStorage = () => {
+      setBranding(StorageService.getSiteBranding());
+      setHeaderLinks(StorageService.getSiteChrome().headerLinks);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      brandingBus?.close();
+      chromeBus?.close();
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const navigateLink = (url: string) => {
+    if (/^https?:\/\//i.test(url)) {
+      window.open(url, '_blank', 'noreferrer,noopener');
+      return;
+    }
+    onNavigateTab?.(url);
+  };
 
   const handleCopy = () => {
     if (activeWallet?.address) {
@@ -129,13 +170,13 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <div className="relative flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center">
               <img
-                src="/logo.png?v=2"
+                src={branding.logoUrl || '/logo.png'}
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src =
                     '/assets/aistudio/WhatsApp_Image_2026-10-29_at_22.31.08-removebg-preview_89173f9b.png';
                 }}
-                alt="Dcoine Logo"
+                alt={`${branding.siteName || 'Dcoine'} Logo`}
                 className="w-full h-full object-contain block drop-shadow-[0_0_10px_rgba(245,158,11,0.5)] transform hover:scale-105 transition"
                 loading="eager"
               />
@@ -148,13 +189,31 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="hidden sm:block flex-shrink-0">
               <div className="flex items-center gap-1">
                 <span className="text-sm sm:text-base font-extrabold tracking-tight bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
-                  Dcoine
+                  {branding.siteName || 'Dcoine'}
                 </span>
               </div>
-              <p className="text-[9px] text-slate-400 hidden sm:block -mt-0.5 font-medium">Decentralized Coin Ecosystem</p>
+              <p className="text-[9px] text-slate-400 hidden sm:block -mt-0.5 font-medium">{branding.tagline || 'Decentralized Coin Ecosystem'}</p>
             </div>
           </div>
         </div>
+
+        {/* Admin-managed header navigation */}
+        {headerLinks.filter((link) => link.isPublished && link.url).length > 0 && (
+          <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 xl:flex">
+            {headerLinks
+              .filter((link) => link.isPublished && link.url)
+              .map((link) => (
+                <button
+                  key={link.id}
+                  type="button"
+                  onClick={() => navigateLink(link.url)}
+                  className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-900 hover:text-amber-300"
+                >
+                  {link.label}
+                </button>
+              ))}
+          </nav>
+        )}
 
         {/* Right Action Tools */}
         <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink min-w-0 justify-end">

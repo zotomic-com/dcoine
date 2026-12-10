@@ -86,7 +86,8 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
         <div className="absolute top-0 right-0 -mt-16 -mr-16 w-80 h-80 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-0 -mb-16 -ml-16 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 max-w-2xl">
+        <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
+          <div className="max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold mb-4 leading-none">
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
             <Sparkles className="w-3.5 h-3.5" />
@@ -112,7 +113,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
               className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-xl shadow-amber-500/25 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               <Pickaxe className="w-4 h-4 fill-slate-950" />
-              <span>Start Cloud Mining (Free)</span>
+              <span>{heroContent.primaryCtaText || 'Start Cloud Mining (Free)'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -121,7 +122,7 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
               onClick={() => onOpenAuthModal('login')}
               className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Sign In to Account</span>
+              <span>{heroContent.secondaryCtaText || 'Sign In to Account'}</span>
             </button>
           </div>
 
@@ -140,6 +141,18 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
               <span>Smart Escrow Protected</span>
             </span>
           </div>
+          </div>
+
+          {heroContent.heroImageUrl && (
+            <div className="flex items-center justify-center lg:justify-end">
+              <img
+                src={heroContent.heroImageUrl}
+                alt={heroContent.heroImageAlt || 'Dcoine platform'}
+                className="max-h-80 w-auto max-w-full rounded-2xl border border-slate-700/70 object-contain shadow-2xl"
+                loading="lazy"
+              />
+            </div>
+          )}
         </div>
       </div>
 

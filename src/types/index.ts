@@ -623,6 +623,46 @@ export interface CMSHeroContent {
   promoBannerText: string;
   isBannerActive: boolean;
   stats: Array<{ label: string; value: string }>;
+  /** Optional hero artwork (uploaded data URL or remote URL). */
+  heroImageUrl?: string;
+  heroImageAlt?: string;
+}
+
+/** Site-wide brand assets managed from the CMS. */
+export interface SiteBranding {
+  siteName: string;
+  tagline: string;
+  logoUrl: string;
+  faviconUrl: string;
+  pwaIconUrl: string;
+}
+
+/** A single navigation / social link. */
+export interface SiteNavLink {
+  id: string;
+  label: string;
+  url: string;
+  /** Lucide icon key (e.g. twitter, telegram, globe) or a custom image URL. */
+  icon?: string;
+  isPublished: boolean;
+  openInNewTab?: boolean;
+}
+
+/** Footer column grouping a title with its links. */
+export interface SiteFooterSection {
+  id: string;
+  title: string;
+  body?: string;
+  links: SiteNavLink[];
+  isPublished: boolean;
+}
+
+/** Header, footer and social configuration shared by every page. */
+export interface SiteChromeSettings {
+  headerLinks: SiteNavLink[];
+  footerSections: SiteFooterSection[];
+  socialLinks: SiteNavLink[];
+  footerNote: string;
 }
 
 export type PageBlockType = 'text' | 'hero' | 'image' | 'video' | 'feature_grid' | 'cta' | 'html';

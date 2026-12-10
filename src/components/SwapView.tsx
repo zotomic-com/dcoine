@@ -19,6 +19,9 @@ import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
+import { networkLabel } from '../utils/networks';
+import { CoinIcon } from './CoinIcon';
+import { IconSelect } from './IconSelect';
 import { WalletPasswordModal } from './WalletPasswordModal';
 
 interface SwapViewProps {
@@ -724,20 +727,20 @@ export const SwapView: React.FC<SwapViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 relative z-10">
-              <select
+              <IconSelect
+                ariaLabel="Select swap network"
+                align="right"
                 value={activeNetwork.id}
-                onChange={(e) => {
-                  const found = allNetworks.find((n) => n.id === e.target.value);
+                onChange={(next) => {
+                  const found = allNetworks.find((n) => n.id === next);
                   if (found) onSelectNetwork(found);
                 }}
-                className="relative z-10 w-full sm:w-auto max-w-full sm:max-w-[210px] px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-xs text-amber-400 font-semibold focus:outline-none focus:border-amber-500 cursor-pointer truncate shadow-sm transition"
-              >
-                {swapSupportedNetworks.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
+                options={swapSupportedNetworks.map((n) => ({
+                  value: n.id,
+                  label: networkLabel(n),
+                }))}
+                className="relative z-10 w-full sm:w-auto max-w-full sm:max-w-[240px] px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-xs text-amber-400 font-semibold focus:border-amber-500 shadow-sm transition"
+              />
 
               <button
                 type="button"
@@ -835,17 +838,16 @@ export const SwapView: React.FC<SwapViewProps> = ({
             <span>You Pay</span>
             <div className="flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-slate-500" />
-              <select
+              <IconSelect
+                ariaLabel="Select pay network"
                 value={fromChain}
-                onChange={(e) => handleFromChainChange(e.target.value as NetworkId)}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
-              >
-                {fromChainOptions.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(next) => handleFromChainChange(next as NetworkId)}
+                options={fromChainOptions.map((n) => ({
+                  value: n.id,
+                  label: networkLabel(n),
+                }))}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 hover:border-slate-700 focus:border-amber-500"
+              />
             </div>
           </div>
 
@@ -862,20 +864,30 @@ export const SwapView: React.FC<SwapViewProps> = ({
               className="w-full bg-transparent text-2xl sm:text-3xl font-extrabold font-mono text-white focus:outline-none placeholder-slate-600"
             />
 
-            <select
+            <IconSelect
+              ariaLabel="Select pay token"
+              align="right"
               value={fromToken.id}
-              onChange={(e) => {
-                setFromTokenId(e.target.value);
+              onChange={(next) => {
+                setFromTokenId(next);
                 setSwapError(null);
               }}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500 min-w-[92px] max-w-[150px] cursor-pointer"
-            >
-              {fromCoinOptions.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.symbol}
-                </option>
-              ))}
-            </select>
+              options={fromCoinOptions.map((t) => ({
+                value: t.id,
+                label: t.symbol,
+                icon: (
+                  <CoinIcon
+                    symbol={t.symbol}
+                    network={t.network}
+                    iconUrl={t.iconUrl}
+                    contractAddress={t.contractAddress}
+                    className="h-6 w-6 rounded-full object-contain"
+                    fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                  />
+                ),
+              }))}
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500 min-w-[92px] max-w-[150px]"
+            />
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -913,17 +925,16 @@ export const SwapView: React.FC<SwapViewProps> = ({
             <span>You Receive</span>
             <div className="flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-slate-500" />
-              <select
+              <IconSelect
+                ariaLabel="Select receive network"
                 value={toChain}
-                onChange={(e) => handleToChainChange(e.target.value as NetworkId)}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
-              >
-                {toChainOptions.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(next) => handleToChainChange(next as NetworkId)}
+                options={toChainOptions.map((n) => ({
+                  value: n.id,
+                  label: networkLabel(n),
+                }))}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-slate-200 hover:border-slate-700 focus:border-amber-500"
+              />
             </div>
           </div>
 
@@ -935,20 +946,30 @@ export const SwapView: React.FC<SwapViewProps> = ({
               className="w-full bg-transparent text-2xl sm:text-3xl font-extrabold font-mono text-amber-300 focus:outline-none"
             />
 
-            <select
+            <IconSelect
+              ariaLabel="Select receive token"
+              align="right"
               value={toToken.id}
-              onChange={(e) => {
-                setToTokenId(e.target.value);
+              onChange={(next) => {
+                setToTokenId(next);
                 setSwapError(null);
               }}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500 min-w-[92px] max-w-[150px] cursor-pointer"
-            >
-              {toCoinOptions.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.symbol}
-                </option>
-              ))}
-            </select>
+              options={toCoinOptions.map((t) => ({
+                value: t.id,
+                label: t.symbol,
+                icon: (
+                  <CoinIcon
+                    symbol={t.symbol}
+                    network={t.network}
+                    iconUrl={t.iconUrl}
+                    contractAddress={t.contractAddress}
+                    className="h-6 w-6 rounded-full object-contain"
+                    fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                  />
+                ),
+              }))}
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500 min-w-[92px] max-w-[150px]"
+            />
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -1159,17 +1180,16 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-slate-300 block mb-1">Chain / Network</label>
-                  <select
+                  <IconSelect
+                    ariaLabel="Select import network"
                     value={importNetwork}
-                    onChange={(e) => setImportNetwork(e.target.value as NetworkId)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {allNetworks.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name} ({n.symbol})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => setImportNetwork(next as NetworkId)}
+                    options={allNetworks.map((n) => ({
+                      value: n.id,
+                      label: networkLabel(n),
+                    }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
                 </div>
 
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-2">

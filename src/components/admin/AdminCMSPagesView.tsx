@@ -37,6 +37,7 @@ import {
   CornerDownRight,
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
+import { ImageField } from './ImageField';
 import {
   CMSPage,
   CMSPageBlock,
@@ -685,16 +686,13 @@ export const AdminCMSPagesView: React.FC = () => {
                       {block.type === 'image' && (
                         <div className="space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="text-xs text-slate-400 font-medium">Image URL</label>
-                              <input
-                                type="url"
-                                value={block.imageUrl || ''}
-                                onChange={(e) => handleUpdateBlock(block.id, { imageUrl: e.target.value })}
-                                placeholder="https://..."
-                                className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white"
-                              />
-                            </div>
+                            <ImageField
+                              label="Image"
+                              value={block.imageUrl || ''}
+                              onChange={(url) => handleUpdateBlock(block.id, { imageUrl: url })}
+                              help="Upload a file or paste an image URL."
+                              previewClassName="h-16 w-16 rounded-xl object-cover bg-slate-950 border border-slate-800"
+                            />
                             <div>
                               <label className="text-xs text-slate-400 font-medium">Alt Text (Accessibility & SEO)</label>
                               <input

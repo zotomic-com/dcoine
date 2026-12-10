@@ -34,9 +34,12 @@ import {
 } from '../../types';
 import { AdminCMSPagesView } from './AdminCMSPagesView';
 import { AdminCMSAuthSectionsView } from './AdminCMSAuthSectionsView';
+import { AdminCMSBrandingView } from './AdminCMSBrandingView';
+import { AdminCMSChromeView } from './AdminCMSChromeView';
+import { ImageField } from './ImageField';
 
 export const AdminCMSTab: React.FC = () => {
-  const [activeSubTab, setActiveSubTab] = useState<'pages' | 'announcements' | 'news' | 'hero' | 'faqs' | 'auth'>('pages');
+  const [activeSubTab, setActiveSubTab] = useState<'pages' | 'announcements' | 'news' | 'hero' | 'branding' | 'chrome' | 'faqs' | 'auth'>('pages');
 
   // Announcements State
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() => StorageService.getAnnouncements());
@@ -296,6 +299,30 @@ export const AdminCMSTab: React.FC = () => {
           >
             <LayoutTemplate className="w-3.5 h-3.5" />
             <span>Hero & Promo Banners</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('branding')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              activeSubTab === 'branding'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Logo, Favicon & PWA</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('chrome')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              activeSubTab === 'chrome'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Header, Footer & Social</span>
           </button>
 
           <button
@@ -649,6 +676,25 @@ export const AdminCMSTab: React.FC = () => {
                 />
               </div>
 
+              <div className="pt-3 border-t border-slate-800 space-y-2">
+                <ImageField
+                  label="Hero Image"
+                  value={heroContent.heroImageUrl || ''}
+                  onChange={(url) => setHeroContent({ ...heroContent, heroImageUrl: url })}
+                  help="Upload a file or paste an image URL. Leave blank to use the text-only hero."
+                />
+                <div>
+                  <label className="text-xs font-semibold text-slate-300">Hero Image Alt Text</label>
+                  <input
+                    type="text"
+                    value={heroContent.heroImageAlt || ''}
+                    onChange={(e) => setHeroContent({ ...heroContent, heroImageAlt: e.target.value })}
+                    placeholder="Describe the image for accessibility"
+                    className="w-full mt-1.5 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-slate-300">Primary CTA Button</label>
@@ -720,6 +766,14 @@ export const AdminCMSTab: React.FC = () => {
 
                 <p className="text-xs text-slate-400 leading-relaxed mb-6">{heroContent.subheadline}</p>
 
+                {heroContent.heroImageUrl && (
+                  <img
+                    src={heroContent.heroImageUrl}
+                    alt={heroContent.heroImageAlt || 'Hero preview'}
+                    className="mb-5 max-h-36 w-auto max-w-full rounded-xl border border-slate-800 object-contain"
+                  />
+                )}
+
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -749,6 +803,16 @@ export const AdminCMSTab: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* ========================================================================= */}
+      {/* 3b. BRAND ASSETS SUB-TAB */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'branding' && <AdminCMSBrandingView />}
+
+      {/* ========================================================================= */}
+      {/* 3c. HEADER, FOOTER & SOCIAL SUB-TAB */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'chrome' && <AdminCMSChromeView />}
 
       {/* ========================================================================= */}
       {/* 4. PAGES (ADD/EDIT/DELETE WITH BLOCKS & SEO) SUB-TAB */}

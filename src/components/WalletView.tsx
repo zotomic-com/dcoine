@@ -56,6 +56,8 @@ import { Web3WalletService, PROVIDER_DOWNLOAD_URLS, buildWalletDeepLink, isMobil
 import { QRScannerModal } from './QRScannerModal';
 import { WalletPasswordModal } from './WalletPasswordModal';
 import { CoinIcon } from './CoinIcon';
+import { IconSelect } from './IconSelect';
+import { networkLabel } from '../utils/networks';
 import { getDcoinBalance, isDcoinToken } from '../services/balances';
 import { resolveTokenIcon } from '../services/tokenIcons';
 import { friendlyError } from '../utils/friendlyError';
@@ -2971,36 +2973,44 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
-                  <select
+                  <IconSelect
+                    ariaLabel="Select withdrawal coin"
                     value={selectedWithdrawToken}
-                    onChange={(e) => {
-                      const symbol = e.target.value;
+                    onChange={(symbol) => {
                       setSelectedWithdrawToken(symbol);
                       const chains = chainsForSymbol(symbol);
                       setWithdrawChain(chains[0]?.id || 'dcoine');
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {coinOptions.map((t) => (
-                      <option key={t.id} value={t.symbol}>
-                        {t.symbol} — {t.name} (Bal: {availableForSymbol(t.symbol).toFixed(4)})
-                      </option>
-                    ))}
-                  </select>
+                    options={coinOptions.map((t) => ({
+                      value: t.symbol,
+                      label: t.symbol,
+                      hint: availableForSymbol(t.symbol).toFixed(4),
+                      icon: (
+                        <CoinIcon
+                          symbol={t.symbol}
+                          network={t.network}
+                          iconUrl={t.iconUrl}
+                          contractAddress={t.contractAddress}
+                          className="h-6 w-6 rounded-full object-contain"
+                          fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                        />
+                      ),
+                    }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
-                  <select
+                  <IconSelect
+                    ariaLabel="Select withdrawal network"
                     value={withdrawNetwork.id}
-                    onChange={(e) => setWithdrawChain(e.target.value as NetworkId)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {withdrawTokenChains.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name} ({n.symbol})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => setWithdrawChain(next as NetworkId)}
+                    options={withdrawTokenChains.map((n) => ({
+                      value: n.id,
+                      label: networkLabel(n),
+                    }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
                 </div>
               </div>
 

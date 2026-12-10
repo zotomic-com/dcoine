@@ -44,6 +44,9 @@ import {
   KycApplication,
   PlatformSwapLedgerEntry,
   PlatformTokenStat,
+  SiteBranding,
+  SiteChromeSettings,
+  SiteNavLink,
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
 import { ServerSync } from './serverSync';
@@ -442,6 +445,7 @@ export class StorageService {
   private static contentHydrated = false;
   private static pendingContent = new Map<string, unknown>();
   private static contentTimer: ReturnType<typeof setTimeout> | null = null;
+  private static contentRetries = 0;
 
   /**
    * Global content keys stored in public.app_content. `true` = readable by
@@ -460,6 +464,8 @@ export class StorageService {
     cms_custom_pages: true,
     cms_faqs: true,
     cms_hero_content: true,
+    site_branding: true,
+    site_chrome: true,
     commission_config: true,
     crypto_news: true,
     custom_networks: true,
@@ -533,10 +539,27 @@ export class StorageService {
       value,
       is_public: isPublic[key] !== false,
     }));
+    const snapshot = new Map(this.pendingContent);
     this.pendingContent.clear();
     try {
-      await supabase.from('app_content').upsert(rows, { onConflict: 'key' });
-    } catch {}
+      const { error } = await supabase.from('app_content').upsert(rows, { onConflict: 'key' });
+      if (error) throw error;
+      this.contentRetries = 0;
+    } catch (error) {
+      // Put the failed writes back so a later save (or the retry below) can
+      // persist them instead of silently dropping the admin's changes.
+      snapshot.forEach((value, key) => {
+        if (!this.pendingContent.has(key)) this.pendingContent.set(key, value);
+      });
+      console.warn('[content] Failed to persist CMS changes:', error);
+      if (this.contentRetries < 3 && !this.contentTimer) {
+        this.contentRetries += 1;
+        this.contentTimer = setTimeout(() => {
+          this.contentTimer = null;
+          void this.flushContent();
+        }, 4000 * this.contentRetries);
+      }
+    }
   }
 
   /**
@@ -2371,6 +2394,102 @@ export class StorageService {
         setTimeout(() => bc.close(), 100);
       }
     } catch {}
+  }
+
+  // ============================================================================
+  // BRAND ASSETS (logo / favicon / PWA icon) & SITE CHROME (header/footer/social)
+  // ============================================================================
+
+  private static DEFAULT_SITE_BRANDING: SiteBranding = {
+    siteName: 'Dcoine',
+    tagline: 'Decentralized Coin Ecosystem',
+    logoUrl: '/logo.png',
+    faviconUrl: '/favicon.png',
+    pwaIconUrl: '/pwa-any-192x192.png',
+  };
+
+  private static DEFAULT_SITE_CHROME: SiteChromeSettings = {
+    headerLinks: [
+      { id: 'header-mining', label: 'Mining', url: 'mining', icon: 'pickaxe', isPublished: true },
+      { id: 'header-wallet', label: 'Wallet', url: 'wallet', icon: 'wallet', isPublished: true },
+      { id: 'header-p2p', label: 'P2P', url: 'p2p', icon: 'users', isPublished: true },
+      { id: 'header-swap', label: 'Swap', url: 'swap', icon: 'repeat', isPublished: true },
+    ],
+    footerSections: [
+      {
+        id: 'footer-platform',
+        title: 'Platform',
+        isPublished: true,
+        links: [
+          { id: 'footer-mining', label: 'Cloud Mining', url: 'mining', isPublished: true },
+          { id: 'footer-wallet', label: 'Wallet', url: 'wallet', isPublished: true },
+          { id: 'footer-p2p', label: 'P2P Escrow', url: 'p2p', isPublished: true },
+          { id: 'footer-swap', label: 'DEX Swap', url: 'swap', isPublished: true },
+        ],
+      },
+      {
+        id: 'footer-company',
+        title: 'Company',
+        isPublished: true,
+        links: [
+          { id: 'footer-news', label: 'News', url: 'news', isPublished: true },
+          { id: 'footer-explorer', label: 'Explorer', url: 'explorer', isPublished: true },
+        ],
+      },
+    ],
+    socialLinks: [
+      { id: 'social-x', label: 'X (Twitter)', url: 'https://x.com/', icon: 'twitter', isPublished: true, openInNewTab: true },
+      { id: 'social-telegram', label: 'Telegram', url: 'https://t.me/', icon: 'telegram', isPublished: true, openInNewTab: true },
+    ],
+    footerNote: '© 2026 Dcoine. All rights reserved.',
+  };
+
+  public static getSiteBranding(): SiteBranding {
+    const stored = this.getItem<Partial<SiteBranding>>('site_branding', {});
+    return { ...this.DEFAULT_SITE_BRANDING, ...(stored || {}) };
+  }
+
+  public static saveSiteBranding(branding: SiteBranding): void {
+    this.setItem('site_branding', branding);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('dcoine_branding_bus');
+        bc.postMessage({ type: 'BRANDING_UPDATED', payload: branding });
+        setTimeout(() => bc.close(), 100);
+      }
+    } catch {}
+  }
+
+  public static getSiteChrome(): SiteChromeSettings {
+    const stored = this.getItem<Partial<SiteChromeSettings>>('site_chrome', {});
+    return { ...this.DEFAULT_SITE_CHROME, ...(stored || {}) };
+  }
+
+  public static saveSiteChrome(chrome: SiteChromeSettings): void {
+    this.setItem('site_chrome', chrome);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('dcoine_chrome_bus');
+        bc.postMessage({ type: 'CHROME_UPDATED', payload: chrome });
+        setTimeout(() => bc.close(), 100);
+      }
+    } catch {}
+  }
+
+  /** Generate a stable id for a CMS-managed link / section. */
+  public static newChromeId(prefix = 'item'): string {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  public static newSiteLink(label = ''): SiteNavLink {
+    return {
+      id: this.newChromeId('link'),
+      label,
+      url: '',
+      icon: 'globe',
+      isPublished: true,
+      openInNewTab: false,
+    };
   }
 
   private static DEFAULT_FAQS: FAQItem[] = [
