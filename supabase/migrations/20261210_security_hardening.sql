@@ -160,6 +160,11 @@ drop policy if exists "Admins update merchant applications" on public.merchant_a
 create policy "Admins update merchant applications" on public.merchant_applications for update
     using (public.is_admin()) with check (public.is_admin());
 
+-- Admins need to set an account's starting balance from the user panel.
+drop policy if exists "Admins manage all balances" on public.user_balances;
+create policy "Admins manage all balances" on public.user_balances for all
+    using (public.is_admin()) with check (public.is_admin());
+
 -- ------------------------------------------------------------------------------
 -- 3. KYC: submit + read own, never self-approve
 -- ------------------------------------------------------------------------------

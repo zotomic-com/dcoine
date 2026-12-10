@@ -28,7 +28,7 @@ const ms = (v: unknown): number => {
   return Number.isFinite(n) ? n : Date.now();
 };
 
-export function rowToAdminProfile(row: ProfileRow): UserProfile {
+export function rowToAdminProfile(row: ProfileRow, dcoinBalance = 0): UserProfile {
   const merchant = Boolean(row.is_merchant);
   return {
     id: String(row.id),
@@ -62,7 +62,7 @@ export function rowToAdminProfile(row: ProfileRow): UserProfile {
     createdAt: ms(row.created_at),
     lockedMinedBalance: num(row.locked_mined_balance),
     status: row.account_status && row.account_status !== 'active' ? 'suspended' : 'active',
-    walletBalance: num(row.locked_mined_balance),
+    walletBalance: num(dcoinBalance),
   };
 }
 
@@ -78,13 +78,20 @@ export const AdminService = {
   async listProfiles(): Promise<UserProfile[] | null> {
     if (!supabase) return null;
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(2000);
-      if (error || !data) return null;
-      return (data as ProfileRow[]).map(rowToAdminProfile);
+      const [profileRes, balanceRes] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(2000),
+        supabase.from('user_balances').select('user_id,balance').eq('token_id', 'dcoin'),
+      ]);
+      if (profileRes.error || !profileRes.data) return null;
+
+      const dcoinByUser = new Map<string, number>();
+      for (const row of (balanceRes.data || []) as Array<{ user_id: string; balance: unknown }>) {
+        dcoinByUser.set(String(row.user_id), num(row.balance));
+      }
+
+      return (profileRes.data as ProfileRow[]).map((row) =>
+        rowToAdminProfile(row, dcoinByUser.get(String(row.id)) ?? 0)
+      );
     } catch {
       return null;
     }
@@ -170,14 +177,33 @@ export const AdminService = {
       patch.is_merchant = true;
       patch.merchant_status = 'approved';
     }
-    if (input.walletBalance && input.walletBalance > 0) {
-      patch.locked_mined_balance = input.walletBalance;
-    }
 
     if (Object.keys(patch).length > 0) {
       const { error: patchError } = await supabase.from('profiles').update(patch).eq('id', id);
       if (patchError) {
         return { ok: true, id, error: `Account created, but extra fields failed: ${patchError.message}` };
+      }
+    }
+
+    // The signup trigger credits the 10 DC welcome bonus. Apply the starting
+    // balance chosen by the admin to the platform ledger as well.
+    if (input.walletBalance && input.walletBalance > 0) {
+      const { error: balanceError } = await supabase.from('user_balances').upsert(
+        {
+          user_id: id,
+          token_id: 'dcoin',
+          balance: input.walletBalance,
+          locked_balance: 0,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,token_id' }
+      );
+      if (balanceError) {
+        return {
+          ok: true,
+          id,
+          error: `Account created, but the starting balance failed: ${balanceError.message}`,
+        };
       }
     }
 
@@ -201,12 +227,29 @@ export const AdminService = {
       account_status: user.status === 'suspended' ? 'suspended' : 'active',
       is_merchant: Boolean(user.isMerchant),
       merchant_status: user.isMerchant ? 'approved' : user.merchantStatus || 'none',
-      locked_mined_balance: Number(user.walletBalance ?? user.lockedMinedBalance ?? 0) || 0,
+      locked_mined_balance: Number(user.lockedMinedBalance) || 0,
       updated_at: new Date().toISOString(),
     };
     try {
       const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
       if (error) return { ok: false, error: error.message };
+
+      if (user.walletBalance !== undefined && Number.isFinite(Number(user.walletBalance))) {
+        const { error: balanceError } = await supabase.from('user_balances').upsert(
+          {
+            user_id: user.id,
+            token_id: 'dcoin',
+            balance: Number(user.walletBalance) || 0,
+            locked_balance: 0,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,token_id' }
+        );
+        if (balanceError) {
+          return { ok: false, error: `Profile saved, but balance failed: ${balanceError.message}` };
+        }
+      }
+
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : 'Unknown error' };
