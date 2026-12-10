@@ -363,7 +363,11 @@ export const ServerSync = {
         },
         created_at: toIso(tx.timestamp) || new Date().toISOString(),
       }));
-      await supabase!.from('transactions').upsert(rows, { onConflict: 'id' });
+      await supabase!.from('transactions').upsert(rows, {
+        onConflict: 'id',
+        // The browser ledger is append-only: existing rows are never rewritten.
+        ignoreDuplicates: true,
+      });
     } catch {}
   },
 
@@ -403,7 +407,7 @@ export const ServerSync = {
           status: trade.status || 'completed',
           created_at: toIso(trade.createdAt) || new Date().toISOString(),
         },
-        { onConflict: 'id' }
+        { onConflict: 'id', ignoreDuplicates: true }
       );
     } catch {}
   },

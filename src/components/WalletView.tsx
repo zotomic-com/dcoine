@@ -55,6 +55,7 @@ import { Web3WalletService, PROVIDER_DOWNLOAD_URLS, buildWalletDeepLink, isMobil
 import { QRScannerModal } from './QRScannerModal';
 import { WalletPasswordModal } from './WalletPasswordModal';
 import { CoinIcon } from './CoinIcon';
+import { getDcoinBalance, isDcoinToken } from '../services/balances';
 import { resolveTokenIcon } from '../services/tokenIcons';
 import { friendlyError } from '../utils/friendlyError';
 
@@ -448,7 +449,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   // The real on-chain balance is the primary balance whenever it is available;
   // the platform ledger is only a fallback until the first scan completes.
+  const currentProfile = StorageService.getUser();
   const effectiveBalance = (token: TokenItem): number => {
+    // DCOIN is a platform asset: it is never read from an external chain, and
+    // it stays visible even when an imported wallet is selected.
+    if (isDcoinToken(token)) return Number(token.balance) || 0;
     const chainBalance = onChainBalances[token.id];
     if (chainBalance !== undefined) return chainBalance;
     // External wallets never fall back to the platform ledger: until their
@@ -456,9 +461,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return activeWallet.isExternal ? 0 : token.balance;
   };
 
+  const dcoinHolding = getDcoinBalance(tokens, currentProfile);
   const totalBalanceUsd = tokens.reduce((sum, token) => sum + effectiveBalance(token) * token.priceUsd, 0);
-  const dcoinToken = tokens.find((t) => t.id === 'dcoin');
-  const dcoinBalance = dcoinToken?.balance || 0;
+  const dcoinBalance = dcoinHolding.total;
   const nonDcTokens = tokens.filter((t) => t.id !== 'dcoin' && effectiveBalance(t) > 0);
 
   // Show every coin that was added to the wallet, including zero balances.
@@ -484,7 +489,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
         continue;
       }
       // External wallets only show DCOIN when they actually hold some.
-      if (variants[0].symbol.toUpperCase() === 'DCOIN' && activeWallet.isExternal) continue;
       rows.push(variants.find((token) => token.network === activeNetwork.id) || variants[0]);
     }
 
@@ -544,7 +548,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // Available balance shown in the withdrawal/chain section (locked mined DC excluded).
   const withdrawVariants = tokens.filter((t) => t.symbol === selectedWithdrawToken);
   const withdrawLocked =
-    selectedWithdrawToken === 'DCOIN' ? withdrawToken?.lockedBalance || 0 : 0;
+    selectedWithdrawToken === 'DCOIN'
+      ? withdrawVariants.reduce((sum, t) => sum + (Number(t.lockedBalance) || 0), 0)
+      : 0;
   const withdrawAvailable = Math.max(
     0,
     withdrawVariants.reduce((sum, t) => sum + effectiveBalance(t), 0) - withdrawLocked
@@ -1847,6 +1853,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <p className="text-[11px] text-slate-500 mt-1">
                 {visibleTokens.length} {visibleTokens.length === 1 ? 'asset' : 'assets'} detected on this wallet
               </p>
+              <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
+                <Coins className="w-3 h-3" />
+                Platform DCOIN: {dcoinBalance.toFixed(2)} DC
+                {dcoinHolding.locked > 0 ? ` (${dcoinHolding.locked.toFixed(2)} mined locked)` : ''}
+              </p>
             </>
           ) : (
             <>
@@ -1862,10 +1873,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   </span>
                 )}
               </div>
-              {(dcoinToken?.lockedBalance || 0) > 0 && (
+              {dcoinHolding.locked > 0 && (
                 <p className="text-xs text-amber-300 mt-1 flex items-center gap-1">
                   <Lock className="w-3 h-3" />
-                  {(dcoinToken?.lockedBalance || 0).toFixed(2)} DC Mined Locked in native wallet
+                  {dcoinHolding.locked.toFixed(2)} DC Mined Locked in native wallet
                 </p>
               )}
             </>
@@ -2965,6 +2976,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <div className="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/25 text-[11px] text-teal-300">
                   USDT withdrawal is available on {withdrawTokenChains.map((n) => n.name).join(', ')}.
                   Confirm the destination address matches the selected network.
+                </div>
+              )}
+
+              {selectedWithdrawToken === 'DCOIN' && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 leading-relaxed">
+                  {withdrawLocked > 0
+                    ? `${withdrawLocked.toFixed(2)} DC of mined balance is locked in the native vault and cannot be withdrawn yet.`
+                    : 'Mined DC stays locked in the native vault until a withdrawal policy is enabled.'}
                 </div>
               )}
 

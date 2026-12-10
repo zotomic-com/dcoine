@@ -128,6 +128,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
   const walletHoldingOf = (token?: TokenItem | null): number => {
     if (!token) return 0;
+    // DCOIN is a platform asset; it is not read from an external chain and it
+    // remains tradable even when an imported wallet is selected.
+    if (token.symbol.toUpperCase() === 'DCOIN') return Number(token.balance) || 0;
     const chainBalance = onChainBalances[token.id];
     if (chainBalance !== undefined) return chainBalance;
     // External wallets never fall back to the platform ledger.
@@ -160,11 +163,13 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [tradeChatMessage, setTradeChatMessage] = useState('');
   const [escrowTimeLeft, setEscrowTimeLeft] = useState(900); // 15 mins in sec
 
-  // Create / Edit Ad Order Modal - initialized with a tradable token (DC excluded)
-  const adTokenPool = tokens.filter((t) => t.id !== 'dcoin');
+  // Create / Edit Ad Order Modal — every wallet asset is tradable, including
+  // platform DCOIN (P2P is where users set its price).
+  const adTokenPool = tokens;
   const defaultToken =
     adTokenPool.find((t) => t.symbol === 'USDT' && t.network === 'bsc') ||
-    adTokenPool.find((t) => spotBalanceOf(t) > 0) ||
+    adTokenPool.find((t) => t.symbol !== 'DCOIN' && spotBalanceOf(t) > 0) ||
+    adTokenPool.find((t) => t.symbol !== 'DCOIN') ||
     adTokenPool[0] ||
     tokens[0];
   const defaultTokenSymbol = defaultToken?.symbol || 'USDT';
@@ -1776,7 +1781,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
             {/* Action Bar & Message Input */}
             <div className="p-3 bg-slate-950 border-t border-slate-800 space-y-2">
-              {activeTrade.status === 'waiting_payment' && (
+              {activeTrade.status === 'waiting_payment' && activeTrade.buyerId === user.id && (
                 <button
                   onClick={handleMarkPaymentDone}
                   className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
@@ -1785,24 +1790,32 @@ export const P2PView: React.FC<P2PViewProps> = ({
                 </button>
               )}
 
+              {activeTrade.status === 'waiting_payment' && activeTrade.sellerId === user.id && (
+                <div className="p-2.5 rounded-xl bg-slate-800/60 text-slate-300 border border-slate-700 text-xs text-center">
+                  Waiting for the buyer to send {activeTrade.fiatAmount} {activeTrade.fiatCurrency}.
+                </div>
+              )}
+
               {activeTrade.status === 'paid_escrow_locked' && (
                 <div className="space-y-2">
                   <div className="p-2 rounded-xl bg-blue-500/10 text-blue-300 border border-blue-500/20 text-xs flex items-center justify-between">
                     <span>Payment notified. Awaiting seller release.</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        requireWalletAuth(
-                          'Confirm your wallet password to release escrow to the buyer.',
-                          () => handleSellerRelease(activeTrade)
-                        )
-                      }
-                      className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
-                    >
-                      Verify &amp; Release Crypto
-                    </button>
+                    {activeTrade.sellerId === user.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requireWalletAuth(
+                            'Confirm your wallet password to release escrow to the buyer.',
+                            () => handleSellerRelease(activeTrade)
+                          )
+                        }
+                        className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md transition"
+                      >
+                        Verify &amp; Release Crypto
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleDisputeTrade('Seller has not released after payment.')}

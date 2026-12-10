@@ -28,6 +28,7 @@ import {
 import { TokenItem, P2POrder, TransactionRecord, UserProfile, RevenueRecord } from '../types';
 import { StorageService } from '../services/storage';
 import { UserSession } from '../services/userSession';
+import { AdminService } from '../services/adminService';
 
 // Modular Tab Views
 import { AdminDashboardTab } from './admin/AdminDashboardTab';
@@ -124,6 +125,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
     timestamp: number;
   } | null>(null);
 
+  /**
+   * The profile table is the source of truth. The local registry is only a
+   * cache/fallback, so the admin list is refreshed from Supabase whenever the
+   * panel opens and after every mutation.
+   */
+  const refreshUsers = async () => {
+    try {
+      const remote = await AdminService.listProfiles();
+      if (remote && remote.length > 0) {
+        setUsers(remote);
+        StorageService.saveUsersRegistry(remote);
+        return;
+      }
+    } catch {}
+    setUsers(StorageService.getUsersRegistry());
+  };
+
+  useEffect(() => {
+    void refreshUsers();
+  }, []);
+
   useEffect(() => {
     let adminEventsBus: BroadcastChannel | null = null;
     try {
@@ -132,7 +154,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         adminEventsBus.onmessage = (event) => {
           if (event.data?.type === 'NEW_USER_REGISTERED') {
             setNewRegistrationToast(event.data.payload);
-            setUsers(StorageService.getUsersRegistry());
+            void refreshUsers();
           }
         };
       }
@@ -143,6 +165,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         setUsers(StorageService.getUsersRegistry());
       }
     };
+
     window.addEventListener('storage', handleStorageUpdate);
 
     return () => {
@@ -205,14 +228,38 @@ export const AdminView: React.FC<AdminViewProps> = ({
   };
 
   // Handlers for user mutations
-  const handleAddUser = (user: UserProfile) => {
-    StorageService.addUser(user);
-    setUsers(StorageService.getUsersRegistry());
+  const handleAddUser = async (user: UserProfile): Promise<{ ok: boolean; error?: string }> => {
+    const result = await AdminService.createUser({
+      username: user.username,
+      email: user.email,
+      password: user.password || '',
+      role: user.role,
+      country: user.country,
+      kycStatus: user.kycStatus,
+      status: user.status,
+      walletBalance: Number(user.walletBalance) || 0,
+    });
+
+    if (!result.ok) return result;
+
+    // Mirror into the local registry for legacy views, then trust the server.
+    try {
+      StorageService.addUser(user);
+    } catch {}
+    await refreshUsers();
+    return result;
   };
 
   const handleUpdateUser = (user: UserProfile) => {
     StorageService.updateUser(user);
     setUsers(StorageService.getUsersRegistry());
+    void AdminService.updateProfile(user).then((result) => {
+      if (!result.ok) {
+        console.warn('[admin] profile update rejected:', result.error);
+        return;
+      }
+      void refreshUsers();
+    });
   };
 
   const handleDeleteUser = async (userId: string) => {
@@ -221,7 +268,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       alert('Unable to delete this user. Please try again.');
       return;
     }
-    setUsers(StorageService.getUsersRegistry());
+    await refreshUsers();
   };
 
   // Handlers for P2P ad mutations

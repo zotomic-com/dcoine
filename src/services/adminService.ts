@@ -1,0 +1,215 @@
+import { createClient } from '@supabase/supabase-js';
+import { UserProfile } from '../types';
+import { supabase } from './supabaseClient';
+
+const SUPABASE_URL = (import.meta as any).env?.VITE_SUPABASE_URL as string | undefined;
+const SUPABASE_KEY = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+type ProfileRow = Record<string, any>;
+
+export interface CreateUserInput {
+  username: string;
+  email: string;
+  password: string;
+  role: UserProfile['role'];
+  country?: string;
+  kycStatus: UserProfile['kycStatus'];
+  status?: 'active' | 'suspended';
+  walletBalance?: number;
+}
+
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+const ms = (v: unknown): number => {
+  const n = v ? Date.parse(String(v)) : NaN;
+  return Number.isFinite(n) ? n : Date.now();
+};
+
+export function rowToAdminProfile(row: ProfileRow): UserProfile {
+  const merchant = Boolean(row.is_merchant);
+  return {
+    id: String(row.id),
+    username: String(row.username || ''),
+    email: String(row.email || ''),
+    referralCode: String(row.referral_code || ''),
+    referredBy: row.referred_by || undefined,
+    role: (row.role === 'admin' || row.role === 'merchant' ? row.role : 'user') as UserProfile['role'],
+    twoFactorEnabled: Boolean(row.two_factor_enabled),
+    twoFactorSecret: row.two_factor_secret || undefined,
+    isMerchant: merchant,
+    merchantSecurityPledge: num(row.merchant_security_pledge),
+    merchantStatus:
+      row.merchant_status === 'pending' ||
+      row.merchant_status === 'approved' ||
+      row.merchant_status === 'rejected'
+        ? row.merchant_status
+        : merchant
+        ? 'approved'
+        : 'none',
+    merchantApplicationId: row.merchant_application_id || undefined,
+    kycStatus:
+      row.kyc_status === 'pending' ||
+      row.kyc_status === 'verified' ||
+      row.kyc_status === 'rejected'
+        ? row.kyc_status
+        : 'unverified',
+    avatarUrl: String(row.avatar_url || ''),
+    country: row.country || undefined,
+    preferredCurrency: row.preferred_currency || undefined,
+    createdAt: ms(row.created_at),
+    lockedMinedBalance: num(row.locked_mined_balance),
+    status: row.account_status && row.account_status !== 'active' ? 'suspended' : 'active',
+    walletBalance: num(row.locked_mined_balance),
+  };
+}
+
+/**
+ * Admin user management backed by Supabase instead of the local registry.
+ *
+ * - Listing/updating goes through the admin's own session (RLS `is_admin()`).
+ * - Creating an account uses a throwaway Supabase client so the admin is not
+ *   signed out. The `handle_new_auth_user` trigger builds the profile, wallet,
+ *   mining session and 10 DC bonus; we then apply the admin-chosen fields.
+ */
+export const AdminService = {
+  async listProfiles(): Promise<UserProfile[] | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(2000);
+      if (error || !data) return null;
+      return (data as ProfileRow[]).map(rowToAdminProfile);
+    } catch {
+      return null;
+    }
+  },
+
+  async createUser(input: CreateUserInput): Promise<{ ok: boolean; error?: string; id?: string }> {
+    if (!supabase || !SUPABASE_URL || !SUPABASE_KEY) {
+      return { ok: false, error: 'Supabase is not configured for this deployment.' };
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const username = input.username.trim();
+
+    try {
+      const { data: existing } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('email', email)
+        .maybeSingle();
+      if (existing) {
+        return { ok: false, error: 'A user with this email already exists.' };
+      }
+    } catch {}
+
+    // Separate client: signUp must not touch the admin's session.
+    const throwaway = createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, storageKey: 'dcoine_admin_create' },
+    });
+
+    const { data, error } = await throwaway.auth.signUp({
+      email,
+      password: input.password,
+      options: {
+        data: {
+          username,
+          referral_code: `DCOIN-${username.substring(0, 4).toUpperCase()}`,
+        },
+      },
+    });
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    const id = data.user?.id;
+    if (!id) {
+      return {
+        ok: false,
+        error:
+          'Supabase accepted the request but returned no user id. Check the Auth settings (email confirmation / signup disabled).',
+      };
+    }
+
+    // The trigger creates the profile asynchronously in the same transaction,
+    // so a short retry loop is enough.
+    let created = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const { data: row } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('id', id)
+        .maybeSingle();
+      if (row) {
+        created = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
+    if (!created) {
+      return {
+        ok: false,
+        error:
+          'The auth account was created, but its profile row is missing. Check the on_auth_user_created trigger.',
+      };
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (input.role !== 'user') patch.role = input.role;
+    if (input.kycStatus !== 'unverified') patch.kyc_status = input.kycStatus;
+    if (input.country) patch.country = input.country;
+    if (input.status === 'suspended') patch.account_status = 'suspended';
+    if (input.role === 'merchant') {
+      patch.is_merchant = true;
+      patch.merchant_status = 'approved';
+    }
+    if (input.walletBalance && input.walletBalance > 0) {
+      patch.locked_mined_balance = input.walletBalance;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const { error: patchError } = await supabase.from('profiles').update(patch).eq('id', id);
+      if (patchError) {
+        return { ok: true, id, error: `Account created, but extra fields failed: ${patchError.message}` };
+      }
+    }
+
+    return {
+      ok: true,
+      id,
+      error: data.session
+        ? undefined
+        : 'Account created. The user must confirm their email before the first login.',
+    };
+  },
+
+  async updateProfile(user: UserProfile): Promise<{ ok: boolean; error?: string }> {
+    if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+    const patch: Record<string, unknown> = {
+      username: user.username,
+      role: user.role,
+      kyc_status: user.kycStatus,
+      country: user.country || null,
+      preferred_currency: user.preferredCurrency || 'USD',
+      account_status: user.status === 'suspended' ? 'suspended' : 'active',
+      is_merchant: Boolean(user.isMerchant),
+      merchant_status: user.isMerchant ? 'approved' : user.merchantStatus || 'none',
+      locked_mined_balance: Number(user.walletBalance ?? user.lockedMinedBalance ?? 0) || 0,
+      updated_at: new Date().toISOString(),
+    };
+    try {
+      const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : 'Unknown error' };
+    }
+  },
+};

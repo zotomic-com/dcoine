@@ -26,7 +26,7 @@ import { ServerSync } from '../../services/serverSync';
 interface AdminUsersTabProps {
   users: UserProfile[];
   initialFilter?: string;
-  onAddUser: (user: UserProfile) => void;
+  onAddUser: (user: UserProfile) => Promise<{ ok: boolean; error?: string }>;
   onUpdateUser: (user: UserProfile) => void;
   onDeleteUser: (userId: string) => void;
 }
@@ -45,6 +45,8 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creatingUser, setCreatingUser] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [kycApplications, setKycApplications] = useState<KycApplication[]>(() =>
     StorageService.getKycApplications()
@@ -147,9 +149,15 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     }
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUserForm.username.trim() || !newUserForm.email.trim() || !newUserForm.password.trim()) return;
+    if (creatingUser) return;
+    if (!newUserForm.username.trim() || !newUserForm.email.trim() || !newUserForm.password.trim()) {
+      setCreateError('Username, email and password are required.');
+      return;
+    }
+    setCreateError(null);
+    setCreatingUser(true);
 
     const user: UserProfile = {
       id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -174,19 +182,31 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       preferredCurrency: 'USD',
     };
 
-    onAddUser(user);
-    setIsAddModalOpen(false);
-    setNewUserForm({
-      username: '',
-      email: '',
-      phone: '',
-      password: '',
-      role: 'user',
-      country: 'United States',
-      walletBalance: 1000,
-      kycStatus: 'verified',
-      status: 'active',
-    });
+    try {
+      const result = await onAddUser(user);
+      if (!result.ok) {
+        setCreateError(result.error || 'Could not create the user.');
+        return;
+      }
+      if (result.error) {
+        // The account exists; the note (e.g. "must confirm email") is advisory.
+        alert(result.error);
+      }
+      setIsAddModalOpen(false);
+      setNewUserForm({
+        username: '',
+        email: '',
+        phone: '',
+        password: '',
+        role: 'user',
+        country: 'United States',
+        walletBalance: 1000,
+        kycStatus: 'verified',
+        status: 'active',
+      });
+    } finally {
+      setCreatingUser(false);
+    }
   };
 
   const handleSaveEditUser = (e: React.FormEvent) => {
@@ -211,7 +231,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={() => {
+            setCreateError(null);
+            setIsAddModalOpen(true);
+          }}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs transition shadow-lg shadow-blue-600/25"
         >
           <UserPlus className="w-4 h-4" />
@@ -695,19 +718,29 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 </div>
               </div>
 
+              {createError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] leading-relaxed">
+                  {createError}
+                </div>
+              )}
+
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setCreateError(null);
+                    setIsAddModalOpen(false);
+                  }}
                   className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg shadow-lg shadow-blue-600/25"
+                  disabled={creatingUser}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-lg shadow-lg shadow-blue-600/25"
                 >
-                  Create User Account
+                  {creatingUser ? 'Creating…' : 'Create User Account'}
                 </button>
               </div>
             </form>
