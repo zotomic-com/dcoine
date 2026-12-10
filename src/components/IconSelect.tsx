@@ -71,7 +71,7 @@ export const IconSelect: React.FC<IconSelectProps> = ({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between gap-2 text-left focus:outline-none ${className}`}
+        className={`flex items-center justify-between gap-2 text-left focus:outline-none ${className}`}
       >
         <span className="flex min-w-0 items-center gap-2">
           {selected?.icon && <span className="shrink-0">{selected.icon}</span>}

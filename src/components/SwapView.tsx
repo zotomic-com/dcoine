@@ -19,6 +19,7 @@ import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
+import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
 import { networkLabel } from '../utils/networks';
 import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
@@ -200,10 +201,21 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const chainHasTokens = (chainId: NetworkId) => availableTokens.some((t) => t.network === chainId);
   const fromChainOptions = allNetworks.filter((n) => chainHasTokens(n.id) || n.id === fromToken?.network);
   const toChainOptions = allNetworks.filter((n) => chainHasTokens(n.id) || n.id === toToken?.network);
-  const fromCoinOptions = availableTokens.filter(
-    (t) => !fromChain || t.network === fromChain
+  const optionsForChain = (list: TokenItem[], selected?: TokenItem): TokenItem[] => {
+    const popular = popularTokens(list);
+    if (selected && list.some((t) => t.id === selected.id) && !popular.some((t) => t.id === selected.id)) {
+      return [selected, ...popular.slice(0, MAX_POPULAR_TOKENS - 1)];
+    }
+    return popular;
+  };
+  const fromCoinOptions = optionsForChain(
+    availableTokens.filter((t) => !fromChain || t.network === fromChain),
+    fromToken
   );
-  const toCoinOptions = availableTokens.filter((t) => !toChain || t.network === toChain);
+  const toCoinOptions = optionsForChain(
+    availableTokens.filter((t) => !toChain || t.network === toChain),
+    toToken
+  );
 
   const parsedFrom = parseFloat(fromAmount) || 0;
 
@@ -321,14 +333,14 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
   const handleFromChainChange = (chainId: NetworkId) => {
     setFromChain(chainId);
-    const next = availableTokens.find((t) => t.network === chainId);
+    const next = popularTokens(availableTokens.filter((t) => t.network === chainId))[0];
     if (next && (!fromToken || fromToken.network !== chainId)) setFromTokenId(next.id);
     setSwapError(null);
   };
 
   const handleToChainChange = (chainId: NetworkId) => {
     setToChain(chainId);
-    const next = availableTokens.find((t) => t.network === chainId);
+    const next = popularTokens(availableTokens.filter((t) => t.network === chainId))[0];
     if (next && (!toToken || toToken.network !== chainId)) setToTokenId(next.id);
     setSwapError(null);
   };
@@ -886,7 +898,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
                   />
                 ),
               }))}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500 min-w-[92px] max-w-[150px]"
+              className="whitespace-nowrap px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500"
             />
           </div>
 
@@ -968,7 +980,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
                   />
                 ),
               }))}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500 min-w-[92px] max-w-[150px]"
+              className="whitespace-nowrap px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold text-white hover:border-slate-600 focus:border-amber-500"
             />
           </div>
 

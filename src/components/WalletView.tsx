@@ -57,7 +57,9 @@ import { QRScannerModal } from './QRScannerModal';
 import { WalletPasswordModal } from './WalletPasswordModal';
 import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
+import { AddressQr } from './AddressQr';
 import { networkLabel } from '../utils/networks';
+import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
 import { getDcoinBalance, isDcoinToken } from '../services/balances';
 import { resolveTokenIcon } from '../services/tokenIcons';
 import { friendlyError } from '../utils/friendlyError';
@@ -506,14 +508,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return rows.sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
   })();
 
-  /** Unique coin symbols so USDT variants on several chains appear once. */
-  const coinSymbols = Array.from(new Set(tokens.map((t) => t.symbol)));
-  const coinOptions = coinSymbols.map((symbol) => {
-    const variants = tokens.filter((t) => t.symbol === symbol);
-    const preferred = variants.find((t) => t.id === 'dcoin' || t.id === 'usdt') || variants[0];
-    return preferred || tokens[0];
-  }).filter(Boolean);
-
   const chainsForSymbol = (symbol: string): BlockchainNetwork[] => {
     const tokenChains = tokens
       .filter((t) => t.symbol.toUpperCase() === symbol.toUpperCase())
@@ -527,41 +521,86 @@ export const WalletView: React.FC<WalletViewProps> = ({
     tokens.find((t) => t.symbol === symbol && t.network === chainId) ||
     tokens.find((t) => t.symbol === symbol);
 
+  /** Every chain that actually lists at least one token. */
+  const chainOptionsForTokens = (): BlockchainNetwork[] => {
+    const ids = new Set(tokens.map((t) => t.network));
+    return allNetworks.filter((n) => ids.has(n.id));
+  };
+
+  /**
+   * Coins offered after a chain is selected: most popular first (USDT, native
+   * assets, majors) with the currently selected coin kept visible even if it
+   * falls outside the popular cut-off.
+   */
+  const popularOptionsForChain = (chainId: NetworkId, selectedSymbol?: string): TokenItem[] => {
+    const list = tokens.filter((t) => t.network === chainId);
+    const popular = popularTokens(list);
+    const selected = selectedSymbol
+      ? list.find((t) => t.symbol.toUpperCase() === selectedSymbol.toUpperCase())
+      : undefined;
+    if (selected && !popular.some((t) => t.id === selected.id)) {
+      return [selected, ...popular.slice(0, MAX_POPULAR_TOKENS - 1)];
+    }
+    return popular;
+  };
+
   /** Spendable balance for a coin symbol, using the real on-chain balance when known. */
   const availableForSymbol = (symbol: string): number =>
     tokens
       .filter((t) => t.symbol.toUpperCase() === symbol.toUpperCase())
       .reduce((sum, t) => sum + effectiveBalance(t), 0);
 
-  const depositTokenChains = chainsForSymbol(depositCoin);
   const depositNetwork =
-    depositTokenChains.find((n) => n.id === depositChain) ||
-    depositTokenChains[0] ||
-    allNetworks[0];
+    allNetworks.find((n) => n.id === depositChain) || allNetworks[0];
+  const depositChainTokens = popularOptionsForChain(depositNetwork.id, depositCoin);
   const depositToken =
-    tokenForSymbolOnChain(depositCoin, depositNetwork.id) || tokens[0];
+    depositChainTokens.find((t) => t.symbol.toUpperCase() === depositCoin.toUpperCase()) ||
+    depositChainTokens[0] ||
+    tokens[0];
+  const depositTokenChains = chainsForSymbol(depositToken?.symbol || depositCoin);
   const depositAddress = activeWallet
     ? walletAddressForNetwork(activeWallet, depositNetwork)
     : '';
 
-  const withdrawTokenChains = chainsForSymbol(selectedWithdrawToken);
   const withdrawNetwork =
-    withdrawTokenChains.find((n) => n.id === withdrawChain) ||
-    withdrawTokenChains[0] ||
-    allNetworks[0];
+    allNetworks.find((n) => n.id === withdrawChain) || allNetworks[0];
+  const withdrawChainTokens = popularOptionsForChain(withdrawNetwork.id, selectedWithdrawToken);
   const withdrawToken =
-    tokenForSymbolOnChain(selectedWithdrawToken, withdrawNetwork.id) || tokens[0];
+    withdrawChainTokens.find((t) => t.symbol.toUpperCase() === selectedWithdrawToken.toUpperCase()) ||
+    withdrawChainTokens[0] ||
+    tokens[0];
+  const withdrawSymbol = withdrawToken?.symbol || selectedWithdrawToken;
+  const withdrawTokenChains = chainsForSymbol(withdrawSymbol);
 
   // Available balance shown in the withdrawal/chain section (locked mined DC excluded).
-  const withdrawVariants = tokens.filter((t) => t.symbol === selectedWithdrawToken);
+  const withdrawVariants = tokens.filter((t) => t.symbol === withdrawSymbol);
   const withdrawLocked =
-    selectedWithdrawToken === 'DCOIN'
+    withdrawSymbol === 'DCOIN'
       ? withdrawVariants.reduce((sum, t) => sum + (Number(t.lockedBalance) || 0), 0)
       : 0;
   const withdrawAvailable = Math.max(
     0,
     withdrawVariants.reduce((sum, t) => sum + effectiveBalance(t), 0) - withdrawLocked
   );
+
+  /** Pick the most popular coin when the user switches the deposit chain. */
+  const handleDepositChainChange = (next: NetworkId) => {
+    setDepositChain(next);
+    setDepositError(null);
+    const list = popularOptionsForChain(next);
+    if (!list.some((t) => t.symbol.toUpperCase() === depositCoin.toUpperCase())) {
+      setDepositCoin(list[0]?.symbol || 'DCOIN');
+    }
+  };
+
+  /** Pick the most popular coin when the user switches the withdrawal chain. */
+  const handleWithdrawChainChange = (next: NetworkId) => {
+    setWithdrawChain(next);
+    const list = popularOptionsForChain(next);
+    if (!list.some((t) => t.symbol.toUpperCase() === selectedWithdrawToken.toUpperCase())) {
+      setSelectedWithdrawToken(list[0]?.symbol || 'DCOIN');
+    }
+  };
 
   // Every wallet supports every chain: make sure it has an address for each family.
   useEffect(() => {
@@ -2681,7 +2720,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">Deposit Crypto</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Choose coin, chain and the standard exchange fields.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Choose chain, coin and the standard exchange fields.</p>
               </div>
               <button
                 onClick={() => {
@@ -2754,37 +2793,41 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <form onSubmit={handleDepositSubmit} className="space-y-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
-                    <select
-                      value={depositCoin}
-                      onChange={(e) => {
-                        const symbol = e.target.value;
-                        setDepositCoin(symbol);
-                        const chains = chainsForSymbol(symbol);
-                        setDepositChain(chains[0]?.id || 'dcoine');
-                      }}
-                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-                    >
-                      {coinOptions.map((t) => (
-                        <option key={t.id} value={t.symbol}>
-                          {t.symbol} — {t.name}
-                        </option>
-                      ))}
-                    </select>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
+                    <IconSelect
+                      ariaLabel="Select deposit network"
+                      value={depositNetwork.id}
+                      onChange={(next) => handleDepositChainChange(next as NetworkId)}
+                      options={chainOptionsForTokens().map((n) => ({
+                        value: n.id,
+                        label: networkLabel(n),
+                      }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                    />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
-                    <select
-                      value={depositNetwork.id}
-                      onChange={(e) => setDepositChain(e.target.value as NetworkId)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-                    >
-                      {depositTokenChains.map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.name} ({n.symbol})
-                        </option>
-                      ))}
-                    </select>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
+                    <IconSelect
+                      ariaLabel="Select deposit coin"
+                      value={depositToken?.symbol || depositCoin}
+                      onChange={(symbol) => setDepositCoin(symbol)}
+                      options={depositChainTokens.map((t) => ({
+                        value: t.symbol,
+                        label: t.symbol,
+                        hint: effectiveBalance(t).toFixed(4),
+                        icon: (
+                          <CoinIcon
+                            symbol={t.symbol}
+                            network={t.network}
+                            iconUrl={t.iconUrl}
+                            contractAddress={t.contractAddress}
+                            className="h-6 w-6 rounded-full object-contain"
+                            fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                          />
+                        ),
+                      }))}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                    />
                   </div>
                 </div>
 
@@ -2802,31 +2845,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 )}
 
                 {/* QR Code Container */}
-                <div className="flex justify-center">
-                  <div className="p-4 bg-white rounded-2xl inline-block shadow-lg">
-                    <div className="w-40 h-40 flex flex-col items-center justify-center relative">
-                      <div className="grid grid-cols-6 gap-1 w-32 h-32 p-1">
-                        {Array.from({ length: 36 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`rounded-xs ${
-                              i % 2 === 0 || i % 7 === 0 || i < 8 || i > 28 ? 'bg-slate-950' : 'bg-transparent'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                      <img
-                        src={
+                {depositAddress ? (
+                  <div className="flex justify-center">
+                    <div className="p-3 bg-white rounded-2xl inline-block shadow-lg">
+                      <AddressQr
+                        value={depositAddress}
+                        iconUrl={
                           depositToken
-                            ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || '/logo.png?v=2'
-                            : depositNetwork.iconUrl || '/logo.png?v=2'
+                            ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || undefined
+                            : depositNetwork.iconUrl || undefined
                         }
-                        alt={depositToken?.symbol || 'Coin'}
-                        className="absolute w-8 h-8 rounded-full bg-white p-0.5 shadow-md object-contain"
+                        alt={`${depositNetwork.name} ${depositToken?.symbol || ''} deposit address`}
                       />
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-center text-[11px] text-slate-500">
+                    Add or generate a receiving address to show the deposit QR code.
+                  </div>
+                )}
 
                 <div>
                   <span className="text-[11px] text-slate-400 block mb-1">
@@ -2962,7 +2999,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">Withdraw Crypto</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Coin, chain, destination and standard exchange fields.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Chain, coin, destination and standard exchange fields.</p>
               </div>
               <button onClick={() => setShowWithdrawModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -2972,16 +3009,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <form onSubmit={handleWithdrawSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
+                  <IconSelect
+                    ariaLabel="Select withdrawal network"
+                    value={withdrawNetwork.id}
+                    onChange={(next) => handleWithdrawChainChange(next as NetworkId)}
+                    options={chainOptionsForTokens().map((n) => ({
+                      value: n.id,
+                      label: networkLabel(n),
+                    }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
+                </div>
+                <div>
                   <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
                   <IconSelect
                     ariaLabel="Select withdrawal coin"
-                    value={selectedWithdrawToken}
-                    onChange={(symbol) => {
-                      setSelectedWithdrawToken(symbol);
-                      const chains = chainsForSymbol(symbol);
-                      setWithdrawChain(chains[0]?.id || 'dcoine');
-                    }}
-                    options={coinOptions.map((t) => ({
+                    value={withdrawToken?.symbol || selectedWithdrawToken}
+                    onChange={(symbol) => setSelectedWithdrawToken(symbol)}
+                    options={withdrawChainTokens.map((t) => ({
                       value: t.symbol,
                       label: t.symbol,
                       hint: availableForSymbol(t.symbol).toFixed(4),
@@ -2999,19 +3045,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
-                  <IconSelect
-                    ariaLabel="Select withdrawal network"
-                    value={withdrawNetwork.id}
-                    onChange={(next) => setWithdrawChain(next as NetworkId)}
-                    options={withdrawTokenChains.map((n) => ({
-                      value: n.id,
-                      label: networkLabel(n),
-                    }))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-amber-500"
-                  />
-                </div>
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs">
@@ -3023,7 +3056,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     minimumFractionDigits: 0,
                     maximumFractionDigits: 8,
                   })}{' '}
-                  {selectedWithdrawToken}
+                  {withdrawSymbol}
                 </span>
               </div>
 
@@ -3034,7 +3067,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 </div>
               )}
 
-              {selectedWithdrawToken === 'DCOIN' && (
+              {withdrawSymbol === 'DCOIN' && (
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 leading-relaxed">
                   {withdrawLocked > 0
                     ? `${withdrawLocked.toFixed(2)} DC of mined balance is locked in the native vault and cannot be withdrawn yet.`
@@ -3094,7 +3127,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     Max Transferable
                   </button>
                 </div>
-                {selectedWithdrawToken === 'DCOIN' && (
+                {withdrawSymbol === 'DCOIN' && (
                   <div className="mb-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-start gap-2">
                     <Lock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                     <div>

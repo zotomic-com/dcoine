@@ -39,6 +39,10 @@ import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
+import { networkLabel as standardNetworkLabel } from '../utils/networks';
+import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
+import { CoinIcon } from './CoinIcon';
+import { IconSelect } from './IconSelect';
 import { KycVerificationModal } from './KycVerificationModal';
 import { WalletPasswordModal } from './WalletPasswordModal';
 
@@ -211,12 +215,19 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const allNetworks = StorageService.getAllNetworks();
   const networkLabel = (id: NetworkId): string => {
     const n = allNetworks.find((net) => net.id === id);
-    const ticker = shortNetworkName(id);
     if (!n) return id;
-    return ticker ? `${n.name} (${ticker})` : n.name;
+    return standardNetworkLabel(n);
   };
 
-  const transferCoinOptions = p2pTradableTokens.filter((t) => t.network === transferChain);
+  const transferCoinOptions = (() => {
+    const list = p2pTradableTokens.filter((t) => t.network === transferChain);
+    const popular = popularTokens(list);
+    const selected = list.find((t) => t.id === transferTokenId);
+    if (selected && !popular.some((t) => t.id === selected.id)) {
+      return [selected, ...popular.slice(0, MAX_POPULAR_TOKENS - 1)];
+    }
+    return popular;
+  })();
   const transferChainOptions = Array.from(new Set(p2pTradableTokens.map((t) => t.network)))
     .map((id) => ({ id, label: networkLabel(id) }))
     .filter((entry) => Boolean(entry.id));
@@ -1349,37 +1360,46 @@ export const P2PView: React.FC<P2PViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-xs text-slate-400 block mb-1">Chain / Network</label>
-                  <select
+                  <IconSelect
+                    ariaLabel="Select P2P transfer network"
                     value={transferChain}
-                    onChange={(e) => {
-                      const id = e.target.value as NetworkId;
+                    onChange={(next) => {
+                      const id = next as NetworkId;
                       setTransferChain(id);
-                      const first = p2pTradableTokens.find((t) => t.network === id);
+                      const first = popularTokens(p2pTradableTokens.filter((t) => t.network === id))[0];
                       if (first) setTransferTokenId(first.id);
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {transferChainOptions.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={transferChainOptions.map((o) => ({
+                      value: o.id,
+                      label: o.label,
+                    }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
                 </div>
 
                 <div>
                   <label className="text-xs text-slate-400 block mb-1">Select Token</label>
-                  <select
+                  <IconSelect
+                    ariaLabel="Select P2P transfer token"
                     value={transferToken?.id || ''}
-                    onChange={(e) => setTransferTokenId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {transferCoinOptions.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.symbol} — {t.name} (Spot Bal: {spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 })})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => setTransferTokenId(next)}
+                    options={transferCoinOptions.map((t) => ({
+                      value: t.id,
+                      label: t.symbol,
+                      hint: spotBalanceOf(t).toLocaleString('en-US', { maximumFractionDigits: 6 }),
+                      icon: (
+                        <CoinIcon
+                          symbol={t.symbol}
+                          network={t.network}
+                          iconUrl={t.iconUrl}
+                          contractAddress={t.contractAddress}
+                          className="h-6 w-6 rounded-full object-contain"
+                          fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                        />
+                      ),
+                    }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-white hover:border-slate-700 focus:border-amber-500"
+                  />
                 </div>
               </div>
 
