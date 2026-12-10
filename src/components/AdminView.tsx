@@ -250,16 +250,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
     return result;
   };
 
-  const handleUpdateUser = (user: UserProfile) => {
+  const handleUpdateUser = async (
+    user: UserProfile,
+    adminPassword?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await AdminService.updateProfile(user, { adminPassword });
+    if (!result.ok) {
+      console.warn('[admin] profile update rejected:', result.error);
+      return result;
+    }
     StorageService.updateUser(user);
     setUsers(StorageService.getUsersRegistry());
-    void AdminService.updateProfile(user).then((result) => {
-      if (!result.ok) {
-        console.warn('[admin] profile update rejected:', result.error);
-        return;
-      }
-      void refreshUsers();
-    });
+    void refreshUsers();
+    return { ok: true };
   };
 
   const handleDeleteUser = async (userId: string) => {

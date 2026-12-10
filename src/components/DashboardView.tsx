@@ -40,6 +40,7 @@ import { shortenAddress } from '../utils/crypto';
 import { verifyTwoFactorCode, generateTwoFactorSecret } from '../utils/twoFactor';
 import { friendlyError } from '../utils/friendlyError';
 import { TwoFactorQr } from './TwoFactorQr';
+import { CoinIcon } from './CoinIcon';
 import confetti from 'canvas-confetti';
 
 interface DashboardViewProps {
@@ -345,6 +346,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={t.id}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono"
                   >
+                    <CoinIcon
+                      symbol={t.symbol}
+                      network={t.network}
+                      iconUrl={t.iconUrl}
+                      contractAddress={t.contractAddress}
+                      className="w-4 h-4 rounded-full object-contain"
+                      fallbackClassName="w-4 h-4 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[8px] text-amber-400"
+                    />
                     <span className="text-slate-200 font-bold">{t.symbol}</span>
                     <span className="text-slate-400">
                       {t.balance.toLocaleString('en-US', { maximumFractionDigits: 4 })}
@@ -447,9 +456,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold text-amber-400">
-                    {t.symbol.slice(0, 3)}
-                  </div>
+                  <CoinIcon
+                    symbol={t.symbol}
+                    network={t.network}
+                    iconUrl={t.iconUrl}
+                    contractAddress={t.contractAddress}
+                    className="w-8 h-8 rounded-full object-contain"
+                    fallbackClassName="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold text-amber-400"
+                  />
                   <div>
                     <span className="text-sm font-bold text-white block">{t.symbol}</span>
                     <span className="text-[10px] text-slate-400">

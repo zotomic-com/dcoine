@@ -28,6 +28,7 @@ import {
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet, CoinTransferRequest } from '../types';
 import { StorageService } from '../services/storage';
+import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import {
   generateAddress,
@@ -454,11 +455,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
     // DCOIN is a platform asset: it is never read from an external chain, and
     // it stays visible even when an imported wallet is selected.
     if (isDcoinToken(token)) return Number(token.balance) || 0;
-    const chainBalance = onChainBalances[token.id];
-    if (chainBalance !== undefined) return chainBalance;
-    // External wallets never fall back to the platform ledger: until their
-    // on-chain scan completes the honest balance is zero.
-    return activeWallet.isExternal ? 0 : token.balance;
+    const ledger = Number(token.balance) || 0;
+    if (activeWallet.isExternal) {
+      // Imported wallets only own what the chain scan found.
+      return onChainBalances[token.id] ?? 0;
+    }
+    // Native vault: platform ledger and chain scan can differ (deposits are
+    // credited to the ledger before the next scan). Show the larger real
+    // holding instead of hiding a funded USDT/ETH balance behind a stale 0.
+    return Math.max(onChainBalances[token.id] ?? 0, ledger);
   };
 
   const dcoinHolding = getDcoinBalance(tokens, currentProfile);
@@ -730,39 +735,59 @@ export const WalletView: React.FC<WalletViewProps> = ({
         if (allCredits.length > 0) {
           let updatedTokens = tokens;
           for (const credit of allCredits) {
+            const hash = `deposit:${credit.networkId}:${credit.tokenId}:${Date.now()}:${Math.random()
+              .toString(36)
+              .slice(2, 8)}`;
+            let serverBalance: number | undefined;
+            try {
+              const credited = await BalanceService.creditDeposit(
+                credit.tokenId,
+                credit.amount,
+                hash,
+                credit.networkId
+              );
+              serverBalance = credited?.balance;
+            } catch (err) {
+              console.warn('[wallet] deposit credit rejected:', err);
+            }
+
             updatedTokens = updatedTokens.map((token) =>
               token.id === credit.tokenId
                 ? {
                     ...token,
-                    balance: parseFloat((token.balance + credit.amount).toFixed(8)),
+                    balance:
+                      serverBalance !== undefined
+                        ? serverBalance
+                        : parseFloat((token.balance + credit.amount).toFixed(8)),
                   }
                 : token
             );
+
+            // When the server settled the credit it also wrote the ledger
+            // transaction; only mirror a local row in offline/demo mode.
+            if (serverBalance === undefined) {
+              const tx: TransactionRecord = {
+                id: `tx-dp-${credit.networkId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                type: 'deposit',
+                symbol: credit.symbol,
+                amount: credit.amount,
+                fiatValue:
+                  credit.priceUsd > 0 ? credit.amount * credit.priceUsd : undefined,
+                network: credit.networkId,
+                hash,
+                from: 'on-chain',
+                to: credit.address,
+                status: 'completed',
+                timestamp: Date.now(),
+                fee: 0,
+                chain: credit.networkId,
+                note: 'Auto-detected on-chain deposit',
+              };
+              StorageService.addTransaction(tx);
+            }
           }
           onUpdateTokens(updatedTokens);
           StorageService.saveTokens(updatedTokens);
-
-          for (const credit of allCredits) {
-            const hash = `deposit:${credit.networkId}:${Date.now()}`;
-            const tx: TransactionRecord = {
-              id: `tx-dp-${credit.networkId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              type: 'deposit',
-              symbol: credit.symbol,
-              amount: credit.amount,
-              fiatValue:
-                credit.priceUsd > 0 ? credit.amount * credit.priceUsd : undefined,
-              network: credit.networkId,
-              hash,
-              from: 'on-chain',
-              to: credit.address,
-              status: 'completed',
-              timestamp: Date.now(),
-              fee: 0,
-              chain: credit.networkId,
-              note: 'Auto-detected on-chain deposit',
-            };
-            StorageService.addTransaction(tx);
-          }
           setTxHistory(StorageService.getTransactions());
 
           const summary = allCredits
@@ -1343,10 +1368,30 @@ export const WalletView: React.FC<WalletViewProps> = ({
         await waitForEvmReceipt(withdrawNetwork, hash);
       }
 
-      // 4. Debit only after a successful on-chain send.
+      // 4. Debit the authoritative ledger only after a successful on-chain send.
+      let serverBalance: number | undefined;
+      try {
+        const debited = await BalanceService.debitWithdrawal(
+          token.id,
+          amountNum,
+          withdrawNetwork.id,
+          withdrawAddress,
+          hash
+        );
+        serverBalance = debited?.balance;
+      } catch (err) {
+        console.warn('[wallet] withdrawal debit rejected:', err);
+      }
+
       const updatedTokens = tokens.map((t) =>
         t.id === token.id
-          ? { ...t, balance: parseFloat(Math.max(0, t.balance - amountNum).toFixed(8)) }
+          ? {
+              ...t,
+              balance:
+                serverBalance !== undefined
+                  ? serverBalance
+                  : parseFloat(Math.max(0, t.balance - amountNum).toFixed(8)),
+            }
           : t
       );
       onUpdateTokens(updatedTokens);

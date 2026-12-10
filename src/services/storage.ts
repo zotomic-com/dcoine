@@ -47,6 +47,7 @@ import {
 } from '../types';
 import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
 import { ServerSync } from './serverSync';
+import { supabase } from './supabaseClient';
 import { withTokenIcon } from './tokenIcons';
 
 export const NETWORKS: BlockchainNetwork[] = [
@@ -432,20 +433,149 @@ const DEFAULT_ADMIN_PROFILE: AdminProfileSettings = {
 export class StorageService {
   private static STORAGE_PREFIX = 'dcoine_app_';
 
+  /**
+   * In-memory cache of the database state. This is deliberately NOT
+   * localStorage: the database is the source of truth, the cache only makes the
+   * existing synchronous UI selectors fast.
+   */
+  private static memory = new Map<string, unknown>();
+  private static contentHydrated = false;
+  private static pendingContent = new Map<string, unknown>();
+  private static contentTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Global content keys stored in public.app_content. `true` = readable by
+   * anonymous visitors, `false` = admin-only (API keys, staff, revenue).
+   */
+  private static CONTENT_KEYS: Record<string, boolean> = {
+    full_site_settings: true,
+    admin_avatar_presets: true,
+    admin_profile_settings: true,
+    admin_settings: false,
+    integration_settings: false,
+    ads_management_config: true,
+    announcement_settings: true,
+    announcements_list: true,
+    auth_content_sections: true,
+    cms_custom_pages: true,
+    cms_faqs: true,
+    cms_hero_content: true,
+    commission_config: true,
+    crypto_news: true,
+    custom_networks: true,
+    dapps_list: true,
+    platform_swap_ledger: false,
+    platform_token_stats: true,
+    revenue_records: false,
+    admin_coin_tokenomics_config: true,
+    admin_coin_migration_policies: true,
+    admin_coin_reserves: true,
+    admin_coin_live_miners: true,
+    admin_coin_account_locks: false,
+    admin_coin_user_migrations: false,
+    admin_coin_transfer_requests: false,
+    admin_employees_list: false,
+    admin_employee_activity_logs: false,
+  };
+
   private static getItem<T>(key: string, defaultValue: T): T {
-    try {
-      const saved = localStorage.getItem(this.STORAGE_PREFIX + key);
-      return saved ? JSON.parse(saved) : defaultValue;
-    } catch {
-      return defaultValue;
-    }
+    if (this.memory.has(key)) return this.memory.get(key) as T;
+    return defaultValue;
   }
 
   private static setItem<T>(key: string, value: T): void {
+    this.memory.set(key, value);
+    if (this.CONTENT_KEYS[key] === undefined) return;
+    if (!this.contentHydrated) {
+      this.pendingContent.set(key, value);
+      return;
+    }
+    this.queueContentWrite(key, value);
+  }
+
+  /** Read a legacy localStorage value once, for migration into app_content. */
+  private static readLegacy<T>(key: string): T | undefined {
     try {
-      localStorage.setItem(this.STORAGE_PREFIX + key, JSON.stringify(value));
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
+      const raw = localStorage.getItem(this.STORAGE_PREFIX + key);
+      return raw ? (JSON.parse(raw) as T) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private static clearLegacyCache(): void {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(this.STORAGE_PREFIX)) keys.push(key);
+      }
+      keys.forEach((key) => localStorage.removeItem(key));
+    } catch {}
+  }
+
+  private static queueContentWrite(key: string, value: unknown): void {
+    if (!supabase) return;
+    if (this.getUser()?.role !== 'admin') return;
+    this.pendingContent.set(key, value);
+    if (this.contentTimer) return;
+    this.contentTimer = setTimeout(() => {
+      this.contentTimer = null;
+      void this.flushContent();
+    }, 350);
+  }
+
+  private static async flushContent(): Promise<void> {
+    if (!supabase || this.pendingContent.size === 0) return;
+    const isPublic = this.CONTENT_KEYS;
+    const rows = Array.from(this.pendingContent.entries()).map(([key, value]) => ({
+      key,
+      value,
+      is_public: isPublic[key] !== false,
+    }));
+    this.pendingContent.clear();
+    try {
+      await supabase.from('app_content').upsert(rows, { onConflict: 'key' });
+    } catch {}
+  }
+
+  /**
+   * Load global content from Supabase (called once after the auth session is
+   * restored). Admins additionally migrate any legacy localStorage content to
+   * the database, then every legacy app cache is deleted.
+   */
+  public static async initContent(): Promise<void> {
+    if (!supabase) {
+      this.contentHydrated = true;
+      this.clearLegacyCache();
+      return;
+    }
+    try {
+      const { data } = await supabase.from('app_content').select('key,value');
+      if (data) {
+        for (const row of data as Array<{ key: string; value: unknown }>) {
+          this.memory.set(row.key, row.value);
+        }
+      }
+      // First deploy: an admin's browser may still hold the real content.
+      if (this.getUser()?.role === 'admin') {
+        for (const key of Object.keys(this.CONTENT_KEYS)) {
+          if (this.memory.has(key)) continue;
+          const legacy = this.readLegacy(key);
+          if (legacy !== undefined) {
+            this.memory.set(key, legacy);
+            this.pendingContent.set(key, legacy);
+          }
+        }
+      }
+    } catch {
+      // Keep defaults if the network is unavailable.
+    } finally {
+      this.contentHydrated = true;
+      if (this.pendingContent.size > 0) {
+        await this.flushContent();
+      }
+      this.clearLegacyCache();
     }
   }
 
@@ -541,6 +671,13 @@ export class StorageService {
     return this.purgeUserData(userId);
   }
 
+  private static forget(keys: string[]): void {
+    keys.forEach((key) => {
+      this.memory.delete(key);
+      this.pendingContent.delete(key);
+    });
+  }
+
   /**
    * Remove every locally cached trace of a user. Used for self-service account
    * deletion and when an administrator deletes another user.
@@ -556,16 +693,13 @@ export class StorageService {
 
     const active = this.getUser();
     if (active && active.id === userId) {
-      const keys = [
+      this.forget([
         'active_user',
         'user_wallets',
         'mining_session',
         'transactions_history',
         'notifications_list',
-      ];
-      try {
-        keys.forEach((key) => localStorage.removeItem(this.STORAGE_PREFIX + key));
-      } catch {}
+      ]);
     } else {
       // Keep the current user's cache intact; just drop notifications sent to
       // the deleted account.
@@ -905,14 +1039,22 @@ export class StorageService {
    * Log out active user and reset session
    */
   public static logoutUser(): void {
-    localStorage.removeItem(this.STORAGE_PREFIX + 'active_user');
     // Drop the previous user's private cache so a different account never sees it.
-    try {
-      ['user_wallets', 'mining_session', 'transactions_history', 'notifications_list'].forEach(
-        (key) => localStorage.removeItem(this.STORAGE_PREFIX + key)
-      );
-      localStorage.removeItem(this.STORAGE_PREFIX + 'tokens_list');
-    } catch {}
+    this.forget([
+      'active_user',
+      'user_wallets',
+      'mining_session',
+      'transactions_history',
+      'notifications_list',
+      'tokens_list',
+      'wallet_onchain_balances',
+      'chain_checkpoints',
+      'credited_deposits',
+      'p2p_balances',
+      'p2p_trades',
+      'kyc_applications',
+      'merchant_applications',
+    ]);
     ServerSync.setAuthUserId(null);
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -970,17 +1112,9 @@ export class StorageService {
 
   public static getWallets(): UserWallet[] {
     const existing = this.getItem<UserWallet[]>('user_wallets', []);
-    const records = this.getWalletPasswordRecords();
-    const attachPassword = (list: UserWallet[]) =>
-      list.map((w) => {
-        const record = records[w.id];
-        return record && (!w.passwordHash || w.passwordSalt !== record.salt)
-          ? { ...w, passwordHash: record.hash, passwordSalt: record.salt, passwordSetAt: record.setAt }
-          : w;
-      });
 
     if (existing.length > 0) {
-      const reconciled = attachPassword(this.reconcileWallets(existing));
+      const reconciled = this.reconcileWallets(existing);
       const changed =
         reconciled.length !== existing.length ||
         reconciled.some((w, i) => w.id !== existing[i]?.id || w.address !== existing[i]?.address);
@@ -995,12 +1129,9 @@ export class StorageService {
 
   public static saveWallets(wallets: UserWallet[]): void {
     // Enforce the single-vault rule on every write (including server hydration)
-    // so duplicate vaults can never be created or re-hydrated again.
-    const records = this.getWalletPasswordRecords();
-    const reconciled = this.reconcileWallets(wallets).map((w) => {
-      const record = records[w.id];
-      return record ? { ...w, passwordHash: record.hash, passwordSalt: record.salt, passwordSetAt: record.setAt } : w;
-    });
+    // so duplicate vaults can never be created or re-hydrated again. Password
+    // hashes are part of the wallet row and are hydrated from Postgres.
+    const reconciled = this.reconcileWallets(wallets);
     this.setItem('user_wallets', reconciled);
     const user = this.getUser();
     if (user) {
@@ -1010,6 +1141,18 @@ export class StorageService {
         if (!kept.has(w.id)) void ServerSync.deleteWallet(user.id, w.id);
       }
       void ServerSync.pushWallets(user.id, reconciled);
+      // Encrypted at rest in Postgres via Vault; plaintext never leaves this
+      // in-memory session and is never written to localStorage.
+      if (supabase) {
+        for (const w of reconciled) {
+          if (!w.mnemonicPhrase && !w.privateKey) continue;
+          void supabase.rpc('wallet_secret_save', {
+            p_wallet_id: w.id,
+            p_mnemonic: w.mnemonicPhrase || '',
+            p_private_key: w.privateKey || '',
+          });
+        }
+      }
     }
   }
 
@@ -1043,22 +1186,10 @@ export class StorageService {
     return this.getWallets().find((w) => w.id === walletId) || null;
   }
 
-  /** Password records stay local so server hydration can never wipe them. */
-  private static getWalletPasswordRecords(): Record<
-    string,
-    { hash: string; salt: string; setAt: number }
-  > {
-    return this.getItem<Record<string, { hash: string; salt: string; setAt: number }>>(
-      'wallet_passwords',
-      {}
-    );
-  }
-
+  /** Password hashes live on the wallet row in Postgres (never plaintext). */
   public static getWalletPassword(
     walletId: string
   ): { hash: string; salt: string; setAt: number } | null {
-    const record = this.getWalletPasswordRecords()[walletId];
-    if (record?.hash && record?.salt) return record;
     const wallet = this.getWallets().find((w) => w.id === walletId);
     if (wallet?.passwordHash && wallet.passwordSalt) {
       return {
@@ -1075,14 +1206,11 @@ export class StorageService {
     passwordHash: string,
     passwordSalt: string
   ): UserWallet | null {
-    const records = this.getWalletPasswordRecords();
-    records[walletId] = { hash: passwordHash, salt: passwordSalt, setAt: Date.now() };
-    this.setItem('wallet_passwords', records);
-
+    const setAt = Date.now();
     const list = this.getWallets();
     const updated = list.map((w) =>
       w.id === walletId
-        ? { ...w, passwordHash, passwordSalt, passwordSetAt: records[walletId].setAt }
+        ? { ...w, passwordHash, passwordSalt, passwordSetAt: setAt }
         : w
     );
     this.saveWallets(updated);
@@ -1216,9 +1344,9 @@ export class StorageService {
   }
 
   public static saveTokens(tokens: TokenItem[]): void {
+    // Balances are authoritative in public.user_balances. This only updates the
+    // in-memory view; every value-moving action writes through a server RPC.
     this.setItem('tokens_list', tokens);
-    const user = this.getUser();
-    if (user) void ServerSync.pushTokenBalances(user.id, tokens);
   }
 
   // ============================================================================
@@ -1478,12 +1606,22 @@ export class StorageService {
     return own && typeof own === 'object' ? own : {};
   }
 
-  public static saveP2PBalances(balances: Record<string, number>, userId?: string): void {
+  /**
+   * Replace the cached P2P escrow view. Hydration uses this; value moves go
+   * through BalanceService.p2pMoveToEscrow / p2pMoveFromEscrow so the ledger and
+   * escrow stay in sync on the server.
+   */
+  public static setP2PBalances(balances: Record<string, number>, userId?: string): void {
     const uid = userId || this.getUser()?.id;
     if (!uid) return;
     const all = this.getItem<Record<string, Record<string, number>>>('p2p_balances', {});
     all[uid] = balances;
     this.setItem('p2p_balances', all);
+  }
+
+  /** @deprecated Use BalanceService.p2pMoveToEscrow / p2pMoveFromEscrow. */
+  public static saveP2PBalances(balances: Record<string, number>, userId?: string): void {
+    this.setP2PBalances(balances, userId);
   }
 
   // ============================================================================

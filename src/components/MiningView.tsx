@@ -23,6 +23,7 @@ import {
 import confetti from 'canvas-confetti';
 import { MiningSession, Referee, UserProfile } from '../types';
 import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
+import { BalanceService } from '../services/balanceService';
 import { AdGateService, AdGateStatus } from '../services/adGateService';
 import { AdBridge } from '../services/adBridge';
 
@@ -205,21 +206,30 @@ export const MiningView: React.FC<MiningViewProps> = ({
     try {
       await maybeShowInterstitialAd('start_mining');
 
-      const now = Date.now();
+      let startMs = Date.now();
+      let endMs = startMs + 24 * 3600 * 1000;
+      const serverStart = await BalanceService.startMining();
+      if (serverStart?.session_id) {
+        startMs = serverStart.start_time ? new Date(serverStart.start_time).getTime() : startMs;
+        endMs = serverStart.end_time ? new Date(serverStart.end_time).getTime() : endMs;
+      }
+
       const updated: MiningSession = {
         ...miningSession,
         isActive: true,
-        startTime: now,
-        endTime: now + 24 * 3600 * 1000,
+        startTime: startMs,
+        endTime: endMs,
         baseRatePerHour: parseFloat(baseHourlyRate.toFixed(6)),
         boostMultiplier: parseFloat((total24hYield / baseReward24h).toFixed(4)),
         referralRatePerActiveRef: parseFloat((refBonusPerRef24h / 24).toFixed(6)),
         currentSessionMined: 0,
+        boostClicks: 0,
+        lastBoostClickAt: null,
       };
       onUpdateSession(updated);
       StorageService.saveMiningSession(updated);
       StorageService.logActivity('mining_start', `24h mining session started · ${baseReward24h} DC base`, {
-        startTime: now,
+        startTime: startMs,
         endTime: updated.endTime,
         baseRatePerHour: updated.baseRatePerHour,
         boostMultiplier: updated.boostMultiplier,
@@ -296,6 +306,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
       }
 
       if (result.rewarded) {
+        const serverBoost = await BalanceService.boostMining();
+        if (serverBoost && serverBoost.success === false) {
+          setBoostNotice(serverBoost.error || 'The mining session is not ready to boost.');
+          await refreshBoostStatus();
+          return;
+        }
         const boosted24h = BOOST_PER_CLICK_24H * MAX_BOOST_CLICKS;
         const updated: MiningSession = {
           ...miningSession,
@@ -339,15 +355,46 @@ export const MiningView: React.FC<MiningViewProps> = ({
     setClaimBusy(true);
     try {
       await maybeShowInterstitialAd('claim');
-      performClaim();
+      await performClaim();
     } finally {
       setClaimBusy(false);
     }
   };
 
-  const performClaim = () => {
+  const performClaim = async () => {
     if (!user) return;
-    const claimed = currentSessionMined > 0 ? currentSessionMined : parseFloat(total24hYield.toFixed(4));
+
+    let claimed = currentSessionMined > 0 ? currentSessionMined : parseFloat(total24hYield.toFixed(4));
+    const serverClaim = await BalanceService.claimMining();
+    if (serverClaim) {
+      if (!serverClaim.success) {
+        alert(serverClaim.error || 'Nothing to claim yet.');
+        return;
+      }
+      claimed = Number(serverClaim.claimed_amount) || claimed;
+
+      const tokens = StorageService.getTokens();
+      const dcoinIndex = tokens.findIndex((t) => t.id === 'dcoin');
+      if (dcoinIndex !== -1) {
+        tokens[dcoinIndex].balance = Number(serverClaim.balance ?? tokens[dcoinIndex].balance + claimed);
+        tokens[dcoinIndex].lockedBalance = parseFloat(
+          ((tokens[dcoinIndex].lockedBalance || 0) + claimed).toFixed(4)
+        );
+        StorageService.saveTokens(tokens);
+      }
+    } else {
+      // Offline demo fallback only; the server is authoritative when configured.
+      const tokens = StorageService.getTokens();
+      const dcoinIndex = tokens.findIndex((t) => t.id === 'dcoin');
+      if (dcoinIndex !== -1) {
+        tokens[dcoinIndex].balance = parseFloat((tokens[dcoinIndex].balance + claimed).toFixed(4));
+        tokens[dcoinIndex].lockedBalance = parseFloat(
+          ((tokens[dcoinIndex].lockedBalance || 0) + claimed).toFixed(4)
+        );
+        StorageService.saveTokens(tokens);
+      }
+    }
+
     const updated: MiningSession = {
       ...miningSession,
       isActive: false,
@@ -362,16 +409,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
       lastBoostClickAt: null,
     };
 
-    // Credit to tokens - strictly locked in native platform DC wallet
-    const tokens = StorageService.getTokens();
-    const dcoinIndex = tokens.findIndex((t) => t.id === 'dcoin');
-    if (dcoinIndex !== -1) {
-      tokens[dcoinIndex].balance = parseFloat((tokens[dcoinIndex].balance + claimed).toFixed(4));
-      tokens[dcoinIndex].lockedBalance = parseFloat(((tokens[dcoinIndex].lockedBalance || 0) + claimed).toFixed(4));
-      StorageService.saveTokens(tokens);
-    }
-
-    // Credit to native wallet locked balance
+    // Mirror the locked amount onto the native vault for display consistency.
     const wallets = StorageService.getWallets();
     const nativeWallet = wallets.find((w) => w.network === 'dcoine' || w.isNative) || wallets[0];
     if (nativeWallet) {
@@ -379,7 +417,6 @@ export const MiningView: React.FC<MiningViewProps> = ({
       StorageService.saveWallets(wallets);
     }
 
-    // Credit to user profile lockedMinedBalance
     user.lockedMinedBalance = parseFloat(((user.lockedMinedBalance || 0) + claimed).toFixed(4));
     StorageService.saveUser(user);
 

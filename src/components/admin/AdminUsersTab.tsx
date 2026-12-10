@@ -27,7 +27,10 @@ interface AdminUsersTabProps {
   users: UserProfile[];
   initialFilter?: string;
   onAddUser: (user: UserProfile) => Promise<{ ok: boolean; error?: string }>;
-  onUpdateUser: (user: UserProfile) => void;
+  onUpdateUser: (
+    user: UserProfile,
+    adminPassword?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteUser: (userId: string) => void;
 }
 
@@ -48,6 +51,9 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   const [createError, setCreateError] = useState<string | null>(null);
   const [creatingUser, setCreatingUser] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [kycApplications, setKycApplications] = useState<KycApplication[]>(() =>
     StorageService.getKycApplications()
   );
@@ -209,11 +215,22 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     }
   };
 
-  const handleSaveEditUser = (e: React.FormEvent) => {
+  const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUser) return;
-    onUpdateUser(editingUser);
-    setEditingUser(null);
+    if (!editingUser || savingEdit) return;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const result = await onUpdateUser(editingUser, adminPassword);
+      if (!result.ok) {
+        setEditError(result.error || 'Could not save the changes.');
+        return;
+      }
+      setEditingUser(null);
+      setAdminPassword('');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   return (
@@ -578,7 +595,11 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Edit User Button */}
                           <button
-                            onClick={() => setEditingUser(user)}
+                            onClick={() => {
+                          setEditingUser(user);
+                          setAdminPassword('');
+                          setEditError(null);
+                        }}
                             className="p-1.5 rounded-lg text-slate-300 hover:text-amber-400 hover:bg-slate-800 transition"
                             title="Edit User Details"
                           >
@@ -859,6 +880,29 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 </div>
               </div>
 
+              <div>
+                <label className="text-slate-400 font-medium">
+                  Administrator Password <span className="text-amber-400">(required to change balances)</span>
+                </label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Re-enter your own password"
+                  className="w-full mt-1 p-2.5 bg-slate-950 border border-amber-500/40 rounded-lg text-white focus:outline-none focus:border-amber-400"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Balance edits are verified against your admin account and recorded in the audit ledger.
+                </p>
+              </div>
+
+              {editError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px]">
+                  {editError}
+                </div>
+              )}
+
               <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -869,9 +913,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg shadow-lg shadow-amber-500/25"
+                  disabled={savingEdit}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold rounded-lg shadow-lg shadow-amber-500/25"
                 >
-                  Save Changes
+                  {savingEdit ? 'Verifying…' : 'Save Changes'}
                 </button>
               </div>
             </form>

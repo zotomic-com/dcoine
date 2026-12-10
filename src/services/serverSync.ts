@@ -72,6 +72,9 @@ interface WalletRow {
   created_at: string;
   chain_addresses?: Record<string, string> | null;
   is_authorized?: boolean | null;
+  password_hash?: string | null;
+  password_salt?: string | null;
+  password_set_at?: string | null;
 }
 
 interface MiningRow {
@@ -166,6 +169,7 @@ export interface ServerState {
   miningSession: MiningSession;
   notifications: AppNotification[];
   merchantApplication?: MerchantApplication | null;
+  p2pBalances?: Record<string, number>;
 }
 
 export const ServerSync = {
@@ -241,6 +245,10 @@ export const ServerSync = {
           provider: w.provider || 'internal',
           chain_addresses: w.chainAddresses || {},
           is_authorized: Boolean(w.isAuthorized),
+          // Irreversible hash + salt, never the plaintext password.
+          password_hash: w.passwordHash || null,
+          password_salt: w.passwordSalt || null,
+          password_set_at: w.passwordSetAt ? new Date(w.passwordSetAt).toISOString() : null,
           created_at: toIso(w.createdAt) || new Date().toISOString(),
         })),
         { onConflict: 'id' }
@@ -265,25 +273,6 @@ export const ServerSync = {
     if (!this.canSync(userId)) return;
     try {
       await supabase!.from('wallets').delete().eq('user_id', userId).eq('id', walletId);
-    } catch {}
-  },
-
-  async pushTokenBalances(userId: string, tokens: TokenItem[]): Promise<void> {
-    // Never push balances before the server state has been hydrated for this
-    // user, otherwise a stale local cache could overwrite real balances.
-    if (hydratedUserId !== userId) return;
-    if (!this.canSync(userId) || tokens.length === 0) return;
-    try {
-      await supabase!.from('user_balances').upsert(
-        tokens.map((t) => ({
-          user_id: userId,
-          token_id: t.id,
-          balance: t.balance ?? 0,
-          locked_balance: t.lockedBalance ?? 0,
-          updated_at: new Date().toISOString(),
-        })),
-        { onConflict: 'user_id,token_id' }
-      );
     } catch {}
   },
 
@@ -657,7 +646,7 @@ export const ServerSync = {
         .maybeSingle<ProfileRow>();
       if (error || !profileRow) return null;
 
-      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes] =
+      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes, secretRes, p2pRes] =
         await Promise.all([
           supabase.from('wallets').select('*').eq('user_id', userId),
           supabase
@@ -686,6 +675,8 @@ export const ServerSync = {
             .eq('user_id', userId)
             .order('submitted_at', { ascending: false })
             .limit(1),
+          supabase.rpc('wallet_secret_get_all'),
+          supabase.from('p2p_balances').select('token_id,amount').eq('user_id', userId),
         ]);
 
       const referees: Referee[] = ((referralRes.data || []) as ReferralRow[])
@@ -718,9 +709,24 @@ export const ServerSync = {
         ((balanceRes.data || []) as BalanceRow[]).map((b) => [b.token_id, b])
       );
 
+      const secrets = (secretRes?.data || {}) as Record<
+        string,
+        { mnemonic?: string; privateKey?: string }
+      >;
+
       return {
         profile: rowToProfile(profileRow, referees),
-        wallets: ((walletRes.data || []) as WalletRow[]).map(rowToWallet),
+        wallets: ((walletRes.data || []) as WalletRow[]).map((row) => {
+          const wallet = rowToWallet(row);
+          const secret = secrets[row.id];
+          return secret
+            ? {
+                ...wallet,
+                mnemonicPhrase: secret.mnemonic || undefined,
+                privateKey: secret.privateKey || undefined,
+              }
+            : wallet;
+        }),
         tokens: Array.from(balances.values()).map((b) => ({
           id: b.token_id,
           balance: num(b.balance),
@@ -731,6 +737,12 @@ export const ServerSync = {
         notifications,
         merchantApplication:
           ((merchantRes.data || []) as MerchantApplicationRow[]).map(rowToMerchantApplication)[0] || null,
+        p2pBalances: Object.fromEntries(
+          ((p2pRes?.data || []) as Array<{ token_id: string; amount: unknown }>).map((row) => [
+            row.token_id,
+            num(row.amount),
+          ])
+        ),
       };
     } catch {
       return null;
@@ -1092,6 +1104,9 @@ function rowToWallet(row: WalletRow): UserWallet {
     createdAt: fromIso(row.created_at) || Date.now(),
     chainAddresses: row.chain_addresses || undefined,
     isAuthorized: Boolean(row.is_authorized),
+    passwordHash: row.password_hash || undefined,
+    passwordSalt: row.password_salt || undefined,
+    passwordSetAt: fromIso(row.password_set_at) || undefined,
   };
 }
 

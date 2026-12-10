@@ -36,6 +36,7 @@ import {
   UserWallet,
 } from '../types';
 import { StorageService } from '../services/storage';
+import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
 import { KycVerificationModal } from './KycVerificationModal';
@@ -131,10 +132,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
     // DCOIN is a platform asset; it is not read from an external chain and it
     // remains tradable even when an imported wallet is selected.
     if (token.symbol.toUpperCase() === 'DCOIN') return Number(token.balance) || 0;
-    const chainBalance = onChainBalances[token.id];
-    if (chainBalance !== undefined) return chainBalance;
-    // External wallets never fall back to the platform ledger.
-    return activeWallet?.isExternal ? 0 : token.balance;
+    const ledger = Number(token.balance) || 0;
+    if (activeWallet?.isExternal) return onChainBalances[token.id] ?? 0;
+    // Native vault: never hide a credited ledger balance behind a stale scan.
+    return Math.max(onChainBalances[token.id] ?? 0, ledger);
   };
 
   /**
@@ -412,7 +413,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     setTradeModalOpen(true);
   };
 
-  const handleConfirmLockEscrow = () => {
+  const handleConfirmLockEscrow = async () => {
     if (!targetOrderForTrade) return;
     const fiatAmt = parseFloat(tradeInputFiat) || targetOrderForTrade.minLimit;
     const commissionRate = tradeType === 'buy' ? commissionConfig.p2pBuyRatePercent : commissionConfig.p2pSellRatePercent;
@@ -435,6 +436,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const isDelistedSettlement = escrowToken?.listingStatus === 'delisted';
     const sellerIsCurrentUser = sellerId === user.id;
 
+    const tradeId = `escrow-${Date.now()}`;
+
     if (escrowToken) {
       const sellerBalances = StorageService.getP2PBalances(sellerId);
       const escrowAvailable = sellerBalances[escrowToken.id] || 0;
@@ -444,11 +447,29 @@ export const P2PView: React.FC<P2PViewProps> = ({
         );
         return;
       }
+
+      // Hold the seller's segregated escrow in the database. The RPC is keyed
+      // by trade id, so a retry cannot lock the same funds twice.
+      try {
+        await BalanceService.p2pLockEscrow(
+          tradeId,
+          sellerId,
+          buyerId,
+          escrowToken.id,
+          grossCrypto,
+          feeCrypto,
+          netCrypto
+        );
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Could not lock the escrow.');
+        return;
+      }
+
       const nextSellerBalances = {
         ...sellerBalances,
         [escrowToken.id]: parseFloat(Math.max(0, escrowAvailable - grossCrypto).toFixed(8)),
       };
-      StorageService.saveP2PBalances(nextSellerBalances, sellerId);
+      StorageService.setP2PBalances(nextSellerBalances, sellerId);
       if (sellerIsCurrentUser) setP2PBalance(nextSellerBalances);
 
       // Delisted assets are settled from the platform vault; the gross amount
@@ -459,7 +480,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     }
 
     const newTrade: P2PTrade = {
-      id: `escrow-${Date.now()}`,
+      id: tradeId,
       orderId: targetOrderForTrade.id,
       type: targetOrderForTrade.type === 'sell' ? 'buy' : 'sell',
       buyerId,
@@ -541,7 +562,20 @@ export const P2PView: React.FC<P2PViewProps> = ({
     broadcastP2PUpdate('TRADE_UPDATED', updated);
   };
 
-  const handleSellerRelease = (trade: P2PTrade) => {
+  const handleSellerRelease = async (trade: P2PTrade) => {
+    let buyerBalance: number | undefined;
+    let serverSettled = false;
+    try {
+      const released = await BalanceService.p2pReleaseTrade(trade.id);
+      if (released?.success) {
+        serverSettled = true;
+        buyerBalance = released.buyer_balance;
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Could not release the escrow.');
+      return;
+    }
+
     const finished: P2PTrade = {
       ...trade,
       status: 'released',
@@ -570,9 +604,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
     setTrades(updatedTrades);
     broadcastP2PUpdate('TRADE_UPDATED', finished);
 
-    // Settle the trade: delisted coins come out of the platform treasury vault;
-    // on-chain coins were already moved from the seller's escrow on order
-    // placement. The buyer receives the net amount after platform commission.
+    // The database settles the held escrow: the buyer's ledger is credited with
+    // the net amount and the platform keeps the commission. Only mirror the
+    // legacy escrow-wallet view in offline/demo mode.
     const releasedToken =
       tokens.find(
         (t) => t.symbol === trade.cryptoSymbol && (!trade.network || t.network === trade.network)
@@ -580,32 +614,42 @@ export const P2PView: React.FC<P2PViewProps> = ({
     const balanceKey = trade.escrowTokenId || releasedToken?.id || trade.cryptoSymbol;
     const netAmount = trade.netAmount ?? trade.cryptoAmount;
 
-    if (trade.settlement === 'platform_vault') {
-      // Leave feeAmount in the vault as platform commission.
-      StorageService.adjustP2PPlatformVault(balanceKey, -netAmount);
+    if (serverSettled) {
+      if (trade.buyerId === user.id && buyerBalance !== undefined) {
+        const updated = tokens.map((t) =>
+          t.id === balanceKey ? { ...t, balance: buyerBalance as number } : t
+        );
+        onUpdateTokens(updated);
+        StorageService.saveTokens(updated);
+      }
+    } else {
+      if (trade.settlement === 'platform_vault') {
+        // Leave feeAmount in the vault as platform commission.
+        StorageService.adjustP2PPlatformVault(balanceKey, -netAmount);
+      }
+
+      const buyerBalances = StorageService.getP2PBalances(trade.buyerId);
+      const nextBuyerBalances = {
+        ...buyerBalances,
+        [balanceKey]: parseFloat(((buyerBalances[balanceKey] || 0) + netAmount).toFixed(8)),
+      };
+      StorageService.setP2PBalances(nextBuyerBalances, trade.buyerId);
+      if (trade.buyerId === user.id) setP2PBalance(nextBuyerBalances);
+
+      // Offline mirror only; the server writes its own ledger transaction.
+      StorageService.addTransaction({
+        id: `tx-p2p-${Date.now()}`,
+        type: 'p2p_buy',
+        symbol: trade.cryptoSymbol,
+        amount: trade.cryptoAmount,
+        fiatValue: trade.fiatAmount,
+        network: trade.network || releasedToken?.network || 'dcoine',
+        hash: trade.escrowTxHash,
+        status: 'completed',
+        timestamp: Date.now(),
+        chain: trade.network || releasedToken?.network || 'dcoine',
+      });
     }
-
-    const buyerBalances = StorageService.getP2PBalances(trade.buyerId);
-    const nextBuyerBalances = {
-      ...buyerBalances,
-      [balanceKey]: parseFloat(((buyerBalances[balanceKey] || 0) + netAmount).toFixed(8)),
-    };
-    StorageService.saveP2PBalances(nextBuyerBalances, trade.buyerId);
-    if (trade.buyerId === user.id) setP2PBalance(nextBuyerBalances);
-
-    // Save transaction
-    StorageService.addTransaction({
-      id: `tx-p2p-${Date.now()}`,
-      type: 'p2p_buy',
-      symbol: trade.cryptoSymbol,
-      amount: trade.cryptoAmount,
-      fiatValue: trade.fiatAmount,
-      network: trade.network || releasedToken?.network || 'dcoine',
-      hash: trade.escrowTxHash,
-      status: 'completed',
-      timestamp: Date.now(),
-      chain: trade.network || releasedToken?.network || 'dcoine',
-    });
 
     confetti({
       particleCount: 70,
@@ -755,7 +799,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   // Transfer between Spot and P2P Wallet. P2P escrow is a segregated slice of
   // the wallet holdings, so only the escrow balance moves here; the on-chain
   // spot holding itself is unchanged.
-  const handleWalletTransfer = (e: React.FormEvent) => {
+  const handleWalletTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = parseFloat(transferAmount);
     if (!Number.isFinite(amt) || amt <= 0) return;
@@ -768,28 +812,56 @@ export const P2PView: React.FC<P2PViewProps> = ({
         alert(`Insufficient ${tokenObj.symbol} spot balance. Available: ${spotBalanceOf(tokenObj).toFixed(6)} ${tokenObj.symbol}.`);
         return;
       }
-      setP2PBalance((prev) => {
-        const next = {
-          ...prev,
-          [tokenObj.id]: parseFloat(((prev[tokenObj.id] || 0) + amt).toFixed(6)),
-        };
-        StorageService.saveP2PBalances(next, user.id);
-        return next;
-      });
+      try {
+        const result = await BalanceService.p2pMoveToEscrow(tokenObj.id, amt);
+        const escrow = result?.escrow_balance;
+        setP2PBalance((prev) => {
+          const next = {
+            ...prev,
+            [tokenObj.id]: escrow !== undefined ? escrow : parseFloat(((prev[tokenObj.id] || 0) + amt).toFixed(6)),
+          };
+          StorageService.setP2PBalances(next, user.id);
+          return next;
+        });
+        if (result?.spot_balance !== undefined) {
+          const updated = tokens.map((t) =>
+            t.id === tokenObj.id ? { ...t, balance: result.spot_balance as number } : t
+          );
+          onUpdateTokens(updated);
+          StorageService.saveTokens(updated);
+        }
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Could not move funds to the P2P wallet.');
+        return;
+      }
     } else {
       const currentP2P = p2pBalance[tokenObj.id] || 0;
       if (currentP2P < amt) {
         alert(`Insufficient ${tokenObj.symbol} balance in P2P escrow wallet.`);
         return;
       }
-      setP2PBalance((prev) => {
-        const next = {
-          ...prev,
-          [tokenObj.id]: parseFloat(Math.max(0, currentP2P - amt).toFixed(6)),
-        };
-        StorageService.saveP2PBalances(next, user.id);
-        return next;
-      });
+      try {
+        const result = await BalanceService.p2pMoveFromEscrow(tokenObj.id, amt);
+        const escrow = result?.escrow_balance;
+        setP2PBalance((prev) => {
+          const next = {
+            ...prev,
+            [tokenObj.id]: escrow !== undefined ? escrow : parseFloat(Math.max(0, currentP2P - amt).toFixed(6)),
+          };
+          StorageService.setP2PBalances(next, user.id);
+          return next;
+        });
+        if (result?.spot_balance !== undefined) {
+          const updated = tokens.map((t) =>
+            t.id === tokenObj.id ? { ...t, balance: result.spot_balance as number } : t
+          );
+          onUpdateTokens(updated);
+          StorageService.saveTokens(updated);
+        }
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Could not move funds back to spot.');
+        return;
+      }
     }
 
     setTransferAmount('');

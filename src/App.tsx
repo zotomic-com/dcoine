@@ -122,6 +122,7 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [notifications, setNotifications] = useState<AppNotification[]>(() => StorageService.getNotifications());
   const [notificationModalOpen, setNotificationModalOpen] = useState(false);
+  const [contentReady, setContentReady] = useState(false);
 
   // Pull the published frontend ad config (Monetag etc.) for every visitor
   useEffect(() => {
@@ -134,6 +135,14 @@ export default function App() {
 
     const restore = async () => {      const restored = await UserSession.restore();
       if (cancelled) return;
+
+      try {
+        // Global site content is database-backed; load it before the first
+        // render so an admin's published hero/CMS text is visible everywhere.
+        await StorageService.initContent();
+      } finally {
+        if (!cancelled) setContentReady(true);
+      }
 
       if (!restored) {
         setUser(null);
@@ -385,6 +394,7 @@ export default function App() {
 
   // Handle successful login or registration
   const handleLoginSuccess = (authenticatedUser: UserProfile, asAdmin: boolean) => {
+    void StorageService.initContent();
     setUser(authenticatedUser);
     if (asAdmin || authenticatedUser.role === 'admin') {
       setIsAdminMode(true);
@@ -402,6 +412,14 @@ export default function App() {
     const refreshedWallets = StorageService.getWallets();
     if (refreshedWallets.length > 0) setActiveWallet(refreshedWallets[0]);
   };
+
+  if (!contentReady) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center text-sm">
+        Loading Dcoine…
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col antialiased selection:bg-amber-500 selection:text-slate-950">

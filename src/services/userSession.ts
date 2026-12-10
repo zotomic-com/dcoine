@@ -108,6 +108,9 @@ function applyServerState(state: ServerState, isAdmin: boolean) {
     StorageService.saveWallets(wallets);
     StorageService.saveTokens(tokens);
     StorageService.saveMiningSession(state.miningSession);
+    if (state.p2pBalances) {
+      StorageService.setP2PBalances(state.p2pBalances, state.profile.id);
+    }
     if (state.transactions.length > 0) {
       StorageService.saveTransactions(state.transactions);
     }

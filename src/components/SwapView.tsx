@@ -16,6 +16,7 @@ import {
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem, PlatformTokenStat, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
+import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
 import { WalletPasswordModal } from './WalletPasswordModal';
@@ -56,10 +57,11 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
   const balanceOf = (token?: TokenItem | null): number => {
     if (!token) return 0;
-    const chainBalance = onChainBalances[token.id];
-    if (chainBalance !== undefined) return chainBalance;
-    // External wallets never fall back to the platform ledger.
-    return activeWallet?.isExternal ? 0 : token.balance;
+    const ledger = Number(token.balance) || 0;
+    if (token.symbol.toUpperCase() === 'DCOIN') return ledger;
+    if (activeWallet?.isExternal) return onChainBalances[token.id] ?? 0;
+    // Native vault: show the larger of the platform ledger and the last scan.
+    return Math.max(onChainBalances[token.id] ?? 0, ledger);
   };
 
   // Live admin swap configuration
@@ -419,21 +421,51 @@ export const SwapView: React.FC<SwapViewProps> = ({
   };
 
   // Step 2: executed only after the user confirms every detail.
-  const executeSwap = () => {
+  const executeSwap = async () => {
     setIsSwapping(true);
     setShowSwapConfirm(false);
 
-    setTimeout(() => {
-      const outputNum = parseFloat(calculatedToAmount);
-      const txHash = generateTxHash();
-      const userId = StorageService.getUser()?.id;
+    const userId = StorageService.getUser()?.id;
+    let outputNum = parseFloat(calculatedToAmount);
+    let txHash = generateTxHash();
 
+    try {
+      const serverSwap = await BalanceService.executeSwap(
+        fromToken.id,
+        toToken.id,
+        parsedFrom,
+        `swap-${userId || 'anon'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      );
+
+      if (serverSwap) {
+        if (!serverSwap.success) {
+          alert('The swap could not be settled. Please try again.');
+          setIsSwapping(false);
+          return;
+        }
+        outputNum = Number(serverSwap.to_amount) || outputNum;
+        txHash = serverSwap.tx_hash || txHash;
+      }
+
+      // Server returns the authoritative post-trade balances.
       const updated = tokens.map((t) => {
         if (t.id === fromToken.id) {
-          return { ...t, balance: Math.max(0, parseFloat((t.balance - parsedFrom).toFixed(8))) };
+          return {
+            ...t,
+            balance:
+              serverSwap?.from_balance !== undefined
+                ? Number(serverSwap.from_balance)
+                : Math.max(0, parseFloat((t.balance - parsedFrom).toFixed(8))),
+          };
         }
         if (t.id === toToken.id) {
-          return { ...t, balance: parseFloat((t.balance + outputNum).toFixed(8)) };
+          return {
+            ...t,
+            balance:
+              serverSwap?.to_balance !== undefined
+                ? Number(serverSwap.to_balance)
+                : parseFloat((t.balance + outputNum).toFixed(8)),
+          };
         }
         return t;
       });
@@ -446,10 +478,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
       setOnChainBalances((prev) => {
         const next = { ...prev };
         if (next[fromToken.id] !== undefined) {
-          next[fromToken.id] = Math.max(0, next[fromToken.id] - parsedFrom);
+          next[fromToken.id] = Number(serverSwap?.from_balance ?? Math.max(0, next[fromToken.id] - parsedFrom));
         }
         if (next[toToken.id] !== undefined) {
-          next[toToken.id] = next[toToken.id] + outputNum;
+          next[toToken.id] = Number(serverSwap?.to_balance ?? next[toToken.id] + outputNum);
         }
         StorageService.saveOnChainBalances(activeWallet.id, next);
         return next;
@@ -570,7 +602,11 @@ export const SwapView: React.FC<SwapViewProps> = ({
         origin: { y: 0.6 },
         colors: ['#f59e0b', '#3b82f6', '#10b981'],
       });
-    }, 1200);
+    } catch (err) {
+      setIsSwapping(false);
+      const message = err instanceof Error ? err.message : 'Swap failed';
+      alert(message);
+    }
   };
 
   const handleAddToken = (e: React.FormEvent) => {
