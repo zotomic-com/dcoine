@@ -413,8 +413,11 @@ export default function App() {
   };
 
   // Handle successful login or registration
-  const handleLoginSuccess = (authenticatedUser: UserProfile, asAdmin: boolean) => {
-    void StorageService.initContent();
+  const handleLoginSuccess = async (authenticatedUser: UserProfile, asAdmin: boolean) => {
+    // Re-hydrate from the database now that the signed-in account is known, so
+    // admin-only settings (CMS pages, integrations, etc.) load before the admin
+    // panel mounts instead of being displayed as defaults.
+    await StorageService.initContent();
     setUser(authenticatedUser);
     if (asAdmin || authenticatedUser.role === 'admin') {
       setIsAdminMode(true);
