@@ -72,10 +72,18 @@ function applyServerState(state: ServerState, isAdmin: boolean) {
               (w) => w.address === wallet.address && w.network === wallet.network
             );
           if (!local) return wallet;
+          // Only carry a local seed over when it provably controls the same
+          // address. This prevents a freshly generated vault (empty cache) or a
+          // different account on a shared browser from overwriting the real key.
+          const addrMatches =
+            !wallet.address ||
+            !local.address ||
+            wallet.address.toLowerCase() === local.address.toLowerCase();
           return {
             ...wallet,
-            mnemonicPhrase: wallet.mnemonicPhrase || local.mnemonicPhrase,
-            privateKey: wallet.privateKey || local.privateKey,
+            mnemonicPhrase:
+              wallet.mnemonicPhrase || (addrMatches ? local.mnemonicPhrase : undefined),
+            privateKey: wallet.privateKey || (addrMatches ? local.privateKey : undefined),
           };
         })
       : localWallets;

@@ -540,14 +540,111 @@ export class StorageService {
   }
 
   /**
+   * Preserve seeds created before database-first storage. Earlier builds kept
+   * wallet secrets only in localStorage; this reads them once, merges them into
+   * the hydrated wallets, uploads them encrypted, and only then lets the caller
+   * delete the browser cache. Returns false if any upload failed so the caller
+   * keeps the legacy copy instead of destroying the last remaining seed.
+   */
+  private static async migrateLegacyWalletSecrets(): Promise<boolean> {
+    const user = this.getUser();
+    if (!user || !supabase) return true;
+
+    const legacy = this.readLegacy<UserWallet[]>('user_wallets');
+    if (!Array.isArray(legacy) || legacy.length === 0) return true;
+
+    const merged = [...this.getItem<UserWallet[]>('user_wallets', [])];
+    let dirty = false;
+    // Assume success; flip to false when a legacy seed cannot be provably tied
+    // to this account. In that case the browser copy is kept, never destroyed.
+    let complete = true;
+
+    for (const lw of legacy) {
+      if (!lw || (!lw.mnemonicPhrase && !lw.privateKey)) continue;
+      const addr = (lw.address || '').toLowerCase();
+
+      // Match by address first, then by id only if the address agrees. Never
+      // copy an unmatched wallet's seed into this account: on a shared browser
+      // it could belong to a different user.
+      let match =
+        addr
+          ? merged.find(
+              (w) => (w.address || '').toLowerCase() === addr && w.network === lw.network
+            )
+          : undefined;
+      if (!match) {
+        const byId = merged.find((w) => w.id === lw.id);
+        if (
+          byId &&
+          (!byId.address || !lw.address || byId.address.toLowerCase() === addr)
+        ) {
+          match = byId;
+        }
+      }
+      if (!match) {
+        complete = false;
+        continue;
+      }
+      if (
+        match.address &&
+        lw.address &&
+        match.address.toLowerCase() !== addr
+      ) {
+        complete = false;
+        continue;
+      }
+
+      if (!match.mnemonicPhrase && lw.mnemonicPhrase) {
+        match.mnemonicPhrase = lw.mnemonicPhrase;
+        dirty = true;
+      }
+      if (!match.privateKey && lw.privateKey) {
+        match.privateKey = lw.privateKey;
+        dirty = true;
+      }
+    }
+
+    if (dirty) {
+      this.setItem('user_wallets', merged);
+      // Persist the wallet rows first so the owner-checked secret RPC can find them.
+      try {
+        await ServerSync.pushWallets(user.id, merged);
+      } catch {
+        return false;
+      }
+    }
+
+    let ok = true;
+    for (const w of merged) {
+      if (!w.mnemonicPhrase && !w.privateKey) continue;
+      try {
+        const { error } = await supabase.rpc('wallet_secret_save', {
+          p_wallet_id: w.id,
+          p_mnemonic: w.mnemonicPhrase || '',
+          p_private_key: w.privateKey || '',
+        });
+        if (error) ok = false;
+      } catch {
+        ok = false;
+      }
+    }
+    return ok && complete;
+  }
+
+  /**
    * Load global content from Supabase (called once after the auth session is
    * restored). Admins additionally migrate any legacy localStorage content to
-   * the database, then every legacy app cache is deleted.
+   * the database. The legacy browser cache is deleted only after the signed-in
+   * account's wallet secrets have been uploaded; anonymous visitors keep their
+   * cache until they sign in, so no seed phrase is lost.
    */
   public static async initContent(): Promise<void> {
+    const user = this.getUser();
+    const secretsMigrated = user ? await this.migrateLegacyWalletSecrets() : false;
+
     if (!supabase) {
       this.contentHydrated = true;
-      this.clearLegacyCache();
+      if (user && secretsMigrated) this.clearLegacyCache();
       return;
     }
     try {
@@ -575,7 +672,9 @@ export class StorageService {
       if (this.pendingContent.size > 0) {
         await this.flushContent();
       }
-      this.clearLegacyCache();
+      if (this.getUser() && secretsMigrated) {
+        this.clearLegacyCache();
+      }
     }
   }
 
@@ -1111,7 +1210,18 @@ export class StorageService {
   }
 
   public static getWallets(): UserWallet[] {
-    const existing = this.getItem<UserWallet[]>('user_wallets', []);
+    let existing = this.getItem<UserWallet[]>('user_wallets', []);
+
+    if (existing.length === 0) {
+      // One-time migration from the pre-database build: the previous version
+      // kept the vault (including its seed) only in localStorage. Load it into
+      // memory so the real address/secret is never replaced by a fresh vault.
+      const legacy = this.readLegacy<UserWallet[]>('user_wallets');
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        this.setItem('user_wallets', legacy);
+        existing = legacy;
+      }
+    }
 
     if (existing.length > 0) {
       const reconciled = this.reconcileWallets(existing);
