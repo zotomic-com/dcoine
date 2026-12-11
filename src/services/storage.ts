@@ -2408,6 +2408,8 @@ export class StorageService {
     pwaIconUrl: '/pwa-any-192x192.png',
     miningCoinImageUrl: '/logo.png',
     authCoinImageUrl: '/logo.png',
+    qrCenterLogoUrl: '/logo.png',
+    coinSelectorLogoUrl: '/logo.png',
   };
 
   private static DEFAULT_SITE_CHROME: SiteChromeSettings = {

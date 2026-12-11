@@ -641,6 +641,10 @@ export interface SiteBranding {
   miningCoinImageUrl: string;
   /** Coin artwork shown on the login / signup modal. */
   authCoinImageUrl: string;
+  /** Brand mark embedded in the centre of deposit QR codes. */
+  qrCenterLogoUrl: string;
+  /** DCOIN artwork used in deposit / withdrawal / send / P2P coin selectors. */
+  coinSelectorLogoUrl: string;
 }
 
 /** A single navigation / social link. */

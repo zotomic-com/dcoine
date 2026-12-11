@@ -476,6 +476,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // The real on-chain balance is the primary balance whenever it is available;
   // the platform ledger is only a fallback until the first scan completes.
   const currentProfile = StorageService.getUser();
+  const branding = StorageService.getSiteBranding();
+  /** DCOIN picks up the admin-configured selector logo; other coins keep their official artwork. */
+  const coinSelectorIcon = (token: TokenItem): string | undefined =>
+    isDcoinToken(token) ? branding.coinSelectorLogoUrl || token.iconUrl : token.iconUrl;
   const effectiveBalance = (token: TokenItem): number => {
     // DCOIN is a platform asset: it is never read from an external chain, and
     // it stays visible even when an imported wallet is selected.
@@ -3037,7 +3041,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           <CoinIcon
                             symbol={t.symbol}
                             network={t.network}
-                            iconUrl={t.iconUrl}
+                            iconUrl={coinSelectorIcon(t)}
                             contractAddress={t.contractAddress}
                             className="h-6 w-6 rounded-full object-contain"
                             fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
@@ -3069,9 +3073,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       <AddressQr
                         value={depositAddress}
                         iconUrl={
-                          depositToken
+                          branding.qrCenterLogoUrl ||
+                          (depositToken
                             ? resolveTokenIcon(depositToken) || depositNetwork.iconUrl || undefined
-                            : depositNetwork.iconUrl || undefined
+                            : depositNetwork.iconUrl || undefined)
                         }
                         alt={`${depositNetwork.name} ${depositToken?.symbol || ''} deposit address`}
                       />
@@ -3260,7 +3265,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                         <CoinIcon
                           symbol={t.symbol}
                           network={t.network}
-                          iconUrl={t.iconUrl}
+                          iconUrl={coinSelectorIcon(t)}
                           contractAddress={t.contractAddress}
                           className="h-6 w-6 rounded-full object-contain"
                           fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
@@ -3981,7 +3986,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                           <CoinIcon
                             symbol={t.symbol}
                             network={t.network}
-                            iconUrl={t.iconUrl}
+                            iconUrl={coinSelectorIcon(t)}
                             contractAddress={t.contractAddress}
                             className="h-6 w-6 rounded-full object-contain"
                             fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"

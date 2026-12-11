@@ -21,6 +21,8 @@ export const AdminCMSBrandingView: React.FC = () => {
       pwaIconUrl: branding.pwaIconUrl.trim(),
       miningCoinImageUrl: branding.miningCoinImageUrl.trim() || branding.logoUrl.trim(),
       authCoinImageUrl: branding.authCoinImageUrl.trim() || branding.logoUrl.trim(),
+      qrCenterLogoUrl: branding.qrCenterLogoUrl.trim() || branding.logoUrl.trim(),
+      coinSelectorLogoUrl: branding.coinSelectorLogoUrl.trim() || branding.logoUrl.trim(),
     };
     StorageService.saveSiteBranding(next);
     applyBranding(next);
@@ -107,6 +109,22 @@ export const AdminCMSBrandingView: React.FC = () => {
             value={branding.authCoinImageUrl}
             onChange={(url) => update({ authCoinImageUrl: url })}
             help="Coin artwork shown above the login, signup and password-reset forms."
+          />
+
+          <ImageField
+            label="QR Code Centre Logo"
+            value={branding.qrCenterLogoUrl}
+            onChange={(url) => update({ qrCenterLogoUrl: url })}
+            help="Brand mark embedded in the middle of deposit QR codes. Use a square image."
+            previewClassName="h-12 w-12 rounded-full object-contain bg-white border border-slate-800 p-1"
+          />
+
+          <ImageField
+            label="Coin Selector Logo (DCOIN)"
+            value={branding.coinSelectorLogoUrl}
+            onChange={(url) => update({ coinSelectorLogoUrl: url })}
+            help="DCOIN artwork shown in deposit, withdrawal, send and P2P wallet coin selectors."
+            previewClassName="h-12 w-12 rounded-full object-contain bg-slate-950 border border-slate-800 p-1"
           />
         </div>
 

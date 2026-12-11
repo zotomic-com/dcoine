@@ -37,6 +37,7 @@ import {
 } from '../types';
 import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
+import { isDcoinToken } from '../services/balances';
 import { ServerSync } from '../services/serverSync';
 import { generateTxHash } from '../utils/crypto';
 import { networkLabel as standardNetworkLabel } from '../utils/networks';
@@ -215,6 +216,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [transferTermsChecked, setTransferTermsChecked] = useState(false);
 
   const allNetworks = StorageService.getAllNetworks();
+  const branding = StorageService.getSiteBranding();
+  /** DCOIN picks up the admin-configured selector logo; other coins keep official artwork. */
+  const coinSelectorIcon = (token: TokenItem): string | undefined =>
+    isDcoinToken(token) ? branding.coinSelectorLogoUrl || token.iconUrl : token.iconUrl;
   const networkLabel = (id: NetworkId): string => {
     const n = allNetworks.find((net) => net.id === id);
     if (!n) return id;
@@ -1395,7 +1400,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         <CoinIcon
                           symbol={t.symbol}
                           network={t.network}
-                          iconUrl={t.iconUrl}
+                          iconUrl={coinSelectorIcon(t)}
                           contractAddress={t.contractAddress}
                           className="h-6 w-6 rounded-full object-contain"
                           fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
