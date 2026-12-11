@@ -75,6 +75,7 @@ interface WalletRow {
   password_hash?: string | null;
   password_salt?: string | null;
   password_set_at?: string | null;
+  password_kind?: string | null;
 }
 
 interface MiningRow {
@@ -249,6 +250,7 @@ export const ServerSync = {
           password_hash: w.passwordHash || null,
           password_salt: w.passwordSalt || null,
           password_set_at: w.passwordSetAt ? new Date(w.passwordSetAt).toISOString() : null,
+          password_kind: w.passwordKind || null,
           created_at: toIso(w.createdAt) || new Date().toISOString(),
         })),
         { onConflict: 'id' }
@@ -1175,6 +1177,9 @@ function rowToWallet(row: WalletRow): UserWallet {
     passwordHash: row.password_hash || undefined,
     passwordSalt: row.password_salt || undefined,
     passwordSetAt: fromIso(row.password_set_at) || undefined,
+    passwordKind: row.password_kind === 'pin' || row.password_kind === 'password'
+      ? row.password_kind
+      : undefined,
   };
 }
 

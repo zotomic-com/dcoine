@@ -1343,7 +1343,7 @@ export class StorageService {
     const list = this.getWallets();
     const updated = list.map((w) =>
       w.id === walletId
-        ? { ...w, passwordHash, passwordSalt, passwordSetAt: setAt }
+        ? { ...w, passwordHash, passwordSalt, passwordSetAt: setAt, passwordKind: 'pin' as const }
         : w
     );
     this.saveWallets(updated);

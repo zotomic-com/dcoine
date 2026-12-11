@@ -11,6 +11,8 @@ interface WalletPasswordModalProps {
   actionLabel: string;
   onVerified: () => void;
   onClose: () => void;
+  /** Ignore an existing (legacy) secret and create a fresh 6-digit PIN. */
+  forceSetup?: boolean;
 }
 
 const PIN_LENGTH = 6;
@@ -40,6 +42,7 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
   actionLabel,
   onVerified,
   onClose,
+  forceSetup = false,
 }) => {
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -64,7 +67,7 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
     setBusy(false);
   }, [isOpen, wallet]);
 
-  const isSetup = useMemo(() => !existingHash, [existingHash]);
+  const isSetup = useMemo(() => forceSetup || !existingHash, [forceSetup, existingHash]);
 
   if (!isOpen || !wallet) return null;
 

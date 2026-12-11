@@ -46,7 +46,11 @@ export const DeviceLock = {
     const user = StorageService.getUser();
     if (!user || user.id !== record.userId) return false;
     const wallet = StorageService.getWalletById(record.walletId);
-    return Boolean(wallet && StorageService.hasWalletPassword(wallet.id));
+    return Boolean(
+      wallet &&
+        wallet.passwordKind === 'pin' &&
+        StorageService.hasWalletPassword(wallet.id)
+    );
   },
 
   /** True when installed as an app (used to label the remember-me option). */

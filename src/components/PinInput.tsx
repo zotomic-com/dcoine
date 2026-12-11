@@ -92,7 +92,7 @@ export const PinInput: React.FC<PinInputProps> = ({
   };
 
   return (
-    <div className="flex items-center justify-center gap-2" role="group" aria-label={ariaLabel}>
+    <div className="flex items-center justify-center gap-1.5 sm:gap-2" role="group" aria-label={ariaLabel}>
       {digits.map((digit, index) => (
         <input
           key={index}
@@ -111,7 +111,7 @@ export const PinInput: React.FC<PinInputProps> = ({
           onKeyDown={(event) => handleKeyDown(index, event)}
           onPaste={handlePaste}
           onFocus={(event) => event.target.select()}
-          className={`h-12 w-11 rounded-xl border bg-slate-950 text-center text-lg font-bold text-white outline-none transition focus:border-amber-500 disabled:opacity-50 ${
+          className={`h-11 w-8 rounded-lg border bg-slate-950 text-center text-base font-bold text-white outline-none transition focus:border-amber-500 disabled:opacity-50 sm:h-12 sm:w-11 sm:rounded-xl sm:text-lg ${
             invalid ? 'border-rose-500/60' : 'border-slate-800'
           }`}
         />

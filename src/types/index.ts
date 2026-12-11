@@ -108,6 +108,8 @@ export interface UserWallet {
   passwordHash?: string;
   passwordSalt?: string;
   passwordSetAt?: number;
+  /** 'pin' = six-digit transaction PIN; 'password' = legacy free-form secret. */
+  passwordKind?: 'pin' | 'password';
   /**
    * One wallet supports every chain. EVM chains share `address`; non-EVM
    * families store their derived receiving address here (solana, tron).

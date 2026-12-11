@@ -474,10 +474,13 @@ export default function App() {
     // "Remember me" upgrades the next launch to a 6-digit PIN unlock. If the
     // wallet has no PIN yet, ask for one now (same PIN used for transactions).
     if (!asAdmin && authenticatedUser.role !== 'admin' && options?.rememberMe) {
-      const lockWallet = refreshedWallets.find((w) => StorageService.hasWalletPassword(w.id));
+      const lockWallet = refreshedWallets.find(
+        (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+      );
       if (lockWallet) {
         DeviceLock.enable(authenticatedUser.id, lockWallet.id);
       } else if (refreshedWallets[0]) {
+        // No 6-digit PIN yet (or only a legacy password): create one now.
         setPinSetupWallet(refreshedWallets[0]);
       }
     }
@@ -760,6 +763,7 @@ export default function App() {
           isOpen
           wallet={pinSetupWallet}
           actionLabel="Create a 6-digit PIN to unlock this device next time."
+          forceSetup
           onClose={() => setPinSetupWallet(null)}
           onVerified={() => {
             const fresh = StorageService.getWalletById(pinSetupWallet.id) || pinSetupWallet;
