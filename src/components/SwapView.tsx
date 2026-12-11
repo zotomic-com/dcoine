@@ -17,6 +17,7 @@ import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, PlatformCommissionConfig, SwapConfig, TokenItem, PlatformTokenStat, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
+import { isDcoinToken } from '../services/balances';
 import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
 import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
@@ -50,6 +51,10 @@ export const SwapView: React.FC<SwapViewProps> = ({
   onRefreshPrices,
 }) => {
   const allNetworks = networks && networks.length > 0 ? networks : StorageService.getAllNetworks();
+  const branding = StorageService.getSiteBranding();
+  /** DCOIN picks up the admin-configured selector logo; other coins keep official artwork. */
+  const coinSelectorIcon = (token: TokenItem): string | undefined =>
+    isDcoinToken(token) ? branding.coinSelectorLogoUrl || token.iconUrl : token.iconUrl;
 
   // Spot balances scanned for the active wallet (persisted by WalletView).
   // Using the shared map keeps Swap in sync with the wallet and P2P pages.
@@ -895,7 +900,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
                   <CoinIcon
                     symbol={t.symbol}
                     network={t.network}
-                    iconUrl={t.iconUrl}
+                    iconUrl={coinSelectorIcon(t)}
                     contractAddress={t.contractAddress}
                     className="h-6 w-6 rounded-full object-contain"
                     fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
@@ -977,7 +982,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
                   <CoinIcon
                     symbol={t.symbol}
                     network={t.network}
-                    iconUrl={t.iconUrl}
+                    iconUrl={coinSelectorIcon(t)}
                     contractAddress={t.contractAddress}
                     className="h-6 w-6 rounded-full object-contain"
                     fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"

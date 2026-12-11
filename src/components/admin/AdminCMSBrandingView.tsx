@@ -123,7 +123,7 @@ export const AdminCMSBrandingView: React.FC = () => {
             label="Coin Selector Logo (DCOIN)"
             value={branding.coinSelectorLogoUrl}
             onChange={(url) => update({ coinSelectorLogoUrl: url })}
-            help="DCOIN artwork shown in deposit, withdrawal, send and P2P wallet coin selectors."
+            help="DCOIN artwork shown in deposit, withdrawal, send, swap and P2P wallet coin selectors."
             previewClassName="h-12 w-12 rounded-full object-contain bg-slate-950 border border-slate-800 p-1"
           />
         </div>
