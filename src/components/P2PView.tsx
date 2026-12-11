@@ -45,6 +45,7 @@ import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
 import { KycVerificationModal } from './KycVerificationModal';
 import { WalletPasswordModal } from './WalletPasswordModal';
+import { TermsConsent } from './TermsConsent';
 
 interface P2PViewProps {
   user: UserProfile;
@@ -122,7 +123,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     null
   );
 
-  /** Confirm every value-moving P2P action with the dedicated wallet password. */
+  /** Confirm every value-moving P2P action with the 6-digit wallet PIN. */
   const requireWalletAuth = (label: string, run: () => void) => {
     setWalletAuthAction({ label, run });
   };
@@ -211,6 +212,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
   );
   const [transferAmount, setTransferAmount] = useState('');
   const [transferDirection, setTransferDirection] = useState<'to_p2p' | 'to_spot'>('to_p2p');
+  const [transferTermsChecked, setTransferTermsChecked] = useState(false);
 
   const allNetworks = StorageService.getAllNetworks();
   const networkLabel = (id: NetworkId): string => {
@@ -876,6 +878,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
     }
 
     setTransferAmount('');
+    setTransferTermsChecked(false);
     confetti({ particleCount: 30 });
   };
 
@@ -1334,8 +1337,9 @@ export const P2PView: React.FC<P2PViewProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!transferTermsChecked) return;
                 requireWalletAuth(
-                  'Confirm your wallet password to move funds between Spot and P2P Escrow.',
+                  'Enter your 6-digit wallet PIN to move funds between Spot and P2P Escrow.',
                   () => handleWalletTransfer(e)
                 );
               }}
@@ -1438,12 +1442,19 @@ export const P2PView: React.FC<P2PViewProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition"
+                    disabled={!transferTermsChecked}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Transfer
                   </button>
                 </div>
               </div>
+
+              <TermsConsent
+                checked={transferTermsChecked}
+                onChange={setTransferTermsChecked}
+                action="transfer"
+              />
             </form>
           </div>
         </div>
@@ -1756,7 +1767,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
             <button
               onClick={() =>
                 requireWalletAuth(
-                  'Confirm your wallet password to place this order and lock seller escrow.',
+                  'Enter your 6-digit wallet PIN to place this order and lock seller escrow.',
                   handleConfirmLockEscrow
                 )
               }
@@ -1899,7 +1910,7 @@ export const P2PView: React.FC<P2PViewProps> = ({
                         type="button"
                         onClick={() =>
                           requireWalletAuth(
-                            'Confirm your wallet password to release escrow to the buyer.',
+                            'Enter your 6-digit wallet PIN to release escrow to the buyer.',
                             () => handleSellerRelease(activeTrade)
                           )
                         }
@@ -1970,8 +1981,8 @@ export const P2PView: React.FC<P2PViewProps> = ({
                 e.preventDefault();
                 requireWalletAuth(
                   adForm.type === 'sell'
-                    ? 'Confirm your wallet password to publish this sell ad backed by P2P escrow.'
-                    : 'Confirm your wallet password to publish this buy ad.',
+                    ? 'Enter your 6-digit wallet PIN to publish this sell ad backed by P2P escrow.'
+                    : 'Enter your 6-digit wallet PIN to publish this buy ad.',
                   () => handleCreateAdOrder(e)
                 );
               }}

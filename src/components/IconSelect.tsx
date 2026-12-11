@@ -64,12 +64,13 @@ export const IconSelect: React.FC<IconSelectProps> = ({
   }, [open]);
 
   return (
-    <div className="relative" ref={rootRef}>
+    <div className="relative max-w-full shrink-0" ref={rootRef}>
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        title={selected?.label}
         onClick={() => setOpen((prev) => !prev)}
         className={`flex items-center justify-between gap-2 text-left focus:outline-none ${className}`}
       >

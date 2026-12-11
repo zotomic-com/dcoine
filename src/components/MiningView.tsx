@@ -19,6 +19,7 @@ import {
   Rocket,
   Info,
   Loader2,
+  BellRing,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MiningSession, Referee, UserProfile } from '../types';
@@ -26,6 +27,7 @@ import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../servic
 import { BalanceService } from '../services/balanceService';
 import { AdGateService, AdGateStatus } from '../services/adGateService';
 import { AdBridge } from '../services/adBridge';
+import { ServerSync } from '../services/serverSync';
 
 interface MiningViewProps {
   user: UserProfile | null;
@@ -43,6 +45,10 @@ export const MiningView: React.FC<MiningViewProps> = ({
   const [referees, setReferees] = useState<Referee[]>([]);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [notifyBusyId, setNotifyBusyId] = useState<string | null>(null);
+  const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
+  const branding = StorageService.getSiteBranding();
+  const miningCoinImage = branding.miningCoinImageUrl || branding.logoUrl || '/logo.png';
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; progress: number }>({
     hours: 24,
     minutes: 0,
@@ -484,6 +490,29 @@ export const MiningView: React.FC<MiningViewProps> = ({
 
   const isSessionFinished = miningSession.isActive && timeLeft.hours === 0 && timeLeft.minutes === 0 && timeLeft.seconds === 0;
 
+  /** Nudge an idle downline member to come back and start mining. */
+  const handleNotifyReferee = async (ref: Referee) => {
+    if (!user || ref.status === 'active') return;
+    setNotifyBusyId(ref.id);
+    setNotifyFeedback(null);
+    const result = await ServerSync.notifyReferral(
+      ref.id,
+      'Your mining reactor is idle',
+      `${user.username} invited you back to Dcoine. Start your free 24-hour mining session to keep earning DCOIN.`
+    );
+    if (result.success) {
+      setNotifyFeedback(`Reminder sent to ${ref.name}.`);
+    } else if (result.reason === 'already_notified_recently') {
+      setNotifyFeedback(`${ref.name} was already reminded in the last 20 hours.`);
+    } else if (result.reason === 'offline' || result.reason === 'network') {
+      setNotifyFeedback('You are offline — the reminder was not sent.');
+    } else {
+      setNotifyFeedback(`Could not notify ${ref.name} right now. Please try again later.`);
+    }
+    setNotifyBusyId(null);
+    setTimeout(() => setNotifyFeedback(null), 5000);
+  };
+
   const requiredBoostAds = AdGateService.requiredAds('boost_mining');
   const boostWatched = Math.max(
     boostStatus?.watched ?? 0,
@@ -522,7 +551,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
           <div className="flex sm:flex-col items-center sm:items-end gap-2 w-full sm:w-auto justify-between sm:justify-start border-t sm:border-t-0 border-slate-800 pt-3 sm:pt-0">
             <span className="text-xs text-slate-400">Total Lifetime Mined</span>
             <div className="flex items-center gap-1.5 bg-slate-950/60 px-3 py-1.5 rounded-2xl border border-slate-800">
-              <img src="/logo.png?v=2" alt="DCOIN" className="w-5 h-5 rounded-full" />
+              <img src={miningCoinImage} alt="DCOIN" className="w-5 h-5 rounded-full object-contain" />
               <span className="text-base sm:text-lg font-mono font-bold text-amber-300">
                 {(user ? miningSession.totalMinedLifetime : 0).toFixed(2)}
               </span>
@@ -579,7 +608,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
             {/* Central Coin & Button */}
             <div className="relative z-10 flex flex-col items-center justify-center p-4">
               <img
-                src="/logo.png?v=2"
+                src={miningCoinImage}
                 alt="Dcoine Logo"
                 className={`w-20 h-20 sm:w-24 sm:h-24 object-contain filter drop-shadow-[0_0_20px_rgba(245,158,11,0.6)] transition-transform duration-500 ${
                   user && miningSession.isActive ? 'scale-105 animate-[bounce_4s_ease-in-out_infinite]' : 'opacity-85'
@@ -863,6 +892,11 @@ export const MiningView: React.FC<MiningViewProps> = ({
             <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2.5">
               Your Mining Team ({referees.length})
             </h3>
+            {notifyFeedback && (
+              <div className="mb-2 p-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300">
+                {notifyFeedback}
+              </div>
+            )}
             {referees.length === 0 ? (
               <div className="p-6 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-center text-xs text-slate-500">
                 No referrals yet. Share your code <strong className="text-amber-400">{user.referralCode}</strong> to earn +0.1 DC/24h per active invitee!
@@ -894,11 +928,28 @@ export const MiningView: React.FC<MiningViewProps> = ({
                         <span className="text-[10px] text-slate-400">{ref.email}</span>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <span className="text-xs font-mono font-bold text-amber-300">
-                        +{ref.dcoinEarnedBonus.toFixed(1)} DCOIN
-                      </span>
-                      <span className="block text-[10px] text-slate-500">Tier-1 Bonus</span>
+                    <div className="flex items-center gap-2">
+                      <div className="text-right">
+                        <span className="text-xs font-mono font-bold text-amber-300">
+                          +{ref.dcoinEarnedBonus.toFixed(1)} DCOIN
+                        </span>
+                        <span className="block text-[10px] text-slate-500">Tier-1 Bonus</span>
+                      </div>
+                      {ref.status !== 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleNotifyReferee(ref)}
+                          disabled={notifyBusyId === ref.id}
+                          title={`Send ${ref.name} a mining reminder`}
+                          className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition disabled:opacity-50"
+                        >
+                          {notifyBusyId === ref.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <BellRing className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

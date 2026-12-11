@@ -15,12 +15,15 @@ import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { AnnouncementTicker } from './components/AnnouncementTicker';
 import { NotificationModal } from './components/NotificationModal';
 import { GlobalAdCode } from './components/GlobalAdCode';
+import { AppLockScreen } from './components/AppLockScreen';
+import { WalletPasswordModal } from './components/WalletPasswordModal';
 import { AppNotification, BlockchainNetwork, MiningSession, TokenItem, UserProfile, UserWallet } from './types';
 import { NETWORKS, StorageService } from './services/storage';
 import { MarketService } from './services/marketService';
 import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
 import { applyBranding } from './services/branding';
+import { DeviceLock } from './services/deviceLock';
 
 // Route-level code splitting: heavy views load on demand so first paint stays light.
 const MiningView = React.lazy(() =>
@@ -84,6 +87,10 @@ export default function App() {
   const [tokens, setTokens] = useState<TokenItem[]>(() => MarketService.normalizeTokens(StorageService.getTokens()));
   const [pricesUpdatedAt, setPricesUpdatedAt] = useState<number>(() => Date.now());
   const [miningSession, setMiningSession] = useState<MiningSession>(() => StorageService.getMiningSession());
+
+  // Device PIN lock (Trust Wallet-style). Only armed after "Remember me" login.
+  const [isLocked, setIsLocked] = useState(false);
+  const [pinSetupWallet, setPinSetupWallet] = useState<UserWallet | null>(null);
 
   // Dark / light theme (persisted) — applied at the document root for CSS overrides
   useEffect(() => {
@@ -178,6 +185,7 @@ export default function App() {
       setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
       setMiningSession(StorageService.getMiningSession());
       setNotifications(StorageService.getNotifications());
+      setIsLocked(DeviceLock.isActive());
     };
 
     restore();
@@ -220,6 +228,27 @@ export default function App() {
       clearInterval(interval);
     };
   }, [user?.id]);
+
+  // Idle-mining reminder: once per 20h, drop a bell notification when the
+  // signed-in user has no active mining session.
+  useEffect(() => {
+    if (!user || user.role === 'admin' || miningSession.isActive) return;
+    const key = `dcoine_mining_reminder_${user.id}`;
+    try {
+      const last = Number(localStorage.getItem(key) || 0);
+      if (Date.now() - last < 20 * 60 * 60 * 1000) return;
+      StorageService.addNotification({
+        recipientRole: 'user',
+        title: 'Your mining reactor is idle',
+        message: 'Start your free 24-hour mining session to keep earning DCOIN every day.',
+        type: 'mining',
+        linkTab: 'mining',
+        isRead: false,
+      });
+      localStorage.setItem(key, String(Date.now()));
+      setNotifications(StorageService.getNotifications());
+    } catch {}
+  }, [user?.id, user?.role, miningSession.isActive]);
 
   // Sync notifications & cross-tab session state in real-time
   useEffect(() => {
@@ -376,6 +405,9 @@ export default function App() {
   // Handle User Logout (Clears session, resets to guest mode)
   const handleLogout = () => {
     void UserSession.logout();
+    DeviceLock.clear();
+    setIsLocked(false);
+    setPinSetupWallet(null);
     setUser(null);
     setIsAdminMode(false);
     setIsAdminSidebarOpen(false);
@@ -413,7 +445,11 @@ export default function App() {
   };
 
   // Handle successful login or registration
-  const handleLoginSuccess = async (authenticatedUser: UserProfile, asAdmin: boolean) => {
+  const handleLoginSuccess = async (
+    authenticatedUser: UserProfile,
+    asAdmin: boolean,
+    options?: { rememberMe?: boolean }
+  ) => {
     // Re-hydrate from the database now that the signed-in account is known, so
     // admin-only settings (CMS pages, integrations, etc.) load before the admin
     // panel mounts instead of being displayed as defaults.
@@ -428,12 +464,23 @@ export default function App() {
       setCurrentTab('mining');
     }
     // Update live tokens and wallets for this user
-    setWallets(StorageService.getWallets());
+    const refreshedWallets = StorageService.getWallets();
+    setWallets(refreshedWallets);
     setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
     setMiningSession(StorageService.getMiningSession());
     setNotifications(StorageService.getNotifications());
-    const refreshedWallets = StorageService.getWallets();
     if (refreshedWallets.length > 0) setActiveWallet(refreshedWallets[0]);
+
+    // "Remember me" upgrades the next launch to a 6-digit PIN unlock. If the
+    // wallet has no PIN yet, ask for one now (same PIN used for transactions).
+    if (!asAdmin && authenticatedUser.role !== 'admin' && options?.rememberMe) {
+      const lockWallet = refreshedWallets.find((w) => StorageService.hasWalletPassword(w.id));
+      if (lockWallet) {
+        DeviceLock.enable(authenticatedUser.id, lockWallet.id);
+      } else if (refreshedWallets[0]) {
+        setPinSetupWallet(refreshedWallets[0]);
+      }
+    }
   };
 
   if (!contentReady) {
@@ -442,6 +489,26 @@ export default function App() {
         Loading Dcoine…
       </div>
     );
+  }
+
+  // Device PIN lock: shown on launch when the user ticked "Remember me".
+  if (isLocked && user) {
+    const lockedWalletId = DeviceLock.get()?.walletId;
+    const lockedWallet = lockedWalletId ? StorageService.getWalletById(lockedWalletId) : null;
+    if (lockedWallet) {
+      return (
+        <AppLockScreen
+          user={user}
+          wallet={lockedWallet}
+          onUnlock={() => setIsLocked(false)}
+          onSignOut={() => {
+            DeviceLock.clear();
+            setIsLocked(false);
+            handleLogout();
+          }}
+        />
+      );
+    }
   }
 
   return (
@@ -685,6 +752,22 @@ export default function App() {
             initialMode={authModalInitialMode}
           />
         </Suspense>
+      )}
+
+      {/* First "Remember me" login: create the 6-digit device-unlock PIN. */}
+      {pinSetupWallet && (
+        <WalletPasswordModal
+          isOpen
+          wallet={pinSetupWallet}
+          actionLabel="Create a 6-digit PIN to unlock this device next time."
+          onClose={() => setPinSetupWallet(null)}
+          onVerified={() => {
+            const fresh = StorageService.getWalletById(pinSetupWallet.id) || pinSetupWallet;
+            if (user) DeviceLock.enable(user.id, fresh.id);
+            setWallets(StorageService.getWallets());
+            setPinSetupWallet(null);
+          }}
+        />
       )}
 
       {/* Notification Center Modal */}

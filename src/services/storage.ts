@@ -2406,6 +2406,8 @@ export class StorageService {
     logoUrl: '/logo.png',
     faviconUrl: '/favicon.png',
     pwaIconUrl: '/pwa-any-192x192.png',
+    miningCoinImageUrl: '/logo.png',
+    authCoinImageUrl: '/logo.png',
   };
 
   private static DEFAULT_SITE_CHROME: SiteChromeSettings = {

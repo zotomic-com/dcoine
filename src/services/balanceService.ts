@@ -64,6 +64,14 @@ export interface BalanceRpcResult {
   escrow_balance?: number;
 }
 
+export interface SendRpcResult {
+  success: boolean;
+  recipient_id?: string;
+  recipient_username?: string;
+  balance?: number;
+  tx_hash?: string;
+}
+
 export const BalanceService = {
   async startMining(): Promise<MiningRpcResult | null> {
     return rpc<MiningRpcResult>('start_mining_session');
@@ -161,6 +169,27 @@ export const BalanceService = {
 
   async p2pRefundTrade(tradeId: string): Promise<BalanceRpcResult | null> {
     return rpc<BalanceRpcResult>('p2p_refund_trade', { p_trade_id: tradeId });
+  },
+
+  /**
+   * Send balance to another Dcoine account. The recipient may be a username,
+   * email, referral code or account id; the RPC resolves it and settles both
+   * legs atomically.
+   */
+  async sendToUser(
+    recipient: string,
+    tokenId: string,
+    amount: number,
+    note: string,
+    idempotencyKey: string
+  ): Promise<SendRpcResult | null> {
+    return rpc<SendRpcResult>('send_to_user', {
+      p_recipient: recipient,
+      p_token_id: tokenId,
+      p_amount: amount,
+      p_note: note || null,
+      p_idempotency_key: idempotencyKey,
+    });
   },
 
   async adminAdjustBalance(

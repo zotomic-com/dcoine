@@ -25,6 +25,7 @@ import {
   Square,
   CheckSquare,
   Eraser,
+  Loader2,
 } from 'lucide-react';
 import { AppNotification, UserProfile } from '../types';
 import { StorageService } from '../services/storage';
@@ -62,6 +63,8 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   const [newRole, setNewRole] = useState<'all' | 'user' | 'admin'>('all');
   const [newType, setNewType] = useState<AppNotification['type']>('info');
   const [newLinkTab, setNewLinkTab] = useState('');
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [broadcastNotice, setBroadcastNotice] = useState<string | null>(null);
 
   // Sync notifications across tabs in real-time
   useEffect(() => {
@@ -253,6 +256,29 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     setNewTitle('');
     setNewMessage('');
     setShowBroadcastForm(false);
+  };
+
+  /** Admin: push one mining reminder to every inactive miner. */
+  const handleMiningReminder = async () => {
+    setReminderBusy(true);
+    setBroadcastNotice(null);
+    const count = await ServerSync.adminNotifyInactiveMiners(
+      newTitle.trim() || 'Start your 24h mining session',
+      newMessage.trim() ||
+        'Your DCOIN mining reactor is idle. Activate a session to keep earning every day.',
+      1
+    );
+    if (count === null) {
+      setBroadcastNotice('Reminder could not be sent. Check your connection and admin role.');
+    } else {
+      setBroadcastNotice(
+        count === 0
+          ? 'No inactive miners needed a reminder right now.'
+          : `Mining reminder sent to ${count} inactive miner${count === 1 ? '' : 's'}.`
+      );
+    }
+    setReminderBusy(false);
+    setTimeout(() => setBroadcastNotice(null), 6000);
   };
 
   const getNotificationIcon = (type: AppNotification['type']) => {
@@ -583,7 +609,27 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
                   />
                 </div>
 
-                <div className="flex justify-end gap-2">
+                {broadcastNotice && (
+                  <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+                    {broadcastNotice}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleMiningReminder()}
+                    disabled={reminderBusy}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/30 text-amber-300 font-bold text-xs transition disabled:opacity-50 cursor-pointer inline-flex items-center gap-1.5"
+                    title="Notify every user whose latest mining session is idle"
+                  >
+                    {reminderBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Pickaxe className="w-3.5 h-3.5" />
+                    )}
+                    Remind Inactive Miners
+                  </button>
                   <button
                     type="submit"
                     className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition cursor-pointer"

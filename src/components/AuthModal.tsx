@@ -21,7 +21,11 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile | null;
-  onLoginSuccess: (user: UserProfile, isAdmin: boolean) => void;
+  onLoginSuccess: (
+    user: UserProfile,
+    isAdmin: boolean,
+    options?: { rememberMe?: boolean }
+  ) => void;
   initialMode?: 'login' | 'signup' | 'admin_login';
 }
 
@@ -36,9 +40,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     initialMode === 'admin_login' ? 'admin_step1' : initialMode
   );
 
+  const branding = StorageService.getSiteBranding();
+  const authCoinImage = branding.authCoinImageUrl || branding.logoUrl || '/logo.png';
+
   // Form Fields
   const [emailOrUsername, setEmailOrUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [referralCode, setReferralCode] = useState('');
@@ -191,7 +199,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       // Regular user (or admin without 2FA) -> route straight in
       StorageService.saveUser(authenticatedUser);
-      onLoginSuccess(authenticatedUser, authenticatedUser.role === 'admin');
+      onLoginSuccess(authenticatedUser, authenticatedUser.role === 'admin', { rememberMe });
       onClose();
       confetti({ particleCount: 35, spread: 60 });
     } finally {
@@ -406,7 +414,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Modal Header */}
         <div className="text-center mb-5">
           <div className="inline-flex p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 mb-2">
-            <img src="/logo.png?v=2" alt="Dcoine" className="w-10 h-10 object-contain drop-shadow" />
+            <img src={authCoinImage} alt="Dcoine" className="w-10 h-10 object-contain drop-shadow" />
           </div>
           <h2 className="text-xl font-extrabold text-white">
             {mode === 'login' && 'Sign In to Dcoine'}
@@ -502,6 +510,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
             </div>
+
+            <label className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
+              />
+              <span>
+                Remember me — unlock this device with my 6-digit PIN next time instead of my
+                password.
+              </span>
+            </label>
 
             <button
               type="submit"

@@ -24,6 +24,7 @@ import { networkLabel } from '../utils/networks';
 import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
 import { WalletPasswordModal } from './WalletPasswordModal';
+import { TermsConsent } from './TermsConsent';
 
 interface SwapViewProps {
   tokens: TokenItem[];
@@ -149,6 +150,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
   );
   const [confirmNetworkChecked, setConfirmNetworkChecked] = useState(false);
   const [confirmRateChecked, setConfirmRateChecked] = useState(false);
+  const [swapTermsChecked, setSwapTermsChecked] = useState(false);
   const lastAutoRefreshRef = React.useRef<number>(0);
 
   useEffect(() => {
@@ -432,6 +434,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
     if (!validateSwap()) return;
     setConfirmNetworkChecked(false);
     setConfirmRateChecked(false);
+    setSwapTermsChecked(false);
     setShowSwapConfirm(true);
   };
 
@@ -439,6 +442,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
   const executeSwap = async () => {
     setIsSwapping(true);
     setShowSwapConfirm(false);
+    setSwapTermsChecked(false);
 
     const userId = StorageService.getUser()?.id;
     let outputNum = parseFloat(calculatedToAmount);
@@ -1414,6 +1418,8 @@ export const SwapView: React.FC<SwapViewProps> = ({
               </span>
             </label>
 
+            <TermsConsent checked={swapTermsChecked} onChange={setSwapTermsChecked} action="swap" />
+
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
@@ -1426,11 +1432,11 @@ export const SwapView: React.FC<SwapViewProps> = ({
                 type="button"
                 onClick={() =>
                   setWalletAuthAction({
-                    label: `Confirm your wallet password to swap ${fromToken.symbol} for ${toToken.symbol}.`,
+                    label: `Enter your 6-digit wallet PIN to swap ${fromToken.symbol} for ${toToken.symbol}.`,
                     run: executeSwap,
                   })
                 }
-                disabled={!confirmNetworkChecked || !confirmRateChecked}
+                disabled={!confirmNetworkChecked || !confirmRateChecked || !swapTermsChecked}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Confirm & Swap

@@ -19,6 +19,8 @@ export const AdminCMSBrandingView: React.FC = () => {
       logoUrl: branding.logoUrl.trim(),
       faviconUrl: branding.faviconUrl.trim(),
       pwaIconUrl: branding.pwaIconUrl.trim(),
+      miningCoinImageUrl: branding.miningCoinImageUrl.trim() || branding.logoUrl.trim(),
+      authCoinImageUrl: branding.authCoinImageUrl.trim() || branding.logoUrl.trim(),
     };
     StorageService.saveSiteBranding(next);
     applyBranding(next);
@@ -91,6 +93,20 @@ export const AdminCMSBrandingView: React.FC = () => {
             value={branding.pwaIconUrl}
             onChange={(url) => update({ pwaIconUrl: url })}
             help="Used for the installable app icon. Use a square image, ideally 512×512."
+          />
+
+          <ImageField
+            label="Mining Coin Image"
+            value={branding.miningCoinImageUrl}
+            onChange={(url) => update({ miningCoinImageUrl: url })}
+            help="Coin artwork shown in the mining reactor and lifetime-mined counter. A round PNG works best."
+          />
+
+          <ImageField
+            label="Login / Signup Coin Image"
+            value={branding.authCoinImageUrl}
+            onChange={(url) => update({ authCoinImageUrl: url })}
+            help="Coin artwork shown above the login, signup and password-reset forms."
           />
         </div>
 

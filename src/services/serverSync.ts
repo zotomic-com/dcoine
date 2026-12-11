@@ -816,6 +816,74 @@ export const ServerSync = {
     }
   },
 
+  /**
+   * Nudge one downline user (e.g. an idle referee). The SQL function verifies
+   * that the caller is the referrer and rate-limits nudges to one per 20h.
+   */
+  async notifyReferral(
+    referralId: string,
+    title: string,
+    message: string
+  ): Promise<{ success: boolean; reason?: string }> {
+    if (!supabase) return { success: false, reason: 'offline' };
+    try {
+      const { data, error } = await supabase.rpc('notify_referral', {
+        p_referral_id: referralId,
+        p_title: title,
+        p_message: message,
+      });
+      if (error) return { success: false, reason: error.message };
+      return (data as { success: boolean; reason?: string }) || { success: false };
+    } catch {
+      return { success: false, reason: 'network' };
+    }
+  },
+
+  /** Admin: push a mining reminder to every inactive miner. Returns count. */
+  async adminNotifyInactiveMiners(
+    title: string,
+    message: string,
+    idleDays = 1
+  ): Promise<number | null> {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase.rpc('admin_notify_inactive_miners', {
+        p_title: title,
+        p_message: message,
+        p_idle_days: idleDays,
+      });
+      if (error) return null;
+      const result = data as { success?: boolean; count?: number } | null;
+      return result?.success ? Number(result.count || 0) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Admin: push a notification to a single account. */
+  async adminNotifyUser(
+    userId: string,
+    title: string,
+    message: string,
+    type: AppNotification['type'] = 'info',
+    linkTab?: string
+  ): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const { data, error } = await supabase.rpc('admin_notify_user', {
+        p_user_id: userId,
+        p_title: title,
+        p_message: message,
+        p_type: type,
+        p_link_tab: linkTab || null,
+      });
+      if (error) return false;
+      return Boolean((data as { success?: boolean } | null)?.success);
+    } catch {
+      return false;
+    }
+  },
+
   async validateReferralRemote(
     code: string
   ): Promise<{ valid: boolean; referrerName?: string }> {

@@ -24,6 +24,7 @@ import {
   Pencil,
   Trash2,
   Loader2,
+  Send,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet, CoinTransferRequest } from '../types';
@@ -58,6 +59,7 @@ import { WalletPasswordModal } from './WalletPasswordModal';
 import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
 import { AddressQr } from './AddressQr';
+import { TermsConsent } from './TermsConsent';
 import { networkLabel } from '../utils/networks';
 import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
 import { getDcoinBalance, isDcoinToken } from '../services/balances';
@@ -348,6 +350,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showSwitchModal, setShowSwitchModal] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [showSendModal, setShowSendModal] = useState(false);
   const [showAddTokenModal, setShowAddTokenModal] = useState(false);
   const [showAddChainModal, setShowAddChainModal] = useState(false);
   const [showKeyDetailsModal, setShowKeyDetailsModal] = useState(false);
@@ -400,6 +403,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [depositTxHash, setDepositTxHash] = useState('');
   const [depositSubmitted, setDepositSubmitted] = useState(false);
   const [depositError, setDepositError] = useState<string | null>(null);
+  const [depositTermsChecked, setDepositTermsChecked] = useState(false);
   const [verifyingDeposit, setVerifyingDeposit] = useState(false);
   const [depositCredit, setDepositCredit] = useState<{
     amount: number;
@@ -432,6 +436,23 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [withdrawAddressChecked, setWithdrawAddressChecked] = useState(false);
   const [withdrawRiskChecked, setWithdrawRiskChecked] = useState(false);
+  const [withdrawTermsChecked, setWithdrawTermsChecked] = useState(false);
+
+  // Send-to-another-user state
+  const [sendChain, setSendChain] = useState<NetworkId>('dcoine');
+  const [sendTokenId, setSendTokenId] = useState<string>('dcoin');
+  const [sendRecipient, setSendRecipient] = useState('');
+  const [sendAmount, setSendAmount] = useState('');
+  const [sendNote, setSendNote] = useState('');
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
+  const [sendTermsChecked, setSendTermsChecked] = useState(false);
+  const [sendSuccess, setSendSuccess] = useState<{
+    recipient: string;
+    amount: number;
+    symbol: string;
+    hash: string;
+  } | null>(null);
 
   // Custom Token Form state
   const [customTokenNetwork, setCustomTokenNetwork] = useState<NetworkId>('dcoine');
@@ -582,6 +603,45 @@ export const WalletView: React.FC<WalletViewProps> = ({
     0,
     withdrawVariants.reduce((sum, t) => sum + effectiveBalance(t), 0) - withdrawLocked
   );
+
+  /** Coins offered in the Send dialog for the selected chain (popular first). */
+  const sendChainTokens = (() => {
+    const list = tokens.filter((t) => t.network === sendChain);
+    const popular = popularTokens(list);
+    const selected = list.find((t) => t.id === sendTokenId);
+    if (selected && !popular.some((t) => t.id === selected.id)) {
+      return [selected, ...popular.slice(0, MAX_POPULAR_TOKENS - 1)];
+    }
+    return popular;
+  })();
+  const sendToken = sendChainTokens.find((t) => t.id === sendTokenId) || sendChainTokens[0] || tokens[0];
+  const sendAvailable = sendToken
+    ? Math.max(
+        0,
+        effectiveBalance(sendToken) -
+          (isDcoinToken(sendToken) ? Number(sendToken.lockedBalance) || 0 : 0)
+      )
+    : 0;
+
+  const openSendModal = () => {
+    const first = popularTokens(tokens.filter((t) => t.network === sendChain))[0] || tokens[0];
+    setSendChain(first?.network || 'dcoine');
+    setSendTokenId(first?.id || 'dcoin');
+    setSendRecipient('');
+    setSendAmount('');
+    setSendNote('');
+    setSendError(null);
+    setSendTermsChecked(false);
+    setSendSuccess(null);
+    setShowSendModal(true);
+  };
+
+  const handleSendChainChange = (next: NetworkId) => {
+    setSendChain(next);
+    const first = popularTokens(tokens.filter((t) => t.network === next))[0];
+    if (first) setSendTokenId(first.id);
+    setSendError(null);
+  };
 
   /** Pick the most popular coin when the user switches the deposit chain. */
   const handleDepositChainChange = (next: NetworkId) => {
@@ -1175,6 +1235,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // Runs only after the user ticks both confirmation boxes in the review modal.
   const executeWithdraw = async () => {
     setShowWithdrawConfirm(false);
+    setWithdrawTermsChecked(false);
     const token = withdrawToken;
     const amountNum = parseFloat(withdrawAmount);
     if (!token || isNaN(amountNum) || amountNum <= 0) return;
@@ -1534,8 +1595,29 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   // 5. Deposit: credit only after a real on-chain transfer is verified.
-  const handleDepositSubmit = async (e: React.FormEvent) => {
+  const handleDepositSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setDepositError(null);
+    if (!depositToken) return;
+    if (!depositAddress) {
+      setDepositError(
+        `Your ${depositNetwork.name} receiving address is still being prepared. Try again in a moment.`
+      );
+      return;
+    }
+    if (!depositTermsChecked) {
+      setDepositError('Please accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    requireWalletAuth(
+      `Enter your 6-digit wallet PIN to authorise this ${depositToken.symbol} deposit.`,
+      () => {
+        void performDeposit();
+      }
+    );
+  };
+
+  const performDeposit = async () => {
     setDepositError(null);
     if (!depositToken) return;
     if (!depositAddress) {
@@ -1574,6 +1656,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setTxHistory(StorageService.getTransactions());
       setDepositCredit({ amount: amountNum, symbol: depositToken.symbol, hash: tx.hash });
       setDepositSubmitted(true);
+      setDepositTermsChecked(false);
       return;
     }
 
@@ -1690,10 +1773,125 @@ export const WalletView: React.FC<WalletViewProps> = ({
         explorerUrl,
       });
       setDepositSubmitted(true);
+      setDepositTermsChecked(false);
     } catch (err) {
       setDepositError(friendlyError(err, 'Could not verify this deposit. Please try again.'));
     } finally {
       setVerifyingDeposit(false);
+    }
+  };
+
+  // 5b. Send: transfer balance to another Dcoine account (username/email/code).
+  const handleSendSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendError(null);
+    if (!sendToken) return;
+    const recipient = sendRecipient.trim();
+    const amountNum = parseFloat(sendAmount);
+    if (!recipient) {
+      setSendError('Enter the recipient username, email or referral code.');
+      return;
+    }
+    if (recipient.toLowerCase() === (StorageService.getUser()?.email || '').toLowerCase()) {
+      setSendError('You cannot send funds to your own account.');
+      return;
+    }
+    if (isNaN(amountNum) || amountNum <= 0) {
+      setSendError('Enter a valid amount.');
+      return;
+    }
+    if (amountNum > sendAvailable) {
+      setSendError(`Insufficient ${sendToken.symbol} balance.`);
+      return;
+    }
+    if (!sendTermsChecked) {
+      setSendError('Please accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    requireWalletAuth(
+      `Enter your 6-digit wallet PIN to send ${amountNum} ${sendToken.symbol} to ${recipient}.`,
+      () => {
+        void executeSend(recipient, amountNum);
+      }
+    );
+  };
+
+  const executeSend = async (recipient: string, amountNum: number) => {
+    if (!sendToken) return;
+    setIsSending(true);
+    setSendError(null);
+    const token = sendToken;
+    try {
+      const idempotencyKey = `send-${activeWallet.id}-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
+      const result = await BalanceService.sendToUser(
+        recipient,
+        token.id,
+        amountNum,
+        sendNote.trim(),
+        idempotencyKey
+      );
+
+      const nextBalance =
+        result?.balance !== undefined
+          ? Number(result.balance)
+          : parseFloat(Math.max(0, effectiveBalance(token) - amountNum).toFixed(8));
+
+      const updatedTokens = tokens.map((t) =>
+        t.id === token.id ? { ...t, balance: nextBalance } : t
+      );
+      onUpdateTokens(updatedTokens);
+      StorageService.saveTokens(updatedTokens);
+
+      // When Supabase is not configured the RPC returns null; keep a local row
+      // so demo mode still shows a receipt. Online transfers are written by SQL.
+      if (!result) {
+        StorageService.addTransaction({
+          id: `tx-send-${Date.now()}`,
+          type: 'send',
+          symbol: token.symbol,
+          amount: amountNum,
+          network: token.network,
+          hash: `send_${Date.now()}`,
+          from: activeWallet.address,
+          to: recipient,
+          toUserName: recipient,
+          status: 'completed',
+          timestamp: Date.now(),
+          fee: 0,
+          chain: token.network,
+          note: sendNote.trim() || undefined,
+        });
+      }
+
+      StorageService.logActivity('send', `Sent ${amountNum} ${token.symbol} to ${recipient}`, {
+        recipient,
+        amount: amountNum,
+        symbol: token.symbol,
+        network: token.network,
+        hash: result?.tx_hash,
+      });
+
+      setTxHistory(StorageService.getTransactions());
+      setSendSuccess({
+        recipient: result?.recipient_username || recipient,
+        amount: amountNum,
+        symbol: token.symbol,
+        hash: result?.tx_hash || `send_${Date.now()}`,
+      });
+      setSendTermsChecked(false);
+      setSendAmount('');
+      confetti({ particleCount: 45, spread: 60 });
+      void ServerSync.pushActivity(StorageService.getUser()?.id || activeWallet.id, {
+        actionType: 'send',
+        title: `Sent ${amountNum} ${token.symbol} to ${recipient}`,
+        metadata: { recipient, amount: amountNum, symbol: token.symbol },
+      });
+    } catch (err) {
+      setSendError(friendlyError(err, 'Could not send these funds. Please try again.'));
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -1897,24 +2095,24 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <>
                 <button
                   onClick={() =>
-                    requireWalletAuth('Confirm your wallet password to open recovery keys.', () =>
+                    requireWalletAuth('Enter your 6-digit wallet PIN to open recovery keys.', () =>
                       setShowKeyDetailsModal(true)
                     )
                   }
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-xs text-amber-400 font-medium transition cursor-pointer"
                   title={
                     activeWallet.passwordHash
-                      ? 'Wallet password is active — view seed phrase and keys'
-                      : 'Set a separate wallet password and view seed phrase'
+                      ? 'Wallet PIN is active — view seed phrase and keys'
+                      : 'Set a 6-digit wallet PIN and view seed phrase'
                   }
                 >
                   <Key className="w-3.5 h-3.5 flex-shrink-0" />
-                  <span className="hidden sm:inline">{activeWallet.passwordHash ? 'Keys' : 'Set Password'}</span>
+                  <span className="hidden sm:inline">{activeWallet.passwordHash ? 'Keys' : 'Set PIN'}</span>
                 </button>
                 {activeWallet.passwordHash && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
-                    title="Wallet password is set and required for every transaction"
+                    title="6-digit wallet PIN is set and required for every transaction"
                   >
                     <Lock className="w-3 h-3" />
                     Locked
@@ -1970,37 +2168,55 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
 
         {/* Action Buttons Row */}
-        <div className="grid grid-cols-4 gap-2.5 mt-6">
+        <div className="grid grid-cols-5 gap-2 mt-6">
           <button
-            onClick={() => setShowDepositModal(true)}
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 transition transform active:scale-95"
+            onClick={() => {
+              setDepositTermsChecked(false);
+              setDepositSubmitted(false);
+              setDepositError(null);
+              setShowDepositModal(true);
+            }}
+            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 transition transform active:scale-95"
           >
             <ArrowDownLeft className="w-5 h-5 mb-1" />
-            <span className="text-xs font-semibold">Deposit</span>
+            <span className="text-[11px] font-semibold">Deposit</span>
           </button>
 
           <button
-            onClick={() => setShowWithdrawModal(true)}
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
+            onClick={() => {
+              setWithdrawTermsChecked(false);
+              setWithdrawAddressChecked(false);
+              setWithdrawRiskChecked(false);
+              setShowWithdrawModal(true);
+            }}
+            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
           >
             <ArrowUpRight className="w-5 h-5 mb-1 text-slate-300" />
-            <span className="text-xs font-semibold">Withdraw</span>
+            <span className="text-[11px] font-semibold">Withdraw</span>
+          </button>
+
+          <button
+            onClick={openSendModal}
+            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/30 text-teal-300 transition transform active:scale-95"
+          >
+            <Send className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-semibold">Send</span>
           </button>
 
           <div
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-slate-400 cursor-default"
+            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-slate-400 cursor-default"
             title="Each account has exactly one non-custodial Dcoine Vault. Connect a 3rd-party wallet to add another address."
           >
             <ShieldCheck className="w-5 h-5 mb-1 text-emerald-400/80" />
-            <span className="text-xs font-semibold">Single Vault</span>
+            <span className="text-[11px] font-semibold">Single Vault</span>
           </div>
 
           <button
             onClick={() => setShowConnectModal(true)}
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
+            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
           >
             <Layers className="w-5 h-5 mb-1 text-indigo-400" />
-            <span className="text-xs font-semibold">Connect 3P</span>
+            <span className="text-[11px] font-semibold">Connect 3P</span>
           </button>
         </div>
 
@@ -2163,6 +2379,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <div className="p-2 rounded-xl bg-slate-800 text-amber-400">
                     {tx.type === 'deposit' && <ArrowDownLeft className="w-4 h-4 text-emerald-400" />}
                     {tx.type === 'withdraw' && <ArrowUpRight className="w-4 h-4 text-rose-400" />}
+                    {tx.type === 'send' && <ArrowUpRight className="w-4 h-4 text-teal-300" />}
+                    {tx.type === 'receive' && <ArrowDownLeft className="w-4 h-4 text-teal-300" />}
                     {tx.type === 'mine' && <Sparkles className="w-4 h-4 text-amber-400" />}
                     {tx.type === 'swap' && <RefreshCw className="w-4 h-4 text-blue-400" />}
                     {(tx.type === 'p2p_buy' || tx.type === 'p2p_sell') && <WalletCards className="w-4 h-4 text-purple-400" />}
@@ -2178,7 +2396,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
                 <div className="text-right">
                   <span className="font-mono font-bold text-white">
-                    {tx.type === 'withdraw' ? '-' : '+'}
+                    {tx.type === 'withdraw' || tx.type === 'send' ? '-' : '+'}
                     {tx.amount} {tx.symbol}
                   </span>
                   <span className="block text-[10px] text-slate-500">
@@ -2972,9 +3190,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   verified on-chain.
                 </p>
 
+                <TermsConsent
+                  checked={depositTermsChecked}
+                  onChange={setDepositTermsChecked}
+                  action="deposit"
+                />
+
                 <button
                   type="submit"
                   disabled={
+                    !depositTermsChecked ||
                     verifyingDeposit ||
                     !depositAddress ||
                     (!activeWallet.privateKey &&
@@ -3294,6 +3519,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </span>
             </label>
 
+            <TermsConsent
+              checked={withdrawTermsChecked}
+              onChange={setWithdrawTermsChecked}
+              action="withdrawal"
+            />
+
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
@@ -3305,11 +3536,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  requireWalletAuth('Confirm your wallet password to authorize this withdrawal.', () =>
+                  requireWalletAuth('Enter your 6-digit wallet PIN to authorize this withdrawal.', () =>
                     void executeWithdraw()
                   )
                 }
-                disabled={!withdrawAddressChecked || !withdrawRiskChecked}
+                disabled={!withdrawAddressChecked || !withdrawRiskChecked || !withdrawTermsChecked}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {withdrawToken?.symbol === 'DCOIN' ? 'Submit for Review' : 'Sign & Send'}
@@ -3650,6 +3881,204 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
         </div>
       )}
+      {showSendModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Send className="w-4 h-4 text-teal-300" />
+                  Send to a Dcoine User
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Instant platform transfer — no network gas, no external address.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSendModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {sendSuccess ? (
+              <div className="space-y-4 text-center py-2">
+                <div className="mx-auto w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                  <Check className="w-7 h-7 text-emerald-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    {sendSuccess.amount.toLocaleString(undefined, { maximumFractionDigits: 8 })}{' '}
+                    {sendSuccess.symbol} sent
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Delivered to <span className="text-teal-300 font-semibold">{sendSuccess.recipient}</span>
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-mono mt-2 break-all">
+                    Ref: {sendSuccess.hash}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
+                  <span className="text-slate-400">Remaining {sendSuccess.symbol}</span>
+                  <span className="font-mono font-bold text-emerald-400">
+                    {sendAvailable.toLocaleString(undefined, { maximumFractionDigits: 8 })}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSendSuccess(null);
+                      setSendRecipient('');
+                      setSendAmount('');
+                      setSendNote('');
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
+                  >
+                    Send Again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSendModal(false)}
+                    className="flex-1 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSendSubmit} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Chain / Network *</label>
+                    <IconSelect
+                      ariaLabel="Select send network"
+                      value={sendChain}
+                      onChange={(next) => handleSendChainChange(next as NetworkId)}
+                      options={chainOptionsForTokens().map((n) => ({
+                        value: n.id,
+                        label: networkLabel(n),
+                      }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-teal-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">Coin *</label>
+                    <IconSelect
+                      ariaLabel="Select send coin"
+                      value={sendToken?.id || ''}
+                      onChange={(next) => {
+                        setSendTokenId(next);
+                        setSendError(null);
+                      }}
+                      options={sendChainTokens.map((t) => ({
+                        value: t.id,
+                        label: t.symbol,
+                        hint: effectiveBalance(t).toLocaleString(undefined, { maximumFractionDigits: 6 }),
+                        icon: (
+                          <CoinIcon
+                            symbol={t.symbol}
+                            network={t.network}
+                            iconUrl={t.iconUrl}
+                            contractAddress={t.contractAddress}
+                            className="h-6 w-6 rounded-full object-contain"
+                            fallbackClassName="h-6 w-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-amber-400"
+                          />
+                        ),
+                      }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-semibold text-white hover:border-slate-700 focus:border-teal-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Recipient *</label>
+                  <input
+                    type="text"
+                    value={sendRecipient}
+                    onChange={(event) => {
+                      setSendRecipient(event.target.value);
+                      setSendError(null);
+                    }}
+                    placeholder="Username, email or referral code"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-teal-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Recipient must already have a Dcoine account.
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-medium text-slate-300">Amount *</label>
+                    <span className="text-[10px] text-slate-400">
+                      Available:{' '}
+                      <strong className="text-teal-300 font-mono">
+                        {sendAvailable.toLocaleString(undefined, { maximumFractionDigits: 8 })}{' '}
+                        {sendToken?.symbol}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="any"
+                      value={sendAmount}
+                      onChange={(event) => {
+                        setSendAmount(event.target.value);
+                        setSendError(null);
+                      }}
+                      placeholder={
+                        sendToken?.symbol === 'DCOIN' ? 'Mined DC is locked until release' : '0.00'
+                      }
+                      className="w-full pl-3.5 pr-14 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-mono text-white focus:outline-none focus:border-teal-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSendAmount(String(sendAvailable))}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-teal-300 hover:text-teal-200"
+                    >
+                      MAX
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-slate-300 block mb-1">Note (optional)</label>
+                  <input
+                    type="text"
+                    value={sendNote}
+                    onChange={(event) => setSendNote(event.target.value)}
+                    placeholder="Visible to the recipient"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                {sendError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{sendError}</span>
+                  </div>
+                )}
+
+                <TermsConsent checked={sendTermsChecked} onChange={setSendTermsChecked} action="transfer" />
+
+                <button
+                  type="submit"
+                  disabled={!sendTermsChecked || isSending}
+                  className="w-full py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-teal-500/20 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+                >
+                  {isSending && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSending ? 'Sending…' : `Send ${sendToken?.symbol || 'Funds'}`}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
       <QRScannerModal
         open={showQrScanner}
         onClose={() => setShowQrScanner(false)}

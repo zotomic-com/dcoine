@@ -267,7 +267,7 @@ export interface P2PTrade {
 
 export interface TransactionRecord {
   id: string;
-  type: 'mine' | 'deposit' | 'withdraw' | 'swap' | 'p2p_buy' | 'p2p_sell' | 'referral';
+  type: 'mine' | 'deposit' | 'withdraw' | 'swap' | 'p2p_buy' | 'p2p_sell' | 'referral' | 'send' | 'receive';
   symbol: string;
   amount: number;
   fiatValue?: number;
@@ -635,6 +635,10 @@ export interface SiteBranding {
   logoUrl: string;
   faviconUrl: string;
   pwaIconUrl: string;
+  /** Coin artwork shown on the mining reactor. */
+  miningCoinImageUrl: string;
+  /** Coin artwork shown on the login / signup modal. */
+  authCoinImageUrl: string;
 }
 
 /** A single navigation / social link. */
