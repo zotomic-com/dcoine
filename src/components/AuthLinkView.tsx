@@ -20,10 +20,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Landing page for Supabase email links (`/auth/confirm`).
  *
  * Supports both link styles:
- *  - `?token_hash=...&type=signup|recovery` (our branded templates)
+ *  - `?token_hash=...&type=signup|invite|recovery` (our branded templates)
  *  - `#access_token=...` (Supabase's default redirect, parsed by detectSessionInUrl)
  *
- * Signup links activate the account; recovery links ask for a new password.
+ * Signup links activate the account; invite and recovery links ask for a new
+ * password (an invite is how admins create accounts — the user sets their own).
  */
 export const AuthLinkView: React.FC = () => {
   const params = useMemo(() => {
@@ -36,6 +37,7 @@ export const AuthLinkView: React.FC = () => {
 
   const tokenHash = params.get('token_hash') || params.get('token') || '';
   const type = (params.get('type') || 'signup').toLowerCase();
+  const isPasswordLink = type === 'recovery' || type === 'invite';
   const linkError = params.get('error_description') || params.get('error') || '';
 
   const [stage, setStage] = useState<Stage>('verifying');
@@ -72,7 +74,7 @@ export const AuthLinkView: React.FC = () => {
           finish('error');
           return;
         }
-        finish(type === 'recovery' ? 'recovery' : 'success');
+        finish(isPasswordLink ? 'recovery' : 'success');
         return;
       }
 
@@ -82,7 +84,7 @@ export const AuthLinkView: React.FC = () => {
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
         if (data.session) {
-          finish(type === 'recovery' ? 'recovery' : 'success');
+          finish(isPasswordLink ? 'recovery' : 'success');
           return;
         }
         await sleep(250);
@@ -189,9 +191,13 @@ export const AuthLinkView: React.FC = () => {
               <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30">
                 <Lock className="w-6 h-6 text-amber-400" aria-hidden="true" />
               </span>
-              <h1 className="text-xl font-extrabold text-white">Set a new password</h1>
+              <h1 className="text-xl font-extrabold text-white">
+                {type === 'invite' ? 'Finish creating your account' : 'Set a new password'}
+              </h1>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Your reset link is verified. Choose a new password for your account.
+                {type === 'invite'
+                  ? 'Your invitation is verified. Choose a password to activate your Dcoine account and sign in.'
+                  : 'Your reset link is verified. Choose a new password for your account.'}
               </p>
               <form onSubmit={handleSetPassword} className="space-y-3 text-left">
                 <div>

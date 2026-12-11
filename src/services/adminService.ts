@@ -11,12 +11,39 @@ type ProfileRow = Record<string, any>;
 export interface CreateUserInput {
   username: string;
   email: string;
-  password: string;
+  /** Optional. When omitted the user is invited by email and sets their own password. */
+  password?: string;
   role: UserProfile['role'];
   country?: string;
   kycStatus: UserProfile['kycStatus'];
   status?: 'active' | 'suspended';
   walletBalance?: number;
+}
+
+/** Where invited users land to choose a password and finish signing up. */
+function inviteRedirect(): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://dcoine.com';
+  return `${origin}/auth/confirm?type=invite`;
+}
+
+/** Unwrap the JSON body returned by an edge function failure. */
+async function functionErrorMessage(error: unknown): Promise<string> {
+  const err = error as any;
+  const context = err?.context;
+  if (context && typeof context.json === 'function') {
+    try {
+      const body = await context.clone().json();
+      if (body?.error) return String(body.error);
+    } catch {}
+  }
+  const message = String(err?.message || '');
+  if (/failed to send|not found|404|non-2xx/i.test(message)) {
+    return 'The invitation service is unavailable right now. Please try again in a moment.';
+  }
+  return message || 'The invitation service is unavailable right now. Please try again in a moment.';
 }
 
 const num = (v: unknown): number => {
@@ -105,6 +132,9 @@ export const AdminService = {
 
     const email = input.email.trim().toLowerCase();
     const username = input.username.trim();
+    const password = (input.password || '').trim();
+    let id: string | undefined;
+    let inviteNote: string | undefined;
 
     try {
       const { data: existing } = await supabase
@@ -117,37 +147,61 @@ export const AdminService = {
       }
     } catch {}
 
-    // Separate client: signUp must not touch the admin's session.
-    const throwaway = createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false, storageKey: 'dcoine_admin_create' },
-    });
+    if (password.length >= 6) {
+      // An explicit password was supplied: create the auth account immediately.
+      // Separate client so signUp never touches the admin's own session.
+      const throwaway = createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, storageKey: 'dcoine_admin_create' },
+      });
 
-    const { data, error } = await throwaway.auth.signUp({
-      email,
-      password: input.password,
-      options: {
-        data: {
-          username,
-          referral_code: `DCOIN-${username.substring(0, 4).toUpperCase()}`,
+      const { data, error } = await throwaway.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            username,
+            referral_code: `DCOIN-${username.substring(0, 4).toUpperCase()}`,
+          },
         },
-      },
-    });
+      });
 
-    if (error) {
-      return { ok: false, error: error.message };
+      if (error) return { ok: false, error: error.message };
+
+      id = data.user?.id;
+      if (!id) {
+        return {
+          ok: false,
+          error:
+            'Supabase accepted the request but returned no user id. Check the Auth settings (email confirmation / signup disabled).',
+        };
+      }
+      if (!data.session) {
+        inviteNote = `Account created. ${email} must confirm the confirmation email before the first login.`;
+      }
+    } else {
+      // Default path: invite by email. The user sets their own password on the
+      // secure /auth/confirm?type=invite page, so no password is created here.
+      const { data, error } = await supabase.functions.invoke('admin-invite-user', {
+        body: { email, username, redirectTo: inviteRedirect() },
+      });
+
+      if (error) return { ok: false, error: await functionErrorMessage(error) };
+
+      const payload = (data || {}) as { id?: string; resent?: boolean; email?: string; error?: string };
+      if (!payload.id) {
+        return { ok: false, error: payload.error || 'The invitation service did not return a user id.' };
+      }
+      id = payload.id;
+      inviteNote = payload.resent
+        ? `A fresh set-password link was emailed to ${email}.`
+        : `Invitation sent to ${email}. The user sets their own password to finish signing up.`;
     }
 
-    const id = data.user?.id;
     if (!id) {
-      return {
-        ok: false,
-        error:
-          'Supabase accepted the request but returned no user id. Check the Auth settings (email confirmation / signup disabled).',
-      };
+      return { ok: false, error: 'The invitation service did not return a user id.' };
     }
 
-    // The trigger creates the profile asynchronously in the same transaction,
-    // so a short retry loop is enough.
+    // The trigger creates the profile asynchronously, so a short retry loop is enough.
     let created = false;
     for (let attempt = 0; attempt < 12; attempt++) {
       const { data: row } = await supabase
@@ -218,9 +272,7 @@ export const AdminService = {
     return {
       ok: true,
       id,
-      error: data.session
-        ? undefined
-        : 'Account created. The user must confirm their email before the first login.',
+      error: inviteNote,
     };
   },
 

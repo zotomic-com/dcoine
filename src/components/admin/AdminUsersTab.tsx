@@ -18,6 +18,7 @@ import {
   X,
   Pickaxe,
   User,
+  MailCheck,
 } from 'lucide-react';
 import { UserProfile, KycApplication } from '../../types';
 import { StorageService } from '../../services/storage';
@@ -49,6 +50,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
   const [creatingUser, setCreatingUser] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [adminPassword, setAdminPassword] = useState('');
@@ -158,8 +160,12 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingUser) return;
-    if (!newUserForm.username.trim() || !newUserForm.email.trim() || !newUserForm.password.trim()) {
-      setCreateError('Username, email and password are required.');
+    if (!newUserForm.username.trim() || !newUserForm.email.trim()) {
+      setCreateError('Username and email address are required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newUserForm.email.trim())) {
+      setCreateError('Enter a valid email address — the invitation link is sent there.');
       return;
     }
     setCreateError(null);
@@ -195,8 +201,9 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
         return;
       }
       if (result.error) {
-        // The account exists; the note (e.g. "must confirm email") is advisory.
-        alert(result.error);
+        // Advisory note: the account exists, e.g. an invitation email was sent
+        // or the invited user still has to finish signing up.
+        setCreateNotice(result.error);
       }
       setIsAddModalOpen(false);
       setNewUserForm({
@@ -258,6 +265,23 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
           <span>Add New User</span>
         </button>
       </div>
+
+      {createNotice && (
+        <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs leading-relaxed animate-fadeIn">
+          <span className="flex items-start gap-2">
+            <MailCheck className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{createNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setCreateNotice(null)}
+            className="text-emerald-300/70 hover:text-emerald-200"
+            aria-label="Dismiss invitation notice"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* User Counts Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
@@ -739,6 +763,11 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 </div>
               </div>
 
+              <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-200 text-[11px] leading-relaxed">
+                No password is needed here. We email this address a secure link, and the user sets
+                their own password to finish signing up. The link expires in 1 hour.
+              </div>
+
               {createError && (
                 <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] leading-relaxed">
                   {createError}
@@ -761,7 +790,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                   disabled={creatingUser}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-lg shadow-lg shadow-blue-600/25"
                 >
-                  {creatingUser ? 'Creating…' : 'Create User Account'}
+                  {creatingUser ? 'Sending invite…' : 'Create User & Send Invite'}
                 </button>
               </div>
             </form>

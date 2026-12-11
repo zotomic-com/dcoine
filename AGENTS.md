@@ -28,6 +28,28 @@ Admin-managed branding lives in `public.app_content` under
 4. Consume it from the relevant UI (coin selectors, QR centre, auth/mining).
 5. Add a migration that backfills/aligns the JSON key for existing sites.
 
+## Account invitations
+
+Admins never choose a password for a new platform user:
+
+1. `AdminUsersTab` sends username/email/role/KYC/balance to `AdminService.createUser`.
+2. `AdminService` calls the `admin-invite-user` edge function
+   (`supabase/functions/admin-invite-user/index.ts`), which verifies the caller
+   is an admin and calls `auth.admin.inviteUserByEmail`.
+3. Supabase emails `supabase/email-templates/invite.html`, which links to
+   `/auth/confirm?type=invite`; `AuthLinkView` verifies the token and asks the
+   user to set their own password.
+4. `public.profiles.invite_sent_at` / `invited_by` record the invitation
+   (`supabase/migrations/20261211_user_invitations.sql`).
+
+Deploy helpers (need `SUPABASE_ACCESS_TOKEN`):
+
+- `node scripts/deploy-function.cjs <slug> <entryfile>` deploys/updates a function.
+- `node scripts/apply-invite-template.cjs` pushes the branded invite email.
+
+Deploying a function is part of the change: run it whenever a file under
+`supabase/functions/` changes.
+
 ## Deployment
 
 Build with `npx tsc --noEmit` and `npm run build`, commit, push `HEAD:main`,
