@@ -22,7 +22,7 @@ import {
   BellRing,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { MiningSession, Referee, UserProfile } from '../types';
+import { MiningSession, Referee, ReferralUplineMember, UserProfile } from '../types';
 import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { AdGateService, AdGateStatus } from '../services/adGateService';
@@ -47,6 +47,9 @@ export const MiningView: React.FC<MiningViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [notifyBusyId, setNotifyBusyId] = useState<string | null>(null);
   const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
+  const [upline, setUpline] = useState<ReferralUplineMember[]>([]);
+  const [networkPingBusy, setNetworkPingBusy] = useState(false);
+  const [networkPingFeedback, setNetworkPingFeedback] = useState<string | null>(null);
   const branding = StorageService.getSiteBranding();
   const miningCoinImage = branding.miningCoinImageUrl || branding.logoUrl || '/logo.png';
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; progress: number }>({
@@ -118,6 +121,19 @@ export const MiningView: React.FC<MiningViewProps> = ({
       clearInterval(interval);
     };
   }, [user]);
+
+  // Who invited me: read the referral chain from the server (nearest first).
+  useEffect(() => {
+    let cancelled = false;
+    setUpline([]);
+    if (!user) return;
+    void ServerSync.fetchReferralUpline().then((members) => {
+      if (!cancelled) setUpline(members);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.referralCode, user?.referredBy]);
 
   // Mining rate formulas (synchronized dynamically with Tokenomics & Referral registry):
   // 1. Base: every active user mines 1 DC every 24 hours (base rate = 1/24 DC/hr ≈ 0.041667 DC/hr)
@@ -523,6 +539,34 @@ export const MiningView: React.FC<MiningViewProps> = ({
     setTimeout(() => setNotifyFeedback(null), 5000);
   };
 
+  /**
+   * Ping every upline and downline member who is not mining right now. The
+   * server enforces one reminder per recipient per 24 hours.
+   */
+  const handlePingNetwork = async () => {
+    if (!user) {
+      onOpenAuthModal();
+      return;
+    }
+    setNetworkPingBusy(true);
+    setNetworkPingFeedback(null);
+    const result = await ServerSync.notifyNetworkInactiveMiners();
+    if (result.success) {
+      const count = result.count || 0;
+      setNetworkPingFeedback(
+        count > 0
+          ? `Pinged ${count} inactive miner${count === 1 ? '' : 's'} in your network.`
+          : 'Every inactive miner in your network was already pinged in the last 24 hours.'
+      );
+    } else if (result.reason === 'offline' || result.reason === 'network') {
+      setNetworkPingFeedback('You are offline — the network ping was not sent.');
+    } else {
+      setNetworkPingFeedback('Could not ping your network right now. Please try again later.');
+    }
+    setNetworkPingBusy(false);
+    setTimeout(() => setNetworkPingFeedback(null), 7000);
+  };
+
   const requiredBoostAds = AdGateService.requiredAds('boost_mining');
   const boostWatched = Math.max(
     boostStatus?.watched ?? 0,
@@ -840,6 +884,95 @@ export const MiningView: React.FC<MiningViewProps> = ({
             {referees.length} Referees
           </span>
         </div>
+
+        {/* Who referred me */}
+        {user && upline.length > 0 && (
+          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Referred by
+            </div>
+            {upline.slice(0, 1).map((member) => (
+              <div key={member.id} className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-amber-500/10 border border-amber-500/25 flex items-center justify-center font-bold text-xs text-amber-400">
+                    {member.username.substring(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-white">{member.username}</span>
+                      <span
+                        className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium ${
+                          member.mining
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {member.mining ? 'Mining Now' : 'Idle'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 font-mono">
+                      Code: {member.referralCode}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {upline.length > 1 && (
+              <p className="text-[10px] text-slate-500 leading-relaxed">
+                Upline chain: {upline.slice(1).map((member) => member.username).join(' → ')}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Who referred me (fallback when the upline lookup is unavailable) */}
+        {user && upline.length === 0 && user.referredBy && (
+          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Referred by
+            </div>
+            <div className="text-xs text-slate-300 mt-1">
+              Invited with code{' '}
+              <span className="font-mono font-bold text-amber-400">{user.referredBy}</span>
+            </div>
+          </div>
+        )}
+
+        {/* Network-wide mining ping */}
+        {user && (
+          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <BellRing className="w-3.5 h-3.5 text-amber-400" />
+                  Network mining ping
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  Notify every upline and downline member who is not mining right now. Each person
+                  receives at most one ping per 24 hours.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handlePingNetwork()}
+                disabled={networkPingBusy}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-sm transition disabled:opacity-50 whitespace-nowrap"
+              >
+                {networkPingBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BellRing className="w-3.5 h-3.5" />
+                )}
+                <span>{networkPingBusy ? 'Pinging…' : 'Ping inactive miners'}</span>
+              </button>
+            </div>
+            {networkPingFeedback && (
+              <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300">
+                {networkPingFeedback}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Shareable Link Generator */}
         {user ? (

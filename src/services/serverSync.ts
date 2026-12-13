@@ -7,6 +7,7 @@ import {
   P2POrder,
   P2PTrade,
   Referee,
+  ReferralUplineMember,
   TokenItem,
   TransactionRecord,
   UserActivityLog,
@@ -162,6 +163,56 @@ interface MerchantApplicationRow {
   submitted_at: string;
 }
 
+interface P2POrderRow {
+  id: string;
+  user_id: string;
+  type: 'buy' | 'sell';
+  merchant_name: string | null;
+  merchant_rating: number | null;
+  completed_orders_count: number | null;
+  crypto_symbol: string;
+  fiat_currency: string;
+  price: number;
+  min_limit: number;
+  max_limit: number;
+  available_amount: number;
+  payment_methods: string[] | null;
+  terms: string | null;
+  status: string;
+  avg_release_time_minutes: number | null;
+  network: string | null;
+  created_at: string;
+}
+
+interface P2PTradeRow {
+  id: string;
+  order_id: string;
+  type: 'buy' | 'sell';
+  buyer_id: string;
+  buyer_name: string;
+  seller_id: string;
+  seller_name: string;
+  crypto_symbol: string;
+  crypto_amount: number;
+  fiat_currency: string;
+  fiat_amount: number;
+  payment_method: string;
+  status: string;
+  escrow_locked_at: string | null;
+  expires_at: string | null;
+  escrow_tx_hash: string | null;
+  network: string | null;
+}
+
+interface P2PTradeMessageRow {
+  id: string;
+  trade_id: string;
+  sender: string;
+  text: string;
+  is_system: boolean;
+  created_at: string;
+}
+
 export interface ServerState {
   profile: UserProfile;
   wallets: UserWallet[];
@@ -275,6 +326,76 @@ export const ServerSync = {
     if (!this.canSync(userId)) return;
     try {
       await supabase!.from('wallets').delete().eq('user_id', userId).eq('id', walletId);
+    } catch {}
+  },
+
+  /**
+   * Persist the salted 6-digit wallet PIN. A dedicated single-row RPC is used
+   * because the bulk wallet upsert can be skipped while hydration is running,
+   * which used to make the UI ask users to create a PIN they already had.
+   */
+  async saveWalletPin(
+    walletId: string,
+    passwordHash: string,
+    passwordSalt: string
+  ): Promise<boolean> {
+    if (!supabase || !authUserId) return false;
+    try {
+      const { data, error } = await supabase.rpc('wallet_set_pin', {
+        p_wallet_id: walletId,
+        p_password_hash: passwordHash,
+        p_password_salt: passwordSalt,
+      });
+      if (error) return false;
+      return Boolean((data as { success?: boolean } | null)?.success);
+    } catch {
+      return false;
+    }
+  },
+
+  /** The chain of users who invited the signed-in account (nearest first). */
+  async fetchReferralUpline(): Promise<ReferralUplineMember[]> {
+    if (!supabase) return [];
+    try {
+      const { data, error } = await supabase.rpc('get_referral_upline');
+      if (error || !Array.isArray(data)) return [];
+      return (data as ReferralUplineMember[]).filter(
+        (member) => member && typeof member.username === 'string'
+      );
+    } catch {
+      return [];
+    }
+  },
+
+  /**
+   * Ping every inactive miner in the caller's upline and downline. The SQL
+   * function rate-limits each recipient to one network reminder per 24 hours.
+   */
+  async notifyNetworkInactiveMiners(
+    message?: string
+  ): Promise<{ success: boolean; count?: number; reason?: string }> {
+    if (!supabase) return { success: false, reason: 'offline' };
+    try {
+      const { data, error } = await supabase.rpc('notify_network_inactive_miners', {
+        p_message: message || null,
+      });
+      if (error) return { success: false, reason: error.message };
+      return (data as { success: boolean; count?: number; reason?: string }) || {
+        success: false,
+      };
+    } catch {
+      return { success: false, reason: 'network' };
+    }
+  },
+
+  /** Persist a change to the shared P2P settlement vault. */
+  async adjustP2PVault(tokenId: string, delta: number): Promise<void> {
+    if (!supabase || !authUserId || !tokenId || !delta) return;
+    try {
+      await supabase.rpc('p2p_vault_adjust', {
+        p_token_id: tokenId,
+        p_delta: delta,
+      });
     } catch {}
   },
 
@@ -491,6 +612,103 @@ export const ServerSync = {
         await supabase!.from('p2p_trade_messages').upsert(messages, { onConflict: 'id' });
       }
     } catch {}
+  },
+
+  /** Public P2P ad book, shared by every visitor (not just this browser). */
+  async fetchP2POrders(): Promise<P2POrder[]> {
+    if (!supabase) return [];
+    try {
+      const { data, error } = await supabase
+        .from('p2p_orders')
+        .select('*')
+        .eq('status', 'active')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error || !data) return [];
+      return (data as P2POrderRow[])
+        .filter((row) => row.crypto_symbol?.toUpperCase() !== 'DCOIN')
+        .map((row) => ({
+          id: row.id,
+          userId: row.user_id,
+          type: row.type,
+          merchantName: row.merchant_name || 'Dcoine Merchant',
+          merchantRating: num(row.merchant_rating),
+          completedOrdersCount: num(row.completed_orders_count),
+          cryptoSymbol: row.crypto_symbol,
+          fiatCurrency: row.fiat_currency,
+          price: num(row.price),
+          minLimit: num(row.min_limit),
+          maxLimit: num(row.max_limit),
+          availableAmount: num(row.available_amount),
+          paymentMethods: row.payment_methods || [],
+          terms: row.terms || '',
+          status: 'active',
+          avgReleaseTimeMinutes: num(row.avg_release_time_minutes, 15),
+          createdAt: fromIso(row.created_at) || Date.now(),
+          network: (row.network || undefined) as P2POrder['network'],
+        }));
+    } catch {
+      return [];
+    }
+  },
+
+  /** Trades the signed-in account participates in, from any device. */
+  async fetchP2PTrades(userId: string): Promise<P2PTrade[]> {
+    if (!this.canSync(userId)) return [];
+    try {
+      const { data, error } = await supabase!
+        .from('p2p_trades')
+        .select('*')
+        .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
+        .order('escrow_locked_at', { ascending: false })
+        .limit(100);
+      if (error || !data) return [];
+      const rows = data as P2PTradeRow[];
+      const ids = rows.map((row) => row.id);
+      const messagesByTrade = new Map<string, P2PTrade['messages']>();
+      if (ids.length > 0) {
+        const { data: messageRows } = await supabase!
+          .from('p2p_trade_messages')
+          .select('*')
+          .in('trade_id', ids)
+          .order('created_at', { ascending: true });
+        for (const message of (messageRows || []) as P2PTradeMessageRow[]) {
+          const list = messagesByTrade.get(message.trade_id) || [];
+          list.push({
+            id: message.id,
+            sender: message.sender,
+            text: message.text,
+            timestamp: fromIso(message.created_at) || Date.now(),
+            isSystem: Boolean(message.is_system),
+          });
+          messagesByTrade.set(message.trade_id, list);
+        }
+      }
+      return rows
+        .filter((row) => row.crypto_symbol?.toUpperCase() !== 'DCOIN')
+        .map((row) => ({
+          id: row.id,
+          orderId: row.order_id,
+          type: row.type,
+          buyerId: row.buyer_id,
+          buyerName: row.buyer_name,
+          sellerId: row.seller_id,
+          sellerName: row.seller_name,
+          cryptoSymbol: row.crypto_symbol,
+          cryptoAmount: num(row.crypto_amount),
+          fiatCurrency: row.fiat_currency,
+          fiatAmount: num(row.fiat_amount),
+          paymentMethod: row.payment_method,
+          status: row.status as P2PTrade['status'],
+          escrowLockedAt: fromIso(row.escrow_locked_at) || 0,
+          expiresAt: fromIso(row.expires_at) || 0,
+          escrowTxHash: row.escrow_tx_hash || '',
+          network: (row.network || undefined) as P2PTrade['network'],
+          messages: messagesByTrade.get(row.id) || [],
+        }));
+    } catch {
+      return [];
+    }
   },
 
   /** Persist a merchant application so admins can review it from any device. */

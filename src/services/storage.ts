@@ -1382,6 +1382,10 @@ export class StorageService {
         : w
     );
     this.saveWallets(updated);
+    // The bulk wallet upsert is skipped during hydration, so always write the
+    // PIN through its dedicated single-row RPC as well. This is what prevented
+    // the UI from asking for a PIN the user had already created.
+    void ServerSync.saveWalletPin(walletId, passwordHash, passwordSalt);
     return updated.find((w) => w.id === walletId) || null;
   }
 
@@ -1409,6 +1413,7 @@ export class StorageService {
     const vault = this.getP2PPlatformVault();
     vault[tokenId] = Math.max(0, Number(((vault[tokenId] || 0) + delta).toFixed(8)));
     this.saveP2PPlatformVault(vault);
+    void ServerSync.adjustP2PVault(tokenId, delta);
     return vault;
   }
 

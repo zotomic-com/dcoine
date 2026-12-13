@@ -27,7 +27,7 @@ import {
   Send,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet, CoinTransferRequest } from '../types';
+import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet } from '../types';
 import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
@@ -426,8 +426,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
   scanContextRef.current = { activeWallet, allNetworks, tokens, onUpdateTokens };
 
   // Withdraw Form state
-  const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<string>('DCOIN');
-  const [withdrawChain, setWithdrawChain] = useState<NetworkId>('dcoine');
+  const [selectedWithdrawToken, setSelectedWithdrawToken] = useState<string>('USDT');
+  const [withdrawChain, setWithdrawChain] = useState<NetworkId>('bsc');
   const [withdrawAddress, setWithdrawAddress] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawMemo, setWithdrawMemo] = useState('');
@@ -440,8 +440,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [withdrawTermsChecked, setWithdrawTermsChecked] = useState(false);
 
   // Send-to-another-user state
-  const [sendChain, setSendChain] = useState<NetworkId>('dcoine');
-  const [sendTokenId, setSendTokenId] = useState<string>('dcoin');
+  const [sendChain, setSendChain] = useState<NetworkId>('bsc');
+  const [sendTokenId, setSendTokenId] = useState<string>('usdt-bsc');
   const [sendRecipient, setSendRecipient] = useState('');
   const [sendAmount, setSendAmount] = useState('');
   const [sendNote, setSendNote] = useState('');
@@ -554,6 +554,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   /**
+   * Chains that can move value out of the wallet. DCOIN (DC) is locked, so the
+   * Dcoine mainnet is never offered for send or withdraw.
+   */
+  const transferChainOptions = (): BlockchainNetwork[] => {
+    const ids = new Set(tokens.filter((t) => !isDcoinToken(t)).map((t) => t.network));
+    return allNetworks.filter((n) => ids.has(n.id));
+  };
+
+  /**
    * Coins offered after a chain is selected: most popular first (USDT, native
    * assets, majors) with the currently selected coin kept visible even if it
    * falls outside the popular cut-off.
@@ -590,10 +599,15 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const withdrawNetwork =
     allNetworks.find((n) => n.id === withdrawChain) || allNetworks[0];
-  const withdrawChainTokens = popularOptionsForChain(withdrawNetwork.id, selectedWithdrawToken);
+  // DCOIN (DC) is a locked platform coin: it can be mined, but never moved out
+  // of the wallet through send, withdraw, swap, P2P or another account.
+  const transferableTokens = tokens.filter((t) => !isDcoinToken(t));
+  const withdrawChainTokens = popularOptionsForChain(withdrawNetwork.id, selectedWithdrawToken)
+    .filter((t) => !isDcoinToken(t));
   const withdrawToken =
     withdrawChainTokens.find((t) => t.symbol.toUpperCase() === selectedWithdrawToken.toUpperCase()) ||
     withdrawChainTokens[0] ||
+    transferableTokens[0] ||
     tokens[0];
   const withdrawSymbol = withdrawToken?.symbol || selectedWithdrawToken;
   const withdrawTokenChains = chainsForSymbol(withdrawSymbol);
@@ -611,7 +625,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   /** Coins offered in the Send dialog for the selected chain (popular first). */
   const sendChainTokens = (() => {
-    const list = tokens.filter((t) => t.network === sendChain);
+    const list = transferableTokens.filter((t) => t.network === sendChain);
     const popular = popularTokens(list);
     const selected = list.find((t) => t.id === sendTokenId);
     if (selected && !popular.some((t) => t.id === selected.id)) {
@@ -619,7 +633,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     return popular;
   })();
-  const sendToken = sendChainTokens.find((t) => t.id === sendTokenId) || sendChainTokens[0] || tokens[0];
+  const sendToken =
+    sendChainTokens.find((t) => t.id === sendTokenId) ||
+    sendChainTokens[0] ||
+    transferableTokens[0] ||
+    tokens[0];
   const sendAvailable = sendToken
     ? Math.max(
         0,
@@ -629,9 +647,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
     : 0;
 
   const openSendModal = () => {
-    const first = popularTokens(tokens.filter((t) => t.network === sendChain))[0] || tokens[0];
-    setSendChain(first?.network || 'dcoine');
-    setSendTokenId(first?.id || 'dcoin');
+    const first =
+      popularTokens(transferableTokens.filter((t) => t.network === sendChain))[0] ||
+      transferableTokens[0] ||
+      tokens[0];
+    setSendChain(first?.network || 'bsc');
+    setSendTokenId(first?.id || 'usdt-bsc');
     setSendRecipient('');
     setSendAmount('');
     setSendNote('');
@@ -643,7 +664,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const handleSendChainChange = (next: NetworkId) => {
     setSendChain(next);
-    const first = popularTokens(tokens.filter((t) => t.network === next))[0];
+    const first = popularTokens(transferableTokens.filter((t) => t.network === next))[0];
     if (first) setSendTokenId(first.id);
     setSendError(null);
   };
@@ -661,9 +682,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
   /** Pick the most popular coin when the user switches the withdrawal chain. */
   const handleWithdrawChainChange = (next: NetworkId) => {
     setWithdrawChain(next);
-    const list = popularOptionsForChain(next);
+    const list = popularOptionsForChain(next).filter((t) => !isDcoinToken(t));
     if (!list.some((t) => t.symbol.toUpperCase() === selectedWithdrawToken.toUpperCase())) {
-      setSelectedWithdrawToken(list[0]?.symbol || 'DCOIN');
+      setSelectedWithdrawToken(list[0]?.symbol || 'USDT');
     }
   };
 
@@ -1219,6 +1240,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const token = withdrawToken;
     const amountNum = parseFloat(withdrawAmount);
 
+    if (token && (isDcoinToken(token) || withdrawNetwork.id === 'dcoine')) {
+      setWithdrawError(
+        'DCOIN (DC) is locked. It can be mined and held, but never withdrawn or sent out.'
+      );
+      return;
+    }
+
     if (!token || isNaN(amountNum) || amountNum <= 0) {
       setWithdrawError('Enter a valid amount.');
       return;
@@ -1231,7 +1259,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
-    if (token.symbol !== 'DCOIN' && amountNum > token.balance) {
+    if (amountNum > token.balance) {
       setWithdrawError(`Insufficient ${token.symbol} balance.`);
       return;
     }
@@ -1249,145 +1277,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const amountNum = parseFloat(withdrawAmount);
     if (!token || isNaN(amountNum) || amountNum <= 0) return;
 
-    // SPECIAL HANDLING FOR NATIVE DC COIN
-    if (token.symbol === 'DCOIN') {
-      if (withdrawNetwork.id !== 'dcoine') {
-        alert('DCOIN can only be withdrawn on the Dcoine Mainnet.');
-        return;
-      }
-      const coinConfig = StorageService.getCoinTokenomicsConfig();
-
-      // 1. MASTER CIRCUIT BREAKER CHECK
-      if (!coinConfig.transfersGloballyEnabled) {
-        const currentUser = StorageService.getUser();
-        const autoRejectReq: CoinTransferRequest = {
-          id: `tx-req-${Date.now()}`,
-          senderAddress: activeWallet.address,
-          senderName: currentUser?.username || 'User',
-          senderEmail: currentUser?.email || '',
-          recipientAddress: withdrawAddress,
-          amount: amountNum,
-          twoFactorVerified: false,
-          kycVerified: currentUser?.kycStatus === 'verified',
-          migrationChecked: false,
-          status: 'auto_rejected',
-          rejectionReason: 'Auto-Rejected: Native DC Coin transfers paused by master administrator circuit breaker.',
-          ledgerHash: generateTxHash().replace('0x', ''),
-          createdAt: Date.now(),
-        };
-        const currentReqs = StorageService.getCoinTransferRequests();
-        StorageService.saveCoinTransferRequests([autoRejectReq, ...currentReqs]);
-        alert('⛔ AUTO-REJECTED BY PLATFORM CIRCUIT BREAKER:\n\nNative DC Coin transfers and withdrawals are currently locked by the platform administrator. Every transfer is automatically rejected until admin activates the transfer gateway.');
-        return;
-      }
-
-      // 2. STRICT KYC IDENTITY VERIFICATION CHECK
-      const currentUser = StorageService.getUser();
-      if (coinConfig.strictKycEnforcedForMigration && (!currentUser || currentUser.kycStatus !== 'verified')) {
-        const autoHoldReq: CoinTransferRequest = {
-          id: `tx-req-${Date.now()}`,
-          senderAddress: activeWallet.address,
-          senderName: currentUser?.username || 'User',
-          senderEmail: currentUser?.email || '',
-          recipientAddress: withdrawAddress,
-          amount: amountNum,
-          twoFactorVerified: false,
-          kycVerified: false,
-          migrationChecked: false,
-          status: 'auto_rejected',
-          rejectionReason: 'Auto-Hold: KYC identity verification required before DC coin migration can be processed.',
-          ledgerHash: generateTxHash().replace('0x', ''),
-          createdAt: Date.now(),
-        };
-        const currentReqs = StorageService.getCoinTransferRequests();
-        StorageService.saveCoinTransferRequests([autoHoldReq, ...currentReqs]);
-        alert('⛔ KYC VERIFICATION REQUIRED (AUTO-HOLD ACTIVE):\n\nYour account has not completed KYC identity verification. Your DC Coin migration quota is held safely in Auto-Hold until your KYC documents are reviewed and approved by an administrator.');
-        return;
-      }
-
-      // 3. 60% MIGRATION RELEASE QUOTA CHECK
-      const activePolicy = StorageService.getActiveMigrationPolicy();
-      const userMigrations = StorageService.getUserMigrations();
-      const userRecord = userMigrations.find(
-        (u) =>
-          u.walletAddress === activeWallet.address ||
-          u.userId === currentUser?.id ||
-          u.userEmail === currentUser?.email
+    if (isDcoinToken(token) || withdrawNetwork.id === 'dcoine') {
+      setWithdrawError(
+        'DCOIN (DC) is locked. It can be mined and held, but never withdrawn or sent out.'
       );
-      const releasePct = userRecord?.customOverridePercentage ?? activePolicy.globalReleasePercentage;
-      const totalMined = userRecord?.totalMined || (token.lockedBalance || 0) || token.balance;
-      const maxAllowed = (totalMined * releasePct) / 100;
-
-      if (amountNum > maxAllowed && maxAllowed > 0) {
-        alert(
-          `⛔ EXCEEDS MIGRATION RELEASE QUOTA:\n\nUnder ${activePolicy.phaseName}, you are permitted to migrate/withdraw up to ${releasePct}% (${maxAllowed.toLocaleString()} DC) of your mined coins. The remaining ${100 - releasePct}% is locked in platform custody pending future authorization epochs.`
-        );
-        return;
-      }
-
-      // 4. USER 2FA SECURITY CODE VERIFICATION
-      const twoFaInput = window.prompt(
-        '2FA SECURITY VERIFICATION REQUIRED:\n\nPlease enter your 6-digit Authenticator verification code to authorize this DC Coin transfer:'
-      );
-      if (!twoFaInput || twoFaInput.trim().length < 6) {
-        alert('Transfer cancelled: Valid 2FA security code is required.');
-        return;
-      }
-
-      // 5. QUEUE FOR ADMINISTRATOR CONFIRMATION WITH CRYPTOGRAPHIC HASH
-      const pendingReq: CoinTransferRequest = {
-        id: `tx-req-${Date.now()}`,
-        senderAddress: activeWallet.address,
-        senderName: currentUser?.username || 'User',
-        senderEmail: currentUser?.email || '',
-        recipientAddress: withdrawAddress,
-        amount: amountNum,
-        twoFactorVerified: true,
-        kycVerified: true,
-        migrationChecked: true,
-        status: 'pending_admin_review',
-        ledgerHash: generateTxHash().replace('0x', ''),
-        createdAt: Date.now(),
-      };
-      const currentReqs = StorageService.getCoinTransferRequests();
-      StorageService.saveCoinTransferRequests([pendingReq, ...currentReqs]);
-
-      StorageService.addTransaction({
-        id: `tx-wd-${Date.now()}`,
-        type: 'withdraw',
-        symbol: 'DCOIN',
-        amount: amountNum,
-        fiatValue: 0,
-        network: 'dcoine',
-        hash: pendingReq.ledgerHash,
-        from: activeWallet.address,
-        to: withdrawAddress,
-        status: 'pending',
-        timestamp: Date.now(),
-        fee: 0,
-        chain: 'dcoine',
-        memo: withdrawMemo.trim() || undefined,
-        note: withdrawNote.trim() || undefined,
-      });
-      setTxHistory(StorageService.getTransactions());
-
-      alert(
-        `✓ TRANSFER SUBMITTED\n\nYour transfer of ${amountNum.toLocaleString()} DC Coin has been submitted.\nReceipt: ${pendingReq.ledgerHash.slice(0, 16)}...\n\nYour transfer is pending confirmation.`
-      );
-      setShowWithdrawModal(false);
-      setWithdrawAmount('');
-      setWithdrawAddress('');
-      setWithdrawMemo('');
-      setWithdrawNote('');
       return;
     }
 
-    // Real on-chain withdrawal (non-custodial). DCOIN is handled above.
-    if (token.symbol === 'DCOIN' || withdrawNetwork.id === 'dcoine') {
-      setWithdrawError('DCOIN transfers are handled by the platform review queue.');
-      return;
-    }
-
+    // Real on-chain withdrawal (non-custodial). DCOIN never reaches this point.
     const fromAddress = walletAddressForNetwork(activeWallet, withdrawNetwork);
     if (!fromAddress) {
       setWithdrawError(
@@ -1795,6 +1692,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
     e.preventDefault();
     setSendError(null);
     if (!sendToken) return;
+    if (isDcoinToken(sendToken)) {
+      setSendError(
+        'DCOIN (DC) is locked. It can be mined and held, but never sent to another account, chain or wallet.'
+      );
+      return;
+    }
     const recipient = sendRecipient.trim();
     const amountNum = parseFloat(sendAmount);
     if (!recipient) {
@@ -2112,7 +2015,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
       isOpen
       wallet={pinSetupWallet}
       actionLabel="Choose a 6-digit PIN to secure your new wallet."
-      forceSetup
       onClose={() => setPinSetupWallet(null)}
       onVerified={() => {
         const fresh = StorageService.getWalletById(pinSetupWallet.id) || pinSetupWallet;
@@ -3342,7 +3244,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     ariaLabel="Select withdrawal network"
                     value={withdrawNetwork.id}
                     onChange={(next) => handleWithdrawChainChange(next as NetworkId)}
-                    options={chainOptionsForTokens().map((n) => ({
+                    options={transferChainOptions().map((n) => ({
                       value: n.id,
                       label: networkLabel(n),
                     }))}
@@ -3459,7 +3361,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <div className="mb-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-300 flex items-start gap-2">
                     <Lock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                     <div>
-                      <strong>Native Wallet Locked Mined Policy:</strong> Mined DC rewards are locked in your native platform wallet and cannot be transferred to external wallets.
+                      <strong>DCOIN (DC) is locked:</strong> it can be mined and held, but it
+                      cannot be withdrawn, sent or transferred anywhere.
                     </div>
                   </div>
                 )}
@@ -4060,7 +3963,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       ariaLabel="Select send network"
                       value={sendChain}
                       onChange={(next) => handleSendChainChange(next as NetworkId)}
-                      options={chainOptionsForTokens().map((n) => ({
+                      options={transferChainOptions().map((n) => ({
                         value: n.id,
                         label: networkLabel(n),
                       }))}

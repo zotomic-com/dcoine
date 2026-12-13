@@ -162,6 +162,40 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [orders, setOrders] = useState<P2POrder[]>(() => StorageService.getP2POrders());
   const [trades, setTrades] = useState<P2PTrade[]>(() => StorageService.getP2PTrades());
 
+  // The ad book is shared platform state, not a per-browser list. Hydrate the
+  // public ads from the database so buyers see every merchant's offers.
+  useEffect(() => {
+    let cancelled = false;
+    void ServerSync.fetchP2POrders().then((remote) => {
+      if (cancelled || remote.length === 0) return;
+      const byId = new Map<string, P2POrder>();
+      for (const order of StorageService.getP2POrders()) byId.set(order.id, order);
+      for (const order of remote) byId.set(order.id, { ...byId.get(order.id), ...order });
+      const merged = Array.from(byId.values());
+      StorageService.saveP2POrders(merged);
+      setOrders(merged);
+    });
+    void ServerSync.fetchP2PTrades(user.id).then((remote) => {
+      if (cancelled || remote.length === 0) return;
+      const byId = new Map<string, P2PTrade>();
+      for (const trade of StorageService.getP2PTrades()) byId.set(trade.id, trade);
+      for (const trade of remote) {
+        const existing = byId.get(trade.id);
+        byId.set(trade.id, {
+          ...existing,
+          ...trade,
+          messages: trade.messages.length > 0 ? trade.messages : existing?.messages || [],
+        });
+      }
+      const merged = Array.from(byId.values());
+      StorageService.saveP2PTrades(merged);
+      setTrades(merged);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
+
   // Active Trade / Escrow Execution Modal
   const [activeTrade, setActiveTrade] = useState<P2PTrade | null>(null);
   const [tradeModalOpen, setTradeModalOpen] = useState(false);
@@ -170,13 +204,12 @@ export const P2PView: React.FC<P2PViewProps> = ({
   const [tradeChatMessage, setTradeChatMessage] = useState('');
   const [escrowTimeLeft, setEscrowTimeLeft] = useState(900); // 15 mins in sec
 
-  // Create / Edit Ad Order Modal — every wallet asset is tradable, including
-  // platform DCOIN (P2P is where users set its price).
-  const adTokenPool = tokens;
+  // Create / Edit Ad Order Modal — every wallet asset except DCOIN. DCOIN (DC)
+  // is a locked platform coin: it can be mined and held, never traded or moved.
+  const adTokenPool = tokens.filter((t) => !isDcoinToken(t));
   const defaultToken =
     adTokenPool.find((t) => t.symbol === 'USDT' && t.network === 'bsc') ||
-    adTokenPool.find((t) => t.symbol !== 'DCOIN' && spotBalanceOf(t) > 0) ||
-    adTokenPool.find((t) => t.symbol !== 'DCOIN') ||
+    adTokenPool.find((t) => spotBalanceOf(t) > 0) ||
     adTokenPool[0] ||
     tokens[0];
   const defaultTokenSymbol = defaultToken?.symbol || 'USDT';
@@ -426,6 +459,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
   // Start Trade / Escrow initiation
   const handleInitiateTrade = (order: P2POrder) => {
+    if (order.cryptoSymbol.toUpperCase() === 'DCOIN') {
+      alert('DCOIN (DC) is locked and cannot be traded on P2P.');
+      return;
+    }
     setTargetOrderForTrade(order);
     setTradeInputFiat(order.minLimit.toString());
     setTradeModalOpen(true);
@@ -433,6 +470,10 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
   const handleConfirmLockEscrow = async () => {
     if (!targetOrderForTrade) return;
+    if (targetOrderForTrade.cryptoSymbol.toUpperCase() === 'DCOIN') {
+      alert('DCOIN (DC) is locked and cannot be traded on P2P.');
+      return;
+    }
     const fiatAmt = parseFloat(tradeInputFiat) || targetOrderForTrade.minLimit;
     const commissionRate = tradeType === 'buy' ? commissionConfig.p2pBuyRatePercent : commissionConfig.p2pSellRatePercent;
     const grossCrypto = targetOrderForTrade.price > 0 ? fiatAmt / targetOrderForTrade.price : 0;
@@ -824,6 +865,13 @@ export const P2PView: React.FC<P2PViewProps> = ({
 
     const tokenObj = tokens.find((t) => t.id === transferToken?.id);
     if (!tokenObj) return;
+
+    if (isDcoinToken(tokenObj)) {
+      alert(
+        'DCOIN (DC) is locked. It can be mined and held, but it cannot be moved to the P2P wallet or traded.'
+      );
+      return;
+    }
 
     if (transferDirection === 'to_p2p') {
       if (spotBalanceOf(tokenObj) + 1e-9 < amt) {

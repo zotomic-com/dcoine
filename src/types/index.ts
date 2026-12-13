@@ -142,6 +142,14 @@ export interface Referee {
   dcoinEarnedBonus: number;
 }
 
+/** One member of the chain that invited the signed-in user (nearest first). */
+export interface ReferralUplineMember {
+  id: string;
+  username: string;
+  referralCode: string;
+  mining: boolean;
+}
+
 export interface UserProfile {
   id: string;
   username: string;

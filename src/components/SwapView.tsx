@@ -107,19 +107,20 @@ export const SwapView: React.FC<SwapViewProps> = ({
     };
   }, []);
 
-  // Filter tokens strictly based on Admin configuration: enabledInSwap !== false
-  const activeSwapTokens = tokens.filter((t) => t.enabledInSwap !== false);
-  const availableTokens = activeSwapTokens.length > 0 ? activeSwapTokens : tokens;
+  // Filter tokens strictly based on Admin configuration: enabledInSwap !== false.
+  // DCOIN (DC) is locked and can never be swapped, so it is not offered here.
+  const activeSwapTokens = tokens.filter((t) => t.enabledInSwap !== false && !isDcoinToken(t));
+  const availableTokens = activeSwapTokens.length > 0 ? activeSwapTokens : tokens.filter((t) => !isDcoinToken(t));
 
   const initialFrom = availableTokens.find(
-    (t) => t.symbol === (swapConfig.defaultFromToken || 'DCOIN')
+    (t) => t.symbol === (swapConfig.defaultFromToken || 'USDT')
   ) || availableTokens[0] || tokens[0];
   const initialTo = availableTokens.find(
     (t) => t.symbol === (swapConfig.defaultToToken || 'USDT')
   ) || availableTokens.find((t) => t.id !== initialFrom?.id) || availableTokens[0] || tokens[0];
 
-  const [fromTokenId, setFromTokenId] = useState<string>(initialFrom?.id || 'dcoin');
-  const [toTokenId, setToTokenId] = useState<string>(initialTo?.id || 'usdt');
+  const [fromTokenId, setFromTokenId] = useState<string>(initialFrom?.id || 'usdt-bsc');
+  const [toTokenId, setToTokenId] = useState<string>(initialTo?.id || 'usdt-bsc');
   const [fromChain, setFromChain] = useState<NetworkId>(initialFrom?.network || activeNetwork.id);
   const [toChain, setToChain] = useState<NetworkId>(initialTo?.network || activeNetwork.id);
   const [fromAmount, setFromAmount] = useState<string>('50');
@@ -398,7 +399,7 @@ export const SwapView: React.FC<SwapViewProps> = ({
     if (!pairTradable) {
       setSwapError(
         fromToken.symbol === 'DCOIN' || toToken.symbol === 'DCOIN'
-          ? 'DCOIN swaps are not available yet.'
+          ? 'DCOIN (DC) is locked and cannot be swapped.'
           : isDelisted(fromToken) || isDelisted(toToken)
           ? 'This coin is not available for swaps right now.'
           : `No live price is available for ${fromToken.symbol}/${toToken.symbol}.`

@@ -84,6 +84,18 @@ function applyServerState(state: ServerState, isAdmin: boolean) {
             mnemonicPhrase:
               wallet.mnemonicPhrase || (addrMatches ? local.mnemonicPhrase : undefined),
             privateKey: wallet.privateKey || (addrMatches ? local.privateKey : undefined),
+            // The PIN hash/salt are part of the wallet row, but a hydration race
+            // (or an older row written before password_kind existed) must never
+            // erase a PIN that is already stored on this device. Without this
+            // merge the app asked users to create a PIN they already had.
+            passwordHash:
+              wallet.passwordHash || (addrMatches ? local.passwordHash : undefined),
+            passwordSalt:
+              wallet.passwordSalt || (addrMatches ? local.passwordSalt : undefined),
+            passwordSetAt:
+              wallet.passwordSetAt || (addrMatches ? local.passwordSetAt : undefined),
+            passwordKind:
+              wallet.passwordKind || (addrMatches ? local.passwordKind : undefined),
           };
         })
       : localWallets;
