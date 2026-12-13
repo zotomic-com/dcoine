@@ -9,6 +9,8 @@ interface PinInputProps {
   disabled?: boolean;
   ariaLabel?: string;
   invalid?: boolean;
+  /** Show the digits in plain text instead of masking them. */
+  reveal?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export const PinInput: React.FC<PinInputProps> = ({
   disabled = false,
   ariaLabel = 'Wallet PIN',
   invalid = false,
+  reveal = false,
 }) => {
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   const digits = Array.from({ length }, (_, i) => value[i] || '');
@@ -99,7 +102,7 @@ export const PinInput: React.FC<PinInputProps> = ({
           ref={(element) => {
             refs.current[index] = element;
           }}
-          type="password"
+          type={reveal ? 'text' : 'password'}
           inputMode="numeric"
           autoComplete="one-time-code"
           pattern="[0-9]*"

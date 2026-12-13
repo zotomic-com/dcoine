@@ -643,8 +643,12 @@ export interface SiteBranding {
   authCoinImageUrl: string;
   /** Brand mark embedded in the centre of deposit QR codes. */
   qrCenterLogoUrl: string;
-  /** DCOIN artwork used in deposit / withdrawal / send / P2P coin selectors. */
+  /** DCOIN artwork used in deposit / withdrawal / send / swap / P2P coin selectors. */
   coinSelectorLogoUrl: string;
+  /** Logo shown on secure-link pages (invite, email confirmation, password reset). */
+  authPageLogoUrl: string;
+  /** Logo embedded in transactional emails (served from /api/email-logo). */
+  emailLogoUrl: string;
 }
 
 /** A single navigation / social link. */

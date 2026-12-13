@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Lock, ShieldCheck, X, AlertCircle, KeyRound } from 'lucide-react';
+import { Lock, ShieldCheck, X, AlertCircle, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { UserWallet } from '../types';
 import { StorageService } from '../services/storage';
 import { hashWalletPassword, verifyWalletPassword } from '../utils/crypto';
@@ -47,6 +47,7 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [legacyPassword, setLegacyPassword] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const [useLegacy, setUseLegacy] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,6 +63,7 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
     setPin('');
     setConfirmPin('');
     setLegacyPassword('');
+    setShowSecret(false);
     setUseLegacy(false);
     setError('');
     setBusy(false);
@@ -210,6 +212,7 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
                 disabled={busy}
                 ariaLabel="New wallet PIN"
                 invalid={Boolean(error) && !isSixDigits(pin)}
+                reveal={showSecret}
               />
             </div>
             <div>
@@ -220,20 +223,39 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
                 disabled={busy}
                 ariaLabel="Confirm wallet PIN"
                 invalid={Boolean(error) && confirmPin.length === PIN_LENGTH && confirmPin !== pin}
+                reveal={showSecret}
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setShowSecret((v) => !v)}
+              className="mx-auto flex items-center gap-1.5 text-[10px] text-slate-500 hover:text-amber-400 transition cursor-pointer"
+            >
+              {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{showSecret ? 'Hide PIN digits' : 'Show PIN digits'}</span>
+            </button>
           </div>
         ) : useLegacy ? (
           <div>
             <label className="text-[11px] text-slate-300 block mb-1">Previous wallet password</label>
-            <input
-              type="password"
-              autoFocus
-              value={legacyPassword}
-              onChange={(event) => setLegacyPassword(event.target.value)}
-              placeholder="Your earlier wallet password"
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
-            />
+            <div className="relative">
+              <input
+                type={showSecret ? 'text' : 'password'}
+                autoFocus
+                value={legacyPassword}
+                onChange={(event) => setLegacyPassword(event.target.value)}
+                placeholder="Your earlier wallet password"
+                className="w-full px-3 pr-10 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowSecret((v) => !v)}
+                aria-label={showSecret ? 'Hide password' : 'Show password'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-amber-400 transition cursor-pointer"
+              >
+                {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
         ) : (
           <div>
@@ -245,7 +267,16 @@ export const WalletPasswordModal: React.FC<WalletPasswordModalProps> = ({
               disabled={busy}
               ariaLabel="Wallet PIN"
               invalid={Boolean(error)}
+              reveal={showSecret}
             />
+            <button
+              type="button"
+              onClick={() => setShowSecret((v) => !v)}
+              className="mx-auto mt-2 flex items-center gap-1.5 text-[10px] text-slate-500 hover:text-amber-400 transition cursor-pointer"
+            >
+              {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{showSecret ? 'Hide PIN digits' : 'Show PIN digits'}</span>
+            </button>
           </div>
         )}
 

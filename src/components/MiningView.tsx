@@ -198,8 +198,8 @@ export const MiningView: React.FC<MiningViewProps> = ({
   }, [miningSession, hourlyMiningRate, total24hYield, user, activeRefereesCount, baseHourlyRate, boostHourlyRate, refHourlyRatePerRef]);
 
   const referralLink = user
-    ? `${window.location.origin}/?ref=${user.referralCode}`
-    : `${window.location.origin}/?ref=DCOIN-ROOT`;
+    ? `${window.location.origin}/?ref=${user.referralCode || 'DCOIN-MAIN'}`
+    : `${window.location.origin}/?ref=DCOIN-MAIN`;
 
   const handleStartMining = async () => {
     // REQUIREMENT 4: Non-login users CANNOT start mining
@@ -248,6 +248,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
         origin: { y: 0.6 },
         colors: ['#f59e0b', '#fbbf24', '#fef08a'],
       });
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Could not start the mining session. Please try again.'
+      );
     } finally {
       setStartBusy(false);
     }
@@ -362,6 +368,10 @@ export const MiningView: React.FC<MiningViewProps> = ({
     try {
       await maybeShowInterstitialAd('claim');
       await performClaim();
+    } catch (err) {
+      alert(
+        err instanceof Error ? err.message : 'Could not claim the mining reward. Please try again.'
+      );
     } finally {
       setClaimBusy(false);
     }

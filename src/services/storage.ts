@@ -48,7 +48,7 @@ import {
   SiteChromeSettings,
   SiteNavLink,
 } from '../types';
-import { generateAddress, generateMnemonic, generatePrivateKey, generateReferralCode } from '../utils/crypto';
+import { generateAddress, generateMnemonic, generatePrivateKey } from '../utils/crypto';
 import { ServerSync } from './serverSync';
 import { supabase } from './supabaseClient';
 import { withTokenIcon } from './tokenIcons';
@@ -863,6 +863,27 @@ export class StorageService {
     return base.trim().replace(/\s+/g, '').toUpperCase();
   }
 
+  /**
+   * Build a referral code from the user's full name, unique against `taken`.
+   * Mirrors the database generator (public.generate_unique_referral_code).
+   */
+  public static referralCodeFromName(name: string, taken: string[] = []): string {
+    const base =
+      (name || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 20) || 'DCOIN-USER';
+    const used = new Set(taken.map((code) => this.normalizeReferralCode(code)));
+    let code = base;
+    let suffix = 1;
+    while (used.has(code)) {
+      suffix += 1;
+      code = `${base}-${suffix}`;
+    }
+    return code;
+  }
+
   /** Sample / placeholder codes that must never be usable for signup. */
   public static isReservedReferralCode(raw: string): boolean {
     const code = this.normalizeReferralCode(raw);
@@ -930,11 +951,11 @@ export class StorageService {
       };
     }
 
-    // Generate unique referral code for this new user
-    let newReferralCode = generateReferralCode('DCOIN');
-    while (registry.some((u) => u.referralCode === newReferralCode)) {
-      newReferralCode = generateReferralCode('DCOIN');
-    }
+    // Generate a unique, full-name based referral code for this new user.
+    const newReferralCode = this.referralCodeFromName(
+      cleanUsername,
+      registry.map((u) => u.referralCode)
+    );
 
     const newUser: UserProfile = {
       id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -1192,10 +1213,10 @@ export class StorageService {
   // ============================================================================
 
   /** Build the one non-custodial native Dcoine Vault for an account. */
-  private static buildPrimaryWallet(): UserWallet {
+  private static buildPrimaryWallet(name?: string): UserWallet {
     return {
       id: 'w-primary',
-      name: 'Main Dcoine Vault',
+      name: name || 'Main Dcoine Vault',
       address: generateAddress(),
       mnemonicPhrase: generateMnemonic(),
       privateKey: generatePrivateKey(),
@@ -1207,6 +1228,19 @@ export class StorageService {
   }
 
   /**
+   * Create the single native Dcoine Vault for the signed-in user.
+   *
+   * Wallets are never generated automatically: the user must open the wallet
+   * page, save the 12-word recovery phrase and choose a 6-digit PIN first.
+   */
+  public static createNativeWallet(name?: string): UserWallet {
+    const wallet = this.buildPrimaryWallet(name);
+    const next = this.reconcileWallets([...this.getWallets(), wallet]);
+    this.saveWallets(next);
+    return next.find((w) => w.id === wallet.id) || wallet;
+  }
+
+  /**
    * One account can only ever have a single native Dcoine Vault. Older builds
    * appended a brand-new vault every time "Create Wallet" was tapped, so return
    * exactly one native wallet (preferring `w-primary`) and drop the duplicates.
@@ -1214,13 +1248,14 @@ export class StorageService {
    */
   public static reconcileWallets(list: UserWallet[]): UserWallet[] {
     const input = Array.isArray(list) ? list : [];
-    const natives = input.filter((w) => !w.isExternal);
+    const natives = input.filter((w) => !w.isExternal && Boolean(w.address));
     const primary =
       natives.find((w) => w.id === 'w-primary') ||
-      natives[0] ||
-      this.buildPrimaryWallet();
+      natives[0];
 
-    const seenAddresses = new Set<string>([primary.address.toLowerCase()]);
+    const seenAddresses = new Set<string>(
+      primary?.address ? [primary.address.toLowerCase()] : []
+    );
     const externals = input.filter((w) => {
       if (!w.isExternal) return false;
       const key = (w.address || '').toLowerCase();
@@ -1229,7 +1264,8 @@ export class StorageService {
       return true;
     });
 
-    return [primary, ...externals];
+    // No native wallet means the user still has to create one manually.
+    return primary ? [primary, ...externals] : externals;
   }
 
   public static getWallets(): UserWallet[] {
@@ -1255,9 +1291,8 @@ export class StorageService {
       return reconciled;
     }
 
-    const initialWallets: UserWallet[] = [this.buildPrimaryWallet()];
-    this.setItem('user_wallets', initialWallets);
-    return initialWallets;
+    // No auto-created vault: the user creates their first wallet by hand.
+    return [];
   }
 
   public static saveWallets(wallets: UserWallet[]): void {
@@ -2410,6 +2445,8 @@ export class StorageService {
     authCoinImageUrl: '/logo.png',
     qrCenterLogoUrl: '/logo.png',
     coinSelectorLogoUrl: '/logo.png',
+    authPageLogoUrl: '/logo.png',
+    emailLogoUrl: '/logo.png',
   };
 
   private static DEFAULT_SITE_CHROME: SiteChromeSettings = {

@@ -23,6 +23,8 @@ export const AdminCMSBrandingView: React.FC = () => {
       authCoinImageUrl: branding.authCoinImageUrl.trim() || branding.logoUrl.trim(),
       qrCenterLogoUrl: branding.qrCenterLogoUrl.trim() || branding.logoUrl.trim(),
       coinSelectorLogoUrl: branding.coinSelectorLogoUrl.trim() || branding.logoUrl.trim(),
+      authPageLogoUrl: branding.authPageLogoUrl.trim() || branding.logoUrl.trim(),
+      emailLogoUrl: branding.emailLogoUrl.trim() || branding.logoUrl.trim(),
     };
     StorageService.saveSiteBranding(next);
     applyBranding(next);
@@ -125,6 +127,22 @@ export const AdminCMSBrandingView: React.FC = () => {
             onChange={(url) => update({ coinSelectorLogoUrl: url })}
             help="DCOIN artwork shown in deposit, withdrawal, send, swap and P2P wallet coin selectors."
             previewClassName="h-12 w-12 rounded-full object-contain bg-slate-950 border border-slate-800 p-1"
+          />
+
+          <ImageField
+            label="Secure Link Page Logo"
+            value={branding.authPageLogoUrl}
+            onChange={(url) => update({ authPageLogoUrl: url })}
+            help="Logo shown on the invite, email-confirmation and password-reset pages (/auth/confirm)."
+            previewClassName="h-12 w-12 rounded-full object-contain bg-slate-950 border border-slate-800 p-1"
+          />
+
+          <ImageField
+            label="Email Logo"
+            value={branding.emailLogoUrl}
+            onChange={(url) => update({ emailLogoUrl: url })}
+            help="Logo embedded in confirmation, invite and password-reset emails. Emails load it from /api/email-logo, so changes apply to new mail immediately."
+            previewClassName="h-12 w-12 rounded-full object-contain bg-white border border-slate-800 p-1"
           />
         </div>
 

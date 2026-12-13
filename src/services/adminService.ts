@@ -160,7 +160,6 @@ export const AdminService = {
         options: {
           data: {
             username,
-            referral_code: `DCOIN-${username.substring(0, 4).toUpperCase()}`,
           },
         },
       });

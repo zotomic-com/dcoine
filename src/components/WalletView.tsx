@@ -358,6 +358,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [walletAuthAction, setWalletAuthAction] = useState<{ label: string; run: () => void } | null>(
     null
   );
+  const [pinSetupWallet, setPinSetupWallet] = useState<UserWallet | null>(null);
 
   /** Every value-moving wallet action must pass through the wallet password. */
   const requireWalletAuth = (label: string, run: () => void) => {
@@ -972,34 +973,38 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const handleStartCreateWallet = () => {
     const { mnemonic, privateKey, address } = createEvmWallet();
     setCreatedSeed({ phrase: mnemonic, privateKey, address });
-    setNewWalletName(`Vault #${wallets.length + 1}`);
+    setNewWalletName('Main Dcoine Vault');
     setShowCreateModal(true);
   };
 
   const handleConfirmCreateWallet = () => {
     if (!createdSeed) return;
     // A single non-custodial vault per account: never append a duplicate.
-    if (wallets.some((w) => !w.isExternal)) {
+    if (wallets.some((w) => !w.isExternal && w.address)) {
       setShowCreateModal(false);
       return;
     }
 
     const newWallet: UserWallet = {
-      id: `w-${Date.now()}`,
-      name: newWalletName.trim() || `Vault #${wallets.length + 1}`,
+      id: 'w-primary',
+      name: newWalletName.trim() || 'Main Dcoine Vault',
       address: createdSeed.address,
       mnemonicPhrase: createdSeed.phrase,
       privateKey: createdSeed.privateKey,
-      network: activeNetwork.id,
+      network: 'dcoine',
+      isNative: true,
+      lockedBalance: 0,
       createdAt: Date.now(),
     };
 
-    const updated = [...wallets, newWallet];
+    const updated = [...wallets.filter((w) => w.isExternal), newWallet];
     onUpdateWallets(updated);
     StorageService.saveWallets(updated);
     onSelectWallet(newWallet);
     setShowCreateModal(false);
     setCreatedSeed(null);
+    // The user must choose their own 6-digit PIN right after saving the seed.
+    setPinSetupWallet(newWallet);
 
     confetti({
       particleCount: 60,
@@ -2024,6 +2029,164 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return provider.category === walletCategoryFilter;
   });
 
+  const hasNativeWallet = wallets.some((w) => !w.isExternal && Boolean(w.address));
+
+  const createWalletModal =
+    showCreateModal && createdSeed ? (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-amber-400" />
+              <h3 className="text-base font-bold text-white">Create Your Dcoine Wallet</h3>
+            </div>
+            <button
+              onClick={() => {
+                setShowCreateModal(false);
+                setCreatedSeed(null);
+              }}
+              className="text-slate-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-300 block mb-1.5">Wallet Label</label>
+            <input
+              type="text"
+              value={newWalletName}
+              onChange={(e) => setNewWalletName(e.target.value)}
+              placeholder="e.g. Main Dcoine Vault"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <strong>Save these 12 words now:</strong> they are the only way to recover this wallet.
+              Write them down in order and keep them offline. Dcoine support will NEVER ask for your
+              seed phrase.
+            </div>
+          </div>
+
+          {/* 12-Word Seed Grid */}
+          <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-slate-950 border border-slate-800">
+            {createdSeed.phrase.split(' ').map((word, idx) => (
+              <div key={idx} className="flex items-center gap-1.5 p-1.5 rounded-lg bg-slate-900 text-xs">
+                <span className="text-[10px] text-slate-500 font-mono w-4">{idx + 1}.</span>
+                <span className="font-mono text-amber-300 font-medium">{word}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between text-xs">
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(createdSeed.phrase);
+                setCopiedMnemonic(true);
+                setTimeout(() => setCopiedMnemonic(false), 2000);
+              }}
+              className="flex items-center gap-1 text-slate-300 hover:text-amber-400"
+            >
+              {copiedMnemonic ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedMnemonic ? 'Mnemonic Copied!' : 'Copy 12 Words'}</span>
+            </button>
+
+            <span className="text-slate-500 text-[11px]">BIP-39 Standard 128-bit</span>
+          </div>
+
+          <button
+            onClick={handleConfirmCreateWallet}
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-yellow-300 transition"
+          >
+            I Have Saved My Seed Phrase
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  const pinSetupModal = pinSetupWallet ? (
+    <WalletPasswordModal
+      isOpen
+      wallet={pinSetupWallet}
+      actionLabel="Choose a 6-digit PIN to secure your new wallet."
+      forceSetup
+      onClose={() => setPinSetupWallet(null)}
+      onVerified={() => {
+        const fresh = StorageService.getWalletById(pinSetupWallet.id) || pinSetupWallet;
+        onUpdateWallets(StorageService.getWallets());
+        onSelectWallet(fresh);
+        setPinSetupWallet(null);
+      }}
+    />
+  ) : null;
+
+  // No wallet yet: the user must save a seed phrase and set a PIN themselves.
+  if (!hasNativeWallet) {
+    return (
+      <div className="space-y-5 pb-24 max-w-3xl mx-auto px-3 sm:px-4">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950/40 border border-slate-800 p-6 sm:p-8 shadow-2xl">
+          <div className="absolute top-0 right-0 -mt-10 -mr-10 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="relative text-center space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-3xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400">
+              <WalletCards className="w-8 h-8" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white">Create your wallet first</h1>
+            <p className="text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">
+              You do not have a Dcoine wallet yet. Deposits, withdrawals, sending, swaps and P2P
+              transfers unlock after you create one.
+            </p>
+            <button
+              onClick={handleStartCreateWallet}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-yellow-300 transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create my wallet</span>
+            </button>
+          </div>
+
+          <div className="relative mt-7 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+            {[
+              {
+                step: '1',
+                title: 'Save your 12 words',
+                body: 'Your recovery phrase is shown once. Keep it offline — it is the only way to restore the wallet.',
+              },
+              {
+                step: '2',
+                title: 'Set a 6-digit PIN',
+                body: 'Choose your own PIN. It confirms every deposit, send, withdrawal, swap and P2P transfer.',
+              },
+              {
+                step: '3',
+                title: 'Start using Dcoine',
+                body: 'One wallet per account. Deposit DC, mine, swap, or trade on P2P once it is created.',
+              },
+            ].map((item) => (
+              <div key={item.step} className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800">
+                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold mb-2">
+                  {item.step}
+                </span>
+                <h3 className="text-xs font-bold text-white">{item.title}</h3>
+                <p className="text-[11px] text-slate-400 leading-relaxed mt-1">{item.body}</p>
+              </div>
+            ))}
+          </div>
+
+          <p className="relative mt-5 text-[11px] text-slate-500 text-center">
+            Dcoine is non-custodial: only you hold the seed phrase and PIN. Support can never recover
+            them.
+          </p>
+        </div>
+
+        {createWalletModal}
+        {pinSetupModal}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 pb-24 max-w-3xl mx-auto px-3 sm:px-4">
       {/* Wallet Balance Card */}
@@ -2414,72 +2577,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       </div>
 
       {/* 1. MODAL: Create New Multi-Wallet with Mnemonic Phrase */}
-      {showCreateModal && createdSeed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-amber-400" />
-                <h3 className="text-base font-bold text-white">Create New Non-Custodial Vault</h3>
-              </div>
-              <button onClick={() => setShowCreateModal(false)} className="text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-slate-300 block mb-1.5">Wallet Label</label>
-              <input
-                type="text"
-                value={newWalletName}
-                onChange={(e) => setNewWalletName(e.target.value)}
-                placeholder="e.g. Savings Vault, Staking Wallet"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-amber-500"
-              />
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
-              <div>
-                <strong>Critical Security Rule:</strong> Write down these 12 words in safe order. Never disclose them to anyone. Dcoine support will NEVER ask for your seed phrase.
-              </div>
-            </div>
-
-            {/* 12-Word Seed Grid */}
-            <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-slate-950 border border-slate-800">
-              {createdSeed.phrase.split(' ').map((word, idx) => (
-                <div key={idx} className="flex items-center gap-1.5 p-1.5 rounded-lg bg-slate-900 text-xs">
-                  <span className="text-[10px] text-slate-500 font-mono w-4">{idx + 1}.</span>
-                  <span className="font-mono text-amber-300 font-medium">{word}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between text-xs">
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(createdSeed.phrase);
-                  setCopiedMnemonic(true);
-                  setTimeout(() => setCopiedMnemonic(false), 2000);
-                }}
-                className="flex items-center gap-1 text-slate-300 hover:text-amber-400"
-              >
-                {copiedMnemonic ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedMnemonic ? 'Mnemonic Copied!' : 'Copy 12 Words'}</span>
-              </button>
-
-              <span className="text-slate-500 text-[11px]">BIP-39 Standard 128-bit</span>
-            </div>
-
-            <button
-              onClick={handleConfirmCreateWallet}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-yellow-300 transition"
-            >
-              I Have Saved My Seed Phrase
-            </button>
-          </div>
-        </div>
-      )}
+      {createWalletModal}
 
       {/* 2. MODAL: Connect 3rd Party Wallet with Search */}
       {showConnectModal && (
@@ -4108,6 +4206,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
           action?.run();
         }}
       />
+      {pinSetupModal}
     </div>
   );
 };

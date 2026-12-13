@@ -19,6 +19,8 @@ import {
   Pickaxe,
   User,
   MailCheck,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { UserProfile, KycApplication } from '../../types';
 import { StorageService } from '../../services/storage';
@@ -54,6 +56,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   const [creatingUser, setCreatingUser] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [adminPassword, setAdminPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [kycApplications, setKycApplications] = useState<KycApplication[]>(() =>
@@ -177,7 +180,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       email: newUserForm.email.trim().toLowerCase(),
       phone: newUserForm.phone.trim(),
       password: newUserForm.password,
-      referralCode: `DCOIN-${newUserForm.username.substring(0, 4).toUpperCase()}`,
+      referralCode: '',
       role: newUserForm.role,
       country: newUserForm.country,
       walletBalance: Number(newUserForm.walletBalance) || 0,
@@ -913,14 +916,24 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 <label className="text-slate-400 font-medium">
                   Administrator Password <span className="text-amber-400">(required to change balances)</span>
                 </label>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Re-enter your own password"
-                  className="w-full mt-1 p-2.5 bg-slate-950 border border-amber-500/40 rounded-lg text-white focus:outline-none focus:border-amber-400"
-                />
+                <div className="relative mt-1">
+                  <input
+                    type={showAdminPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Re-enter your own password"
+                    className="w-full p-2.5 pr-10 bg-slate-950 border border-amber-500/40 rounded-lg text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassword((v) => !v)}
+                    aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-amber-400 transition cursor-pointer"
+                  >
+                    {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 <p className="text-[10px] text-slate-500 mt-1">
                   Balance edits are verified against your admin account and recorded in the audit ledger.
                 </p>

@@ -96,10 +96,9 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, id: existingProfile.id, resent: true });
   }
 
-  const referralCode = `DCOIN-${username.substring(0, 4).toUpperCase()}`;
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo,
-    data: { username, referral_code: referralCode },
+    data: { username },
   });
   if (inviteError) return json({ error: inviteError.message }, 400);
 

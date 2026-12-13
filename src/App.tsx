@@ -78,11 +78,9 @@ export default function App() {
   });
   const [networks, setNetworks] = useState<BlockchainNetwork[]>(() => StorageService.getAllNetworks());
   const [p2pTab, setP2pTab] = useState<'market' | 'orders' | 'wallet' | 'merchant' | 'profile'>('market');
-  const [wallets, setWallets] = useState<UserWallet[]>(() => {
-    const list = StorageService.getWallets();
-    return list && list.length > 0 ? list : [DEFAULT_VAULT];
-  });
+  const [wallets, setWallets] = useState<UserWallet[]>(() => StorageService.getWallets());
   const [activeWallet, setActiveWallet] = useState<UserWallet>(() => wallets[0] || DEFAULT_VAULT);
+  const hasNativeWallet = wallets.some((w) => !w.isExternal && Boolean(w.address));
   const [activeNetwork, setActiveNetwork] = useState<BlockchainNetwork>(() => StorageService.getActiveNetwork() || NETWORKS[0]);
   const [tokens, setTokens] = useState<TokenItem[]>(() => MarketService.normalizeTokens(StorageService.getTokens()));
   const [pricesUpdatedAt, setPricesUpdatedAt] = useState<number>(() => Date.now());
@@ -127,6 +125,15 @@ export default function App() {
       setCurrentTab('dashboard');
     }
   }, [user, currentTab]);
+
+  // Keep the selected wallet in sync, and fall back to the empty sentinel when
+  // the account has not created its wallet yet (manual onboarding).
+  useEffect(() => {
+    setActiveWallet((previous) => {
+      const match = wallets.find((w) => w.id === previous.id);
+      return match || wallets[0] || DEFAULT_VAULT;
+    });
+  }, [wallets]);
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [notifications, setNotifications] = useState<AppNotification[]>(() => StorageService.getNotifications());
@@ -181,7 +188,9 @@ export default function App() {
       setUser(restored);
       setIsAdminMode(restored.role === 'admin');
       setCurrentTab(restored.role === 'admin' ? 'admin' : 'mining');
-      setWallets(StorageService.getWallets());
+      const restoredWallets = StorageService.getWallets();
+      setWallets(restoredWallets);
+      setActiveWallet(restoredWallets[0] || DEFAULT_VAULT);
       setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
       setMiningSession(StorageService.getMiningSession());
       setNotifications(StorageService.getNotifications());
@@ -423,6 +432,12 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
+    // Deposits, withdrawals, sends, swaps and P2P transfers need a wallet.
+    // Send the user to the wallet page, where the create-wallet flow starts.
+    if (user && !hasNativeWallet && (tab === 'p2p' || tab === 'swap')) {
+      setCurrentTab('wallet');
+      return;
+    }
     if (tab === 'admin') {
       if (!user || user.role !== 'admin') {
         setCurrentTab('dashboard');
@@ -466,6 +481,7 @@ export default function App() {
     // Update live tokens and wallets for this user
     const refreshedWallets = StorageService.getWallets();
     setWallets(refreshedWallets);
+    setActiveWallet(refreshedWallets[0] || DEFAULT_VAULT);
     setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
     setMiningSession(StorageService.getMiningSession());
     setNotifications(StorageService.getNotifications());
