@@ -2296,7 +2296,11 @@ export class StorageService {
   public static saveNotifications(list: AppNotification[]): void {
     this.setItem('notifications_list', list);
     const user = this.getUser();
-    if (user) void ServerSync.pushNotifications(user.id, list);
+    if (user) {
+      // Pass the tombstones so only explicitly cleared rows are deleted.
+      const removed = this.getClearedNotificationIds(user.id);
+      void ServerSync.pushNotifications(user.id, list, removed);
+    }
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         const bc = new BroadcastChannel('dcoine_notifications_bus');

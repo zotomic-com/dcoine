@@ -24,6 +24,7 @@ import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
 import { applyBranding } from './services/branding';
 import { DeviceLock } from './services/deviceLock';
+import { pathForTab, tabFromPath } from './services/navigation';
 
 // Route-level code splitting: heavy views load on demand so first paint stays light.
 const MiningView = React.lazy(() =>
@@ -105,6 +106,9 @@ export default function App() {
 
   // Role-Based Navigation & Mode
   const [currentTab, setCurrentTab] = useState<NavTab>(() => {
+    // Deep links win: /wallet opens the wallet section directly.
+    const fromUrl = tabFromPath(window.location.pathname);
+    if (fromUrl) return fromUrl;
     const active = StorageService.getUser();
     // Logged-in users always land on the mining page after login
     return active && active.role !== 'admin' ? 'mining' : 'dashboard';
@@ -119,12 +123,59 @@ export default function App() {
   const [isUserSidebarOpen, setIsUserSidebarOpen] = useState(false);
   const [adminSection, setAdminSection] = useState('dashboard');
 
-  // Wallet, P2P and Swap are account-only: guests must create an account first.
+  // Wallet, P2P, Swap and Admin are account-only: guests are sent home first.
   useEffect(() => {
     if (!user && (currentTab === 'wallet' || currentTab === 'p2p' || currentTab === 'swap')) {
       setCurrentTab('dashboard');
     }
+    if (currentTab === 'admin' && user?.role !== 'admin') {
+      setCurrentTab('dashboard');
+    }
   }, [user, currentTab]);
+
+  // Keep the address bar in step with the active section (/wallet, /p2p, …).
+  const urlSyncReady = useRef(false);
+  const poppedHistory = useRef(false);
+  useEffect(() => {
+    const nextPath = pathForTab(currentTab);
+    const query = window.location.search || '';
+    const currentPath =
+      `/${window.location.pathname}`.replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
+
+    if (currentPath === nextPath) {
+      urlSyncReady.current = true;
+      poppedHistory.current = false;
+      return;
+    }
+
+    // On the very first render only rewrite known paths; leave marketing pages
+    // such as /about untouched until the user actually navigates.
+    if (!urlSyncReady.current) {
+      urlSyncReady.current = true;
+      if (tabFromPath(currentPath) || currentPath === '/') {
+        window.history.replaceState({ tab: currentTab }, '', nextPath + query);
+      }
+      return;
+    }
+
+    const state = { tab: currentTab };
+    if (poppedHistory.current) {
+      poppedHistory.current = false;
+      window.history.replaceState(state, '', nextPath + query);
+    } else {
+      window.history.pushState(state, '', nextPath + query);
+    }
+  }, [currentTab]);
+
+  // Browser back/forward moves between sections.
+  useEffect(() => {
+    const handlePopState = () => {
+      poppedHistory.current = true;
+      setCurrentTab(tabFromPath(window.location.pathname) || 'dashboard');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Keep the selected wallet in sync, and fall back to the empty sentinel when
   // the account has not created its wallet yet (manual onboarding).

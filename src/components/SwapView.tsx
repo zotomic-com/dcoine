@@ -592,16 +592,14 @@ export const SwapView: React.FC<SwapViewProps> = ({
           },
         });
 
-        StorageService.addNotification({
-          recipientRole: 'admin',
-          title: `Platform token settlement · ${platformToken.symbol}`,
-          message: `User ${StorageService.getUser()?.email || 'unknown'} ${
+        void ServerSync.notifyAdmins(
+          `Platform token settlement · ${platformToken.symbol}`,
+          `User ${StorageService.getUser()?.email || 'unknown'} ${
             platformDirection === 'user_buy' ? 'bought' : 'sold'
           } ${platformToken.symbol}. Treasury received ${parsedFrom.toFixed(6)} ${fromToken.symbol} (≈ $${tradeVolumeUsd.toFixed(2)}). Tx ${txHash.slice(0, 12)}…`,
-          type: 'success',
-          linkTab: 'earnings',
-          isRead: false,
-        });
+          'success',
+          'earnings'
+        );
 
         void ServerSync.recordPlatformSwap({
           tokenId: platformToken.id,

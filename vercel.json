@@ -69,6 +69,13 @@
   "rewrites": [
     { "source": "/about", "destination": "/index.html" },
     { "source": "/privacy", "destination": "/index.html" },
-    { "source": "/auth/(.*)", "destination": "/index.html" }
+    { "source": "/auth/(.*)", "destination": "/index.html" },
+    { "source": "/mining", "destination": "/index.html" },
+    { "source": "/wallet", "destination": "/index.html" },
+    { "source": "/p2p", "destination": "/index.html" },
+    { "source": "/swap", "destination": "/index.html" },
+    { "source": "/news", "destination": "/index.html" },
+    { "source": "/explorer", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" }
   ]
 }

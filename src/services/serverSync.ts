@@ -833,7 +833,11 @@ export const ServerSync = {
     } catch {}
   },
 
-  async pushNotifications(userId: string, notifications: AppNotification[]): Promise<void> {
+  async pushNotifications(
+    userId: string,
+    notifications: AppNotification[],
+    removedIds: string[] = []
+  ): Promise<void> {
     if (!this.canSync(userId)) return;
     try {
       const own = notifications.filter(
@@ -857,16 +861,15 @@ export const ServerSync = {
         );
       }
 
-      // Remove server rows the user deleted locally (own notifications only)
-      const keepIds = own.map((n) => n.id);
-      if (keepIds.length > 0) {
+      // Delete only the rows the user explicitly cleared. Never delete "every
+      // server row not in this list": the local cache may be partial, and that
+      // silently removed notifications created on another device.
+      if (removedIds.length > 0) {
         await supabase!
           .from('notifications')
           .delete()
           .eq('user_id', userId)
-          .not('id', 'in', `(${keepIds.join(',')})`);
-      } else {
-        await supabase!.from('notifications').delete().eq('user_id', userId);
+          .in('id', removedIds.slice(-200));
       }
     } catch {}
   },
@@ -1342,21 +1345,34 @@ export const ServerSync = {
     return ok;
   },
 
-  /** Create a platform-side notification for the admin team. */
-  async notifyAdmin(title: string, message: string, linkTab = 'earnings'): Promise<boolean> {
+  /**
+   * Alert the admin team (any signed-in user). broadcast_notification requires
+   * an admin, so this goes through the notify_admins RPC instead.
+   */
+  async notifyAdmins(
+    title: string,
+    message: string,
+    type: AppNotification['type'] = 'info',
+    linkTab?: string
+  ): Promise<boolean> {
     if (!supabase) return false;
     try {
-      const { error } = await supabase.rpc('broadcast_notification', {
+      const { data, error } = await supabase.rpc('notify_admins', {
         p_title: title,
         p_message: message,
-        p_role: 'admin',
-        p_type: 'info',
-        p_link_tab: linkTab,
+        p_type: type,
+        p_link_tab: linkTab || null,
       });
-      return !error;
+      if (error) return false;
+      return Boolean((data as { success?: boolean } | null)?.success);
     } catch {
       return false;
     }
+  },
+
+  /** Create a platform-side notification for the admin team. */
+  async notifyAdmin(title: string, message: string, linkTab = 'earnings'): Promise<boolean> {
+    return this.notifyAdmins(title, message, 'info', linkTab);
   },
 };
 

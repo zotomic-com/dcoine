@@ -230,32 +230,38 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     }
   };
 
-  const handleSendBroadcast = (e: React.FormEvent) => {
+  const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newMessage.trim()) return;
 
-    StorageService.addNotification({
-      recipientRole: newRole,
-      title: newTitle.trim(),
-      message: newMessage.trim(),
-      type: newType,
-      linkTab: newLinkTab.trim() || undefined,
-      isRead: false,
-    });
+    const title = newTitle.trim();
+    const message = newMessage.trim();
+    const linkTab = newLinkTab.trim() || undefined;
 
-    // Push to Supabase so users on other devices receive it too.
-    void ServerSync.broadcast(
-      newTitle.trim(),
-      newMessage.trim(),
-      newRole,
-      newType,
-      newLinkTab.trim() || undefined
-    );
+    // The server row is the real delivery; adding a second local copy here made
+    // the sender see the same broadcast twice after hydration.
+    const delivered = await ServerSync.broadcast(title, message, newRole, newType, linkTab);
+    if (!delivered) {
+      StorageService.addNotification({
+        recipientRole: newRole,
+        title,
+        message,
+        type: newType,
+        linkTab,
+        isRead: false,
+      });
+    }
 
     setNotifications(StorageService.getNotifications());
     setNewTitle('');
     setNewMessage('');
     setShowBroadcastForm(false);
+    setBroadcastNotice(
+      delivered
+        ? 'Broadcast sent to the selected audience.'
+        : 'You are offline — the broadcast was saved on this device only.'
+    );
+    setTimeout(() => setBroadcastNotice(null), 6000);
   };
 
   /** Admin: push one mining reminder to every inactive miner. */
