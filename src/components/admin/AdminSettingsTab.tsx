@@ -18,22 +18,18 @@ import {
   X,
   SlidersHorizontal,
 } from 'lucide-react';
-import { FullSiteSettings, TokenItem } from '../../types';
+import { AdminCustomSetting, FullSiteSettings, TokenItem } from '../../types';
 import { StorageService } from '../../services/storage';
 import { TokenListingSettings } from './TokenListingSettings';
 
-interface CustomSettingRow {
-  id: string;
-  key: string;
-  value: string;
-  updatedAt: number;
-}
+type CustomSettingRow = AdminCustomSetting;
 
-const CUSTOM_SETTINGS_KEY = 'dcoine_app_custom_settings';
+/** Legacy per-browser rows; imported into app_content once, then discarded. */
+const LEGACY_CUSTOM_SETTINGS_KEY = 'dcoine_app_custom_settings';
 
-const readCustomSettings = (): CustomSettingRow[] => {
+const readLegacyCustomSettings = (): CustomSettingRow[] => {
   try {
-    const raw = localStorage.getItem(CUSTOM_SETTINGS_KEY);
+    const raw = localStorage.getItem(LEGACY_CUSTOM_SETTINGS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -49,7 +45,18 @@ interface AdminSettingsTabProps {
 export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({ tokens, onUpdateTokens }) => {
   const [settings, setSettings] = useState<FullSiteSettings>(() => StorageService.getSiteSettings());
   const [isSaved, setIsSaved] = useState(false);
-  const [customSettings, setCustomSettings] = useState<CustomSettingRow[]>(readCustomSettings);
+  const [customSettings, setCustomSettings] = useState<CustomSettingRow[]>(() => {
+    const shared = StorageService.getAdminCustomSettings();
+    if (shared.length > 0) return shared;
+    // One-time import of rows that only ever lived in this browser.
+    const legacy = readLegacyCustomSettings();
+    if (legacy.length === 0) return shared;
+    StorageService.saveAdminCustomSettings(legacy);
+    try {
+      localStorage.removeItem(LEGACY_CUSTOM_SETTINGS_KEY);
+    } catch {}
+    return legacy;
+  });
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -59,9 +66,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({ tokens, onUp
 
   const persistCustomSettings = (list: CustomSettingRow[]) => {
     setCustomSettings(list);
-    try {
-      localStorage.setItem(CUSTOM_SETTINGS_KEY, JSON.stringify(list));
-    } catch {}
+    StorageService.saveAdminCustomSettings(list);
   };
 
   const flashCustomNotice = (message: string) => {
@@ -139,8 +144,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({ tokens, onUp
 
   const handleReset = () => {
     if (confirm('Reset all site settings to factory default configurations?')) {
-      localStorage.removeItem('dcoine_app_full_site_settings');
-      const reset = StorageService.getSiteSettings();
+      const reset = StorageService.resetSiteSettings();
       setSettings(reset);
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 2000);

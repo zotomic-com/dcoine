@@ -50,6 +50,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
   const [upline, setUpline] = useState<ReferralUplineMember[]>([]);
   const [networkPingBusy, setNetworkPingBusy] = useState(false);
   const [networkPingFeedback, setNetworkPingFeedback] = useState<string | null>(null);
+  const [teamMining, setTeamMining] = useState<Record<string, boolean>>({});
   const branding = StorageService.getSiteBranding();
   const miningCoinImage = branding.miningCoinImageUrl || branding.logoUrl || '/logo.png';
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; progress: number }>({
@@ -122,6 +123,31 @@ export const MiningView: React.FC<MiningViewProps> = ({
     };
   }, [user]);
 
+  // Live mining status for each referee comes from the mining ledger, not from
+  // the registration row, so idle invites are not shown as "Mining Now".
+  useEffect(() => {
+    if (!user) {
+      setTeamMining({});
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      const members = await ServerSync.fetchReferralTeam();
+      if (cancelled || members.length === 0) return;
+      const map: Record<string, boolean> = {};
+      for (const member of members) {
+        if (member?.email) map[member.email.toLowerCase()] = Boolean(member.mining);
+      }
+      setTeamMining(map);
+    };
+    void load();
+    const timer = setInterval(() => void load(), 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [user]);
+
   // Who invited me: read the referral chain from the server (nearest first).
   useEffect(() => {
     let cancelled = false;
@@ -143,7 +169,17 @@ export const MiningView: React.FC<MiningViewProps> = ({
   const baseReward24h = tokenomicsConfig.baseMiningRatePerUser24h ?? 1.0; // 1 DC per 24h
   const refBonusPerRef24h = tokenomicsConfig.referralMiningRatePerRef24h ?? 0.1; // 0.1 DC per active referral / 24h (10 refs = 1 DC)
   const refHourlyRatePerRef = refBonusPerRef24h / 24; // ≈ 0.004167 DC/hr per active referral
-  const activeRefereesCount = referees.filter((r) => r.status === 'active').length;
+  /**
+   * A referee is only "mining now" when the server says they have a live
+   * session. Falls back to the hydrated status when the team lookup is
+   * unavailable (e.g. offline cache).
+   */
+  const isRefereeMining = (ref: Referee): boolean => {
+    const live = teamMining[(ref.email || '').toLowerCase()];
+    if (live !== undefined) return live;
+    return ref.status === 'active';
+  };
+  const activeRefereesCount = referees.filter(isRefereeMining).length;
   const referralBonus24h = activeRefereesCount * refBonusPerRef24h; // Total referral boost per 24 hours
   const boostClicks = Math.max(0, Math.min(MAX_BOOST_CLICKS, miningSession.boostClicks || 0));
   const boostReward24h = boostClicks * BOOST_PER_CLICK_24H; // 5 clicks = 1 DC / 24h
@@ -518,7 +554,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
 
   /** Nudge an idle downline member to come back and start mining. */
   const handleNotifyReferee = async (ref: Referee) => {
-    if (!user || ref.status === 'active') return;
+    if (!user || isRefereeMining(ref)) return;
     setNotifyBusyId(ref.id);
     setNotifyFeedback(null);
     const result = await ServerSync.notifyReferral(
@@ -1046,7 +1082,9 @@ export const MiningView: React.FC<MiningViewProps> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                {referees.map((ref) => (
+                {referees.map((ref) => {
+                  const mining = isRefereeMining(ref);
+                  return (
                   <div
                     key={ref.id}
                     className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 hover:border-slate-700 transition"
@@ -1060,12 +1098,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
                           <span className="text-xs font-semibold text-white">{ref.name}</span>
                           <span
                             className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium ${
-                              ref.status === 'active'
+                              mining
                                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                                 : 'bg-slate-800 text-slate-400'
                             }`}
                           >
-                            {ref.status === 'active' ? 'Mining Now' : 'Idle'}
+                            {mining ? 'Mining Now' : 'Idle'}
                           </span>
                         </div>
                         <span className="text-[10px] text-slate-400">{ref.email}</span>
@@ -1078,7 +1116,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
                         </span>
                         <span className="block text-[10px] text-slate-500">Tier-1 Bonus</span>
                       </div>
-                      {ref.status !== 'active' && (
+                      {!mining && (
                         <button
                           type="button"
                           onClick={() => void handleNotifyReferee(ref)}
@@ -1095,7 +1133,8 @@ export const MiningView: React.FC<MiningViewProps> = ({
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

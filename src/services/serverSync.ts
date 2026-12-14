@@ -7,6 +7,7 @@ import {
   P2POrder,
   P2PTrade,
   Referee,
+  ReferralTeamMember,
   ReferralUplineMember,
   TokenItem,
   TransactionRecord,
@@ -361,6 +362,20 @@ export const ServerSync = {
       if (error || !Array.isArray(data)) return [];
       return (data as ReferralUplineMember[]).filter(
         (member) => member && typeof member.username === 'string'
+      );
+    } catch {
+      return [];
+    }
+  },
+
+  /** My downline (referral team) with each member's live mining status. */
+  async fetchReferralTeam(): Promise<ReferralTeamMember[]> {
+    if (!supabase) return [];
+    try {
+      const { data, error } = await supabase.rpc('get_referral_team');
+      if (error || !Array.isArray(data)) return [];
+      return (data as ReferralTeamMember[]).filter(
+        (member) => member && typeof member.email === 'string'
       );
     } catch {
       return [];
@@ -866,7 +881,7 @@ export const ServerSync = {
         .maybeSingle<ProfileRow>();
       if (error || !profileRow) return null;
 
-      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes, secretRes, p2pRes] =
+      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes, secretRes, p2pRes, teamRes] =
         await Promise.all([
           supabase.from('wallets').select('*').eq('user_id', userId),
           supabase
@@ -897,7 +912,17 @@ export const ServerSync = {
             .limit(1),
           supabase.rpc('wallet_secret_get_all'),
           supabase.from('p2p_balances').select('token_id,amount').eq('user_id', userId),
+          supabase.rpc('get_referral_team'),
         ]);
+
+      // Live mining status per downline account (from mining_sessions), so an
+      // idle referee is never shown as "Mining Now".
+      const teamMining = new Map<string, boolean>();
+      for (const member of ((teamRes?.data || []) as ReferralTeamMember[])) {
+        if (member && typeof member.email === 'string') {
+          teamMining.set(member.email.toLowerCase(), Boolean(member.mining));
+        }
+      }
 
       const referees: Referee[] = ((referralRes.data || []) as ReferralRow[])
         .filter((r) => {
@@ -908,14 +933,17 @@ export const ServerSync = {
             !/^(e2e|usrmx|adsmx|prodmx|expmx|triggertest)/.test(name)
           );
         })
-        .map((r) => ({
-          id: r.id,
-          name: r.name,
-          email: r.email,
-          joinedAt: fromIso(r.joined_at) || Date.now(),
-          status: r.status,
-          dcoinEarnedBonus: num(r.dcoin_earned_bonus),
-        }));
+        .map((r) => {
+          const mining = teamMining.get((r.email || '').toLowerCase()) ?? false;
+          return {
+            id: r.id,
+            name: r.name,
+            email: r.email,
+            joinedAt: fromIso(r.joined_at) || Date.now(),
+            status: mining ? 'active' : 'idle',
+            dcoinEarnedBonus: num(r.dcoin_earned_bonus),
+          } as Referee;
+        });
 
       const notifications: AppNotification[] = ((notifRes.data || []) as NotificationRow[])
         .filter((n) => {
@@ -1445,10 +1473,13 @@ function rowToMining(row?: MiningRow): MiningSession {
     lockedMinedBalance: 0,
   };
   if (!row) return fallback;
+  const endTime = fromIso(row.end_time);
+  const startTime = fromIso(row.start_time);
   return {
-    isActive: Boolean(row.is_active),
-    startTime: fromIso(row.start_time),
-    endTime: fromIso(row.end_time),
+    // A session only counts as running while its 24h window is still open.
+    isActive: Boolean(row.is_active) && endTime !== null && endTime > Date.now(),
+    startTime,
+    endTime,
     baseRatePerHour: num(row.base_rate_per_hour, fallback.baseRatePerHour),
     boostMultiplier: num(row.boost_multiplier, 1),
     boostClicks: num(row.boost_clicks),

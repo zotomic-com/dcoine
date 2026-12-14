@@ -1,6 +1,7 @@
 import {
   AdminProfileSettings,
   AdminSettings,
+  AdminCustomSetting,
   AnnouncementItem,
   AnnouncementSettings,
   AppNotification,
@@ -456,6 +457,7 @@ export class StorageService {
     admin_avatar_presets: true,
     admin_profile_settings: true,
     admin_settings: false,
+    admin_custom_settings: false,
     integration_settings: false,
     ads_management_config: true,
     announcement_settings: true,
@@ -1956,6 +1958,23 @@ export class StorageService {
 
   public static saveSiteSettings(settings: FullSiteSettings): void {
     this.setItem('full_site_settings', settings);
+  }
+
+  /** Restore the factory configuration (shared by every admin device). */
+  public static resetSiteSettings(): FullSiteSettings {
+    const defaults: FullSiteSettings = { ...DEFAULT_SITE_SETTINGS };
+    this.setItem('full_site_settings', defaults);
+    return defaults;
+  }
+
+  /** Admin-defined key/value rows for the Global Platform Settings tab. */
+  public static getAdminCustomSettings(): AdminCustomSetting[] {
+    const list = this.getItem<AdminCustomSetting[]>('admin_custom_settings', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  public static saveAdminCustomSettings(list: AdminCustomSetting[]): void {
+    this.setItem('admin_custom_settings', list);
   }
 
   public static getIntegrationSettings(): IntegrationSettings {

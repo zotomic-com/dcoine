@@ -142,6 +142,17 @@ export interface Referee {
   dcoinEarnedBonus: number;
 }
 
+/** A downline account with its live mining status. */
+export interface ReferralTeamMember {
+  id: string;
+  name: string;
+  email: string;
+  joinedAt: number;
+  depth: number;
+  mining: boolean;
+  dcoinEarnedBonus: number;
+}
+
 /** One member of the chain that invited the signed-in user (nearest first). */
 export interface ReferralUplineMember {
   id: string;
@@ -341,6 +352,14 @@ export interface RevenueRecord {
     userOrMerchant?: string;
     impressionCount?: number;
   };
+}
+
+/** Free-form key/value rows managed from Admin → Global Platform Settings. */
+export interface AdminCustomSetting {
+  id: string;
+  key: string;
+  value: string;
+  updatedAt: number;
 }
 
 export interface FullSiteSettings {

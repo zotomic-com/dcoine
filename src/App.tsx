@@ -759,7 +759,11 @@ export default function App() {
       <BottomNav
         currentTab={currentTab}
         onChangeTab={handleTabChange}
-        isMiningActive={Boolean(user && miningSession.isActive)}
+        isMiningActive={Boolean(
+          user &&
+            miningSession.isActive &&
+            (miningSession.endTime ?? 0) > Date.now()
+        )}
         isAdminMode={Boolean(user?.role === 'admin' && isAdminMode)}
       />
 
