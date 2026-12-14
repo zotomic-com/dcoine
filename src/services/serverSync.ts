@@ -873,6 +873,10 @@ export const ServerSync = {
 
   async fetchServerState(userId: string, isAdmin = false): Promise<ServerState | null> {
     if (!supabase) return null;
+    // Keep the stored is_active flags honest for anything that reads them
+    // directly (admin reminders, exports). Expiry is already enforced when the
+    // app derives "mining now", so this is fire-and-forget.
+    void supabase.rpc('expire_stale_mining_sessions');
     try {
       const { data: profileRow, error } = await supabase
         .from('profiles')
