@@ -966,7 +966,120 @@ export interface MiningAssistantSettings {
   tagline: string;
   ctaLabel: string;
   instructions: string;
+  pageHeaderLabel: string;
+  pageHeaderTitle: string;
+  pageHeaderSubtitle: string;
+  heroBadge: string;
+  heroImageUrl: string;
+  heroCtaLabel: string;
+  heroCtaUrl: string;
+  paymentCardTitle: string;
+  paymentCardSubtitle: string;
+  paymentCardImageUrl: string;
+  paymentCardFooterNote: string;
+  plansTitle: string;
+  plansSubtitle: string;
+  prizeSectionTitle: string;
+  prizeSectionSubtitle: string;
+  prizeRulesText: string;
+  usageSectionTitle: string;
+  usageSectionSubtitle: string;
+  /** Ordered block keys: built-ins + `custom:<section id>`. */
+  pageLayout: string[];
   updatedAt?: number;
+}
+
+export type MiningAssistantPrizeTierKey = 'weekly' | 'monthly' | 'annual';
+
+export interface MiningAssistantSection {
+  id: string;
+  title: string;
+  body: string;
+  image_url: string;
+  image_alt: string;
+  link_label: string;
+  link_url: string;
+  is_published: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface MiningAssistantPrizeTier {
+  tier: MiningAssistantPrizeTierKey;
+  label: string;
+  required_cycles: number;
+  period_unit: 'weeks' | 'months' | 'years';
+  pool_amount: number;
+  currency: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface MiningAssistantPrizeWinner {
+  id: string;
+  tier: MiningAssistantPrizeTierKey;
+  user_id?: string | null;
+  winner_name: string;
+  avatar_url?: string | null;
+  prize_amount: number;
+  prize_currency: string;
+  plan_name: string;
+  round_label: string;
+  note: string;
+  is_published: boolean;
+  awarded_at: string;
+  created_at: string;
+  updated_at?: string;
+  user_username?: string | null;
+  user_email?: string | null;
+}
+
+export interface MiningAssistantPrizeProgress {
+  tier: MiningAssistantPrizeTierKey;
+  label: string;
+  required_cycles: number;
+  period_unit: 'weeks' | 'months' | 'years';
+  pool_amount: number;
+  currency: string;
+  is_active: boolean;
+  streak: number;
+  eligible: boolean;
+  remaining: number;
+}
+
+export interface MiningAssistantPublicState {
+  enabled: boolean;
+  settings: Partial<MiningAssistantSettings>;
+  plans: MiningAssistantPlan[];
+  prize_tiers: MiningAssistantPrizeTier[];
+  winners: MiningAssistantPrizeWinner[];
+  sections: MiningAssistantSection[];
+  usage: {
+    active_users: number;
+    active_subscriptions?: number;
+  };
+  eligibility: Record<string, MiningAssistantPrizeProgress> | null;
+}
+
+export interface MiningAssistantEligibleUser {
+  user_id: string;
+  username?: string | null;
+  email?: string | null;
+  tiers: Array<{
+    tier: MiningAssistantPrizeTierKey;
+    label: string;
+    streak: number;
+    required_cycles: number;
+    eligible: boolean;
+  }>;
+}
+
+export interface MiningAssistantMemberOption {
+  id: string;
+  username?: string | null;
+  email?: string | null;
 }
 
 export interface MiningAssistantPlan {
@@ -984,6 +1097,8 @@ export interface MiningAssistantPlan {
   badge: string;
   discount_percent: number;
   sort_order: number;
+  /** Lottery prize tier this plan feeds (weekly / monthly / annual). */
+  prize_tier?: string;
   /** False when a lifetime trial was already used. */
   available: boolean;
 }
@@ -1027,6 +1142,7 @@ export interface MiningAssistantSubscription {
   chain?: string;
   token_symbol?: string;
   token_contract?: string;
+  prize_tier?: string;
   pay_address?: string;
   payer_address?: string | null;
   tx_hash?: string | null;
@@ -1059,6 +1175,7 @@ export interface MiningAssistantState {
   trial_used: boolean;
   mining_active: boolean;
   mining_end_time: string | null;
+  prize_progress?: Record<string, MiningAssistantPrizeProgress>;
 }
 
 export interface MiningAssistantPaymentRequest {
@@ -1105,9 +1222,16 @@ export interface MiningAssistantAdminSubscription extends MiningAssistantSubscri
 export interface MiningAssistantAdminOverview {
   plans: MiningAssistantPlan[];
   subscriptions: MiningAssistantAdminSubscription[];
+  settings?: Partial<MiningAssistantSettings>;
+  sections?: MiningAssistantSection[];
+  prize_tiers?: MiningAssistantPrizeTier[];
+  prize_winners?: MiningAssistantPrizeWinner[];
+  eligible_users?: MiningAssistantEligibleUser[];
+  members?: MiningAssistantMemberOption[];
   stats: {
     total_subscriptions: number;
     active_subscriptions: number;
+    active_users?: number;
     pending_payments: number;
     trial_activations: number;
     revenue_usdt: number;

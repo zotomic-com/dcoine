@@ -2517,6 +2517,15 @@ export class StorageService {
     emailLogoUrl: '/logo.png',
   };
 
+  public static readonly DEFAULT_MINING_ASSISTANT_LAYOUT = [
+    'hero',
+    'prize',
+    'usage',
+    'plans',
+    'payment',
+    'activations',
+  ];
+
   private static DEFAULT_MINING_ASSISTANT_SETTINGS: MiningAssistantSettings = {
     enabled: true,
     network: 'bsc',
@@ -2531,6 +2540,35 @@ export class StorageService {
     ctaLabel: 'Get Mining Assistant',
     instructions:
       'Send the exact USDT amount on BNB Smart Chain (BEP20) to the address shown, then paste the transaction hash. Activation is automatic once the transfer is confirmed.',
+    pageHeaderLabel: 'MINING ASSISTANT',
+    pageHeaderTitle: 'Mining Assistant',
+    pageHeaderSubtitle: 'Put your daily DCOIN claims and mining restarts on autopilot.',
+    heroBadge: 'Paid auto-claim service',
+    heroImageUrl: '',
+    heroCtaLabel: 'Choose a plan',
+    heroCtaUrl: '#assistant-plans',
+    paymentCardTitle: 'Complete your payment',
+    paymentCardSubtitle: 'Send USDT (BEP20) and confirm the transaction below.',
+    paymentCardImageUrl: '',
+    paymentCardFooterNote:
+      'Activation is automatic once the transfer is confirmed on BNB Smart Chain.',
+    plansTitle: 'Choose your assistant plan',
+    plansSubtitle: 'Every plan includes automatic daily claims and mining restarts.',
+    prizeSectionTitle: 'Assistant Prize Pool & Winners',
+    prizeSectionSubtitle:
+      'Stay active for 3 consecutive cycles to enter the lottery prize draw.',
+    prizeRulesText:
+      'Weekly users must keep the assistant active for 3 consecutive weeks, monthly for 3 consecutive months, and annual for 3 consecutive years. Missing a cycle resets the streak and removes the user from that prize draw.',
+    usageSectionTitle: 'Miners using the Assistant',
+    usageSectionSubtitle: 'Live count of members with an active Mining Assistant.',
+    pageLayout: [
+      'hero',
+      'prize',
+      'usage',
+      'plans',
+      'payment',
+      'activations',
+    ],
   };
 
   private static DEFAULT_SITE_CHROME: SiteChromeSettings = {
@@ -2606,13 +2644,29 @@ export class StorageService {
    * by the verify-mining-payment edge function, so the payment address has one
    * source of truth.
    */
+  public static normalizeMiningAssistantSettings(
+    raw: Partial<MiningAssistantSettings> | null | undefined
+  ): MiningAssistantSettings {
+    const merged = { ...this.DEFAULT_MINING_ASSISTANT_SETTINGS, ...(raw || {}) };
+    const layout = Array.isArray(merged.pageLayout)
+      ? merged.pageLayout.filter((key) => typeof key === 'string' && key.trim() !== '')
+      : [];
+    return {
+      ...merged,
+      pageLayout: layout.length
+        ? Array.from(new Set(layout))
+        : [...this.DEFAULT_MINING_ASSISTANT_LAYOUT],
+    };
+  }
+
   public static getMiningAssistantSettings(): MiningAssistantSettings {
     const stored = this.getItem<Partial<MiningAssistantSettings>>('mining_assistant_settings', {});
-    return { ...this.DEFAULT_MINING_ASSISTANT_SETTINGS, ...(stored || {}) };
+    return this.normalizeMiningAssistantSettings(stored);
   }
 
   public static saveMiningAssistantSettings(settings: MiningAssistantSettings): void {
-    const value = { ...settings, updatedAt: Date.now() };
+    const normalized = this.normalizeMiningAssistantSettings(settings);
+    const value = { ...normalized, updatedAt: Date.now() };
     this.setItem('mining_assistant_settings', value);
     try {
       if (typeof BroadcastChannel !== 'undefined') {
