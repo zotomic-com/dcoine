@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Crown,
@@ -12,13 +14,16 @@ import {
   Loader2,
   Lock,
   Pickaxe,
+  PlayCircle,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wallet,
   Zap,
 } from 'lucide-react';
 import { AddressQr } from './AddressQr';
+import { WalletPasswordModal } from './WalletPasswordModal';
 import { MiningAssistantService } from '../services/miningAssistant';
 import { StorageService } from '../services/storage';
 import {
@@ -84,6 +89,28 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
   const [verifying, setVerifying] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [ticking, setTicking] = useState(false);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
+  const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
+  const [authAction, setAuthAction] = useState<{ label: string; run: () => void } | null>(null);
+  const paymentPanelRef = useRef<HTMLDivElement | null>(null);
+  const wallet = useMemo(
+    () => (user ? StorageService.getWallets()[0] || null : null),
+    [user?.id]
+  );
+
+  const requireAssistantAuth = (label: string, run: () => void) => {
+    if (wallet && StorageService.hasWalletPassword(wallet.id)) {
+      setAuthAction({ label, run });
+      return;
+    }
+    run();
+  };
+
+  const scrollToPaymentPanel = () => {
+    setTimeout(() => {
+      paymentPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -139,11 +166,7 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
     }
   };
 
-  const handleTrial = async () => {
-    if (!user) {
-      onOpenAuthModal?.('signup');
-      return;
-    }
+  const performTrial = async () => {
     setBusyPlanId('trial');
     setNotice(null);
     try {
@@ -160,6 +183,19 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
     } finally {
       setBusyPlanId(null);
     }
+  };
+
+  const handleTrial = () => {
+    if (!user) {
+      onOpenAuthModal?.('signup');
+      return;
+    }
+    requireAssistantAuth(
+      'Enter your 6-digit wallet PIN to start the free 3-day Mining Assistant trial.',
+      () => {
+        void performTrial();
+      }
+    );
   };
 
   const handleBuy = async (planId: string) => {
@@ -180,21 +216,15 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
         return;
       }
       setPayment(result);
+      setTxHash(result.existing_tx_hash || '');
+      scrollToPaymentPanel();
     } finally {
       setBusyPlanId(null);
     }
   };
 
-  const handleVerify = async () => {
+  const performVerify = async (hash: string) => {
     if (!payment) return;
-    const hash = txHash.trim().toLowerCase();
-    if (!/^0x[0-9a-f]{64}$/.test(hash)) {
-      setNotice({
-        tone: 'err',
-        text: 'Enter the BEP20 transaction hash (0x followed by 64 hex characters).',
-      });
-      return;
-    }
     setVerifying(true);
     setNotice({ tone: 'info', text: 'Checking the BSC transaction on-chain…' });
     try {
@@ -231,6 +261,95 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
       }
     } finally {
       setVerifying(false);
+    }
+  };
+
+  const handleVerify = () => {
+    if (!payment) return;
+    const hash = txHash.trim().toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(hash)) {
+      setNotice({
+        tone: 'err',
+        text: 'Enter the BEP20 transaction hash (0x followed by 64 hex characters).',
+      });
+      return;
+    }
+    requireAssistantAuth(
+      `Enter your 6-digit wallet PIN to verify and activate ${payment.plan_name}.`,
+      () => {
+        void performVerify(hash);
+      }
+    );
+  };
+
+  const handleResumePayment = async (row: MiningAssistantSubscription) => {
+    setHistoryBusyId(row.id);
+    setNotice(null);
+    try {
+      const result = await MiningAssistantService.resumePayment(row.id);
+      if (!result || !result.success) {
+        setNotice({
+          tone: 'err',
+          text: result?.error || 'Could not re-open this payment request. Please try again.',
+        });
+        return;
+      }
+      setPayment(result);
+      setTxHash(result.existing_tx_hash || '');
+      scrollToPaymentPanel();
+    } finally {
+      setHistoryBusyId(null);
+    }
+  };
+
+  const handleClearHistory = async (row: MiningAssistantSubscription) => {
+    setHistoryBusyId(row.id);
+    setNotice(null);
+    try {
+      const result = await MiningAssistantService.clearSubscription(row.id);
+      if (!result.success) {
+        setNotice({ tone: 'err', text: result.error || 'Could not clear this item.' });
+        return;
+      }
+      if (payment?.subscription_id === row.id) {
+        setPayment(null);
+        setTxHash('');
+      }
+      if (expandedHistoryId === row.id) setExpandedHistoryId(null);
+      const pending =
+        row.status === 'awaiting_payment' ||
+        row.status === 'verifying' ||
+        row.status === 'rejected';
+      setNotice({
+        tone: 'info',
+        text: pending
+          ? 'Payment request cancelled and cleared from your activations.'
+          : 'Cleared from your activations.',
+      });
+      await refresh();
+    } finally {
+      setHistoryBusyId(null);
+    }
+  };
+
+  const handleClearPayment = async () => {
+    if (!payment) return;
+    const targetId = payment.subscription_id;
+    setHistoryBusyId(targetId);
+    setNotice(null);
+    try {
+      const result = await MiningAssistantService.clearSubscription(targetId);
+      if (!result.success) {
+        setNotice({ tone: 'err', text: result.error || 'Could not clear this payment request.' });
+        return;
+      }
+      setPayment(null);
+      setTxHash('');
+      if (expandedHistoryId === targetId) setExpandedHistoryId(null);
+      setNotice({ tone: 'info', text: 'Payment request cancelled and cleared.' });
+      await refresh();
+    } finally {
+      setHistoryBusyId(null);
     }
   };
 
@@ -372,7 +491,10 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
 
       {/* Payment panel */}
       {payment && (
-        <div className="rounded-3xl bg-slate-900 border border-amber-500/30 p-5 space-y-4 shadow-xl">
+        <div
+          ref={paymentPanelRef}
+          className="rounded-3xl bg-slate-900 border border-amber-500/30 p-5 space-y-4 shadow-xl"
+        >
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-white flex items-center gap-2">
@@ -386,6 +508,8 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
             <button
               type="button"
               onClick={() => setPayment(null)}
+              title="Close payment panel (you can resume it from Activations later)"
+              aria-label="Close payment panel"
               className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
             >
               ×
@@ -464,6 +588,25 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
               Activation is automatic. The assistant starts mining for you as soon as the transfer is
               confirmed ({payment.min_confirmations}+ confirmation).
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+            <p className="text-[10px] text-slate-500">
+              Closed early? Re-open this request from Activations below, or cancel it now.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleClearPayment()}
+              disabled={historyBusyId === payment.subscription_id || verifying}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-50 transition"
+            >
+              {historyBusyId === payment.subscription_id ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              Cancel request &amp; clear
+            </button>
           </div>
         </div>
       )}
@@ -591,33 +734,246 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
               <History className="w-4 h-4 text-slate-400" />
               Activations
             </h2>
+            <p className="text-[10px] text-slate-500">
+              Tap an activation to view full details, continue an unpaid request, or clear it.
+            </p>
             {history.length === 0 ? (
               <p className="text-[11px] text-slate-500 py-3 text-center">No activations yet.</p>
             ) : (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {history.map((row) => (
-                  <div
-                    key={row.id}
-                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">
-                        {row.plan_name || 'Assistant'}{' '}
-                        {row.is_trial && <span className="text-emerald-400">(trial)</span>}
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        {fmtDate(row.created_at)} · {row.price_usdt > 0 ? `$${fmtUsdt(row.price_usdt)} USDT` : 'Free'}
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold capitalize flex-shrink-0 ${
-                        statusStyles[row.status] || statusStyles.expired
-                      }`}
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {history.map((row) => {
+                  const isOpen = expandedHistoryId === row.id;
+                  const rowBusy = historyBusyId === row.id;
+                  const isPending =
+                    row.status === 'awaiting_payment' ||
+                    row.status === 'verifying' ||
+                    row.status === 'rejected';
+                  const canResume =
+                    isPending && !row.is_trial && Number(row.price_usdt || 0) > 0;
+                  const clearable = row.status !== 'active';
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-xl bg-slate-950 border border-slate-800/80 overflow-hidden"
                     >
-                      {row.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        onClick={() => setExpandedHistoryId(isOpen ? null : row.id)}
+                        aria-expanded={isOpen}
+                        className="w-full p-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {row.plan_name || 'Assistant'}
+                            {row.is_trial && (
+                              <span className="text-emerald-400"> (trial)</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {fmtDate(row.created_at)} ·{' '}
+                            {row.price_usdt > 0
+                              ? `$${fmtUsdt(row.price_usdt)} USDT`
+                              : 'Free'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold capitalize ${
+                              statusStyles[row.status] || statusStyles.expired
+                            }`}
+                          >
+                            {row.status.replace('_', ' ')}
+                          </span>
+                          {isOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="grid grid-cols-2 gap-2 text-[10px]">
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                Plan
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5 break-words">
+                                {row.plan_name || 'Assistant'}
+                                {row.is_trial ? ' (trial)' : ''}
+                              </div>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                Status
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5 capitalize">
+                                {row.status.replace('_', ' ')}
+                              </div>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                Duration
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5">
+                                {row.duration_days} days
+                              </div>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                Price
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5">
+                                {row.price_usdt > 0
+                                  ? `$${fmtUsdt(row.price_usdt)} USDT`
+                                  : 'Free'}
+                              </div>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                Requested
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5">
+                                {fmtDate(row.created_at)}
+                              </div>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                              <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                {row.status === 'active' ? 'Expires' : 'Started'}
+                              </div>
+                              <div className="text-slate-200 font-semibold mt-0.5">
+                                {row.status === 'active'
+                                  ? fmtDate(row.expires_at)
+                                  : fmtDate(row.started_at)}
+                              </div>
+                            </div>
+                            {row.amount_received_usdt != null &&
+                              Number(row.amount_received_usdt) > 0 && (
+                                <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                                  <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                    Received
+                                  </div>
+                                  <div className="text-emerald-300 font-semibold mt-0.5">
+                                    ${fmtUsdt(Number(row.amount_received_usdt))} USDT
+                                  </div>
+                                </div>
+                              )}
+                            {row.verified_at && (
+                              <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                                <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                  Verified
+                                </div>
+                                <div className="text-slate-200 font-semibold mt-0.5">
+                                  {fmtDate(row.verified_at)}
+                                </div>
+                              </div>
+                            )}
+                            {row.pay_address && (
+                              <div className="col-span-2 p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                                <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                  Payment address (USDT BEP20)
+                                </div>
+                                <div className="flex items-start gap-1.5 mt-0.5">
+                                  <code className="text-[10px] font-mono text-amber-300 break-all flex-1">
+                                    {row.pay_address}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copy(row.pay_address || '', `hist-${row.id}-addr`)
+                                    }
+                                    className="p-1 rounded text-slate-400 hover:text-amber-300"
+                                    title="Copy address"
+                                  >
+                                    {copied === `hist-${row.id}-addr` ? (
+                                      <Check className="w-3 h-3 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            {row.tx_hash && (
+                              <div className="col-span-2 p-2 rounded-lg bg-slate-900/70 border border-slate-800/70">
+                                <div className="text-slate-500 uppercase tracking-wide font-semibold">
+                                  Transaction hash
+                                </div>
+                                <div className="flex items-start gap-1.5 mt-0.5">
+                                  <code className="text-[10px] font-mono text-sky-300 break-all flex-1">
+                                    {row.tx_hash}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copy(row.tx_hash || '', `hist-${row.id}-tx`)
+                                    }
+                                    className="p-1 rounded text-slate-400 hover:text-amber-300"
+                                    title="Copy transaction hash"
+                                  >
+                                    {copied === `hist-${row.id}-tx` ? (
+                                      <Check className="w-3 h-3 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            {row.rejection_reason && (
+                              <div className="col-span-2 p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300">
+                                <div className="font-semibold uppercase tracking-wide text-[9px] text-rose-400">
+                                  Note
+                                </div>
+                                <div className="mt-0.5 break-words">
+                                  {row.rejection_reason}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {(canResume || clearable) && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {canResume && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResumePayment(row)}
+                                  disabled={rowBusy}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[11px] font-bold hover:from-amber-400 hover:to-yellow-300 disabled:opacity-50 transition"
+                                >
+                                  {rowBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <PlayCircle className="w-3.5 h-3.5" />
+                                  )}
+                                  {row.status === 'awaiting_payment'
+                                    ? 'Pay this plan'
+                                    : 'Continue payment'}
+                                </button>
+                              )}
+                              {clearable && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleClearHistory(row)}
+                                  disabled={rowBusy}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-50 transition"
+                                >
+                                  {rowBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  )}
+                                  {isPending ? 'Cancel & clear' : 'Clear'}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -655,6 +1011,20 @@ export const MiningAssistantView: React.FC<MiningAssistantViewProps> = ({
         <ShieldCheck className="w-3 h-3 text-emerald-500" />
         Payments are verified on BNB Smart Chain. The assistant never touches your wallet keys.
       </p>
+
+      {authAction && (
+        <WalletPasswordModal
+          isOpen
+          wallet={wallet}
+          actionLabel={authAction.label}
+          onClose={() => setAuthAction(null)}
+          onVerified={() => {
+            const action = authAction;
+            setAuthAction(null);
+            action?.run();
+          }}
+        />
+      )}
     </div>
   );
 };

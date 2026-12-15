@@ -17,13 +17,22 @@ import { NotificationModal } from './components/NotificationModal';
 import { GlobalAdCode } from './components/GlobalAdCode';
 import { AppLockScreen } from './components/AppLockScreen';
 import { WalletPasswordModal } from './components/WalletPasswordModal';
-import { AppNotification, BlockchainNetwork, MiningSession, TokenItem, UserProfile, UserWallet } from './types';
+import {
+  AppNotification,
+  BlockchainNetwork,
+  MiningSession,
+  TokenItem,
+  UserProfile,
+  UserSecuritySettings,
+  UserWallet,
+} from './types';
 import { NETWORKS, StorageService } from './services/storage';
 import { MarketService } from './services/marketService';
 import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
 import { applyBranding } from './services/branding';
 import { DeviceLock } from './services/deviceLock';
+import { SecurityService } from './services/securityService';
 import { MiningAssistantService } from './services/miningAssistant';
 import { pathForTab, tabFromPath } from './services/navigation';
 
@@ -91,9 +100,16 @@ export default function App() {
   const [pricesUpdatedAt, setPricesUpdatedAt] = useState<number>(() => Date.now());
   const [miningSession, setMiningSession] = useState<MiningSession>(() => StorageService.getMiningSession());
 
-  // Device PIN lock (Trust Wallet-style). Only armed after "Remember me" login.
+  // Device PIN lock: armed after a wallet has a 6-digit PIN. It unlocks the app
+  // only after the user's configured inactivity timeout on untrusted devices.
   const [isLocked, setIsLocked] = useState(false);
   const [pinSetupWallet, setPinSetupWallet] = useState<UserWallet | null>(null);
+  const [securitySettings, setSecuritySettings] = useState<UserSecuritySettings>(() => {
+    const uid = StorageService.getUser()?.id;
+    const cached = uid ? DeviceLock.getCachedSettings(uid) : null;
+    return cached ? SecurityService.normalize(cached) : SecurityService.defaults();
+  });
+  const [securityReady, setSecurityReady] = useState(false);
 
   // Dark / light theme (persisted) — applied at the document root for CSS overrides
   useEffect(() => {
@@ -227,23 +243,34 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
-    const restore = async () => {      const restored = await UserSession.restore();
+    const restore = async () => {
+      const restored = await UserSession.restore();
       if (cancelled) return;
 
       try {
         // Global site content is database-backed; load it before the first
         // render so an admin's published hero/CMS text is visible everywhere.
         await StorageService.initContent();
-      } finally {
-        if (!cancelled) setContentReady(true);
-      }
+      } catch {}
+      if (cancelled) return;
 
       if (!restored) {
         setUser(null);
         setIsAdminMode(false);
         setCurrentTab('dashboard');
+        setSecuritySettings(SecurityService.defaults());
+        setIsLocked(false);
+        setSecurityReady(true);
+        setContentReady(true);
         return;
       }
+
+      let restoredSecurity = SecurityService.defaults();
+      try {
+        restoredSecurity = await SecurityService.load(restored.id);
+      } catch {}
+      if (cancelled) return;
+      setSecuritySettings(restoredSecurity);
 
       setUser(restored);
       setIsAdminMode(restored.role === 'admin');
@@ -263,7 +290,23 @@ export default function App() {
       setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
       setMiningSession(StorageService.getMiningSession());
       setNotifications(StorageService.getNotifications());
-      setIsLocked(DeviceLock.isActive());
+
+      // A hard refresh inside the inactivity window (or on a trusted device)
+      // stays unlocked; otherwise the PIN screen is shown.
+      let shouldLock = false;
+      if (restored.role !== 'admin') {
+        const pinWallet = restoredWallets.find(
+          (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+        );
+        if (pinWallet && restoredSecurity.device_lock_enabled) {
+          DeviceLock.enable(restored.id, pinWallet.id);
+          shouldLock = DeviceLock.shouldLockAfterInactivity(restored.id, restoredSecurity);
+          if (!shouldLock) DeviceLock.markActivity(restored.id, true);
+        }
+      }
+      setIsLocked(shouldLock);
+      setSecurityReady(true);
+      setContentReady(true);
     };
 
     restore();
@@ -271,6 +314,62 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Remember the latest interaction and lock the app once the configured
+  // inactivity window elapses on an untrusted device.
+  useEffect(() => {
+    if (!user || isLocked) return;
+    if (!securitySettings.device_lock_enabled || securitySettings.device_trusted) return;
+    const userId = user.id;
+    DeviceLock.markActivity(userId, true);
+    const onActivity = () => DeviceLock.markActivity(userId);
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'wheel',
+    ];
+    activityEvents.forEach((eventName) =>
+      window.addEventListener(eventName, onActivity, { passive: true })
+    );
+    const checkIdle = () => {
+      if (DeviceLock.shouldLockAfterInactivity(userId, securitySettings)) {
+        setIsLocked(true);
+        setIsUserSidebarOpen(false);
+      }
+    };
+    const interval = window.setInterval(checkIdle, 15000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkIdle();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      activityEvents.forEach((eventName) =>
+        window.removeEventListener(eventName, onActivity)
+      );
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [
+    user?.id,
+    isLocked,
+    securitySettings.device_lock_enabled,
+    securitySettings.device_trusted,
+    securitySettings.inactivity_minutes,
+  ]);
+
+  // Arm the device lock record as soon as the signed-in member has a PIN wallet.
+  useEffect(() => {
+    if (!user || user.role === 'admin' || !securitySettings.device_lock_enabled) return;
+    const pinWallet = wallets.find(
+      (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+    );
+    if (pinWallet && DeviceLock.get()?.walletId !== pinWallet.id) {
+      DeviceLock.enable(user.id, pinWallet.id);
+      DeviceLock.markActivity(user.id, true);
+    }
+  }, [wallets, user?.id, user?.role, securitySettings.device_lock_enabled]);
 
   // Returning from a mobile wallet deep link (?connect=<provider>) must land on
   // the wallet tab so the auto-connect effect can run inside the wallet browser.
@@ -513,11 +612,35 @@ export default function App() {
     DeviceLock.clear();
     setIsLocked(false);
     setPinSetupWallet(null);
+    setSecuritySettings(SecurityService.defaults());
     setUser(null);
     setIsAdminMode(false);
     setIsAdminSidebarOpen(false);
     setIsUserSidebarOpen(false);
     setCurrentTab('dashboard');
+  };
+
+  const handleSecuritySettingsChange = (next: UserSecuritySettings) => {
+    setSecuritySettings(next);
+    if (!user) return;
+    if (next.device_lock_enabled) {
+      const pinWallet = wallets.find(
+        (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+      );
+      if (pinWallet) DeviceLock.enable(user.id, pinWallet.id);
+      if (!next.device_trusted) DeviceLock.markActivity(user.id, true);
+    }
+  };
+
+  const handleLockNow = () => {
+    if (!user) return;
+    const pinWallet = wallets.find(
+      (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+    );
+    if (!pinWallet) return;
+    DeviceLock.enable(user.id, pinWallet.id);
+    setIsUserSidebarOpen(false);
+    setIsLocked(true);
   };
 
   // Safe tab change: prevent non-admins from viewing admin tab
@@ -567,7 +690,11 @@ export default function App() {
     // Re-hydrate from the database now that the signed-in account is known, so
     // admin-only settings (CMS pages, integrations, etc.) load before the admin
     // panel mounts instead of being displayed as defaults.
-    await StorageService.initContent();
+    const [, nextSecurity] = await Promise.all([
+      StorageService.initContent(),
+      SecurityService.load(authenticatedUser.id),
+    ]);
+    setSecuritySettings(nextSecurity);
     setUser(authenticatedUser);
     if (asAdmin || authenticatedUser.role === 'admin') {
       setIsAdminMode(true);
@@ -585,16 +712,21 @@ export default function App() {
     setMiningSession(StorageService.getMiningSession());
     setNotifications(StorageService.getNotifications());
     if (refreshedWallets.length > 0) setActiveWallet(refreshedWallets[0]);
+    setIsLocked(false);
+    DeviceLock.markActivity(authenticatedUser.id, true);
 
-    // "Remember me" upgrades the next launch to a 6-digit PIN unlock. If the
-    // wallet has no PIN yet, ask for one now (same PIN used for transactions).
-    if (!asAdmin && authenticatedUser.role !== 'admin' && options?.rememberMe) {
-      const lockWallet = refreshedWallets.find(
+    if (!asAdmin && authenticatedUser.role !== 'admin') {
+      const pinWallet = refreshedWallets.find(
         (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
       );
-      if (lockWallet) {
-        DeviceLock.enable(authenticatedUser.id, lockWallet.id);
+      if (pinWallet) {
+        // Arm the inactivity auto-lock for members with a wallet PIN (the app
+        // stays unlocked right after login; it locks after inactivity).
+        if (nextSecurity.device_lock_enabled) {
+          DeviceLock.enable(authenticatedUser.id, pinWallet.id);
+        }
       } else if (
+        options?.rememberMe &&
         refreshedWallets[0] &&
         !StorageService.hasWalletPassword(refreshedWallets[0].id)
       ) {
@@ -604,7 +736,7 @@ export default function App() {
     }
   };
 
-  if (!contentReady) {
+  if (!contentReady || !securityReady) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center text-sm">
         Loading Dcoine…
@@ -612,7 +744,9 @@ export default function App() {
     );
   }
 
-  // Device PIN lock: shown on launch when the user ticked "Remember me".
+  // Device PIN lock: shown after the configured inactivity timeout (or when
+  // "Lock now" is clicked) on untrusted devices, or on a trusted device that
+  // the user explicitly locked.
   if (isLocked && user) {
     const lockedWalletId = DeviceLock.get()?.walletId;
     const lockedWallet = lockedWalletId ? StorageService.getWalletById(lockedWalletId) : null;
@@ -621,7 +755,10 @@ export default function App() {
         <AppLockScreen
           user={user}
           wallet={lockedWallet}
-          onUnlock={() => setIsLocked(false)}
+          onUnlock={() => {
+            setIsLocked(false);
+            DeviceLock.markActivity(user.id, true);
+          }}
           onSignOut={() => {
             DeviceLock.clear();
             setIsLocked(false);
@@ -906,7 +1043,10 @@ export default function App() {
           onClose={() => setPinSetupWallet(null)}
           onVerified={() => {
             const fresh = StorageService.getWalletById(pinSetupWallet.id) || pinSetupWallet;
-            if (user) DeviceLock.enable(user.id, fresh.id);
+            if (user) {
+              DeviceLock.enable(user.id, fresh.id);
+              DeviceLock.markActivity(user.id, true);
+            }
             setWallets(StorageService.getWallets());
             setPinSetupWallet(null);
           }}
@@ -952,6 +1092,12 @@ export default function App() {
           user={user}
           currentTab={currentTab}
           onUserUpdated={(updated) => setUser(updated)}
+          securitySettings={securitySettings}
+          onSecuritySettingsChange={handleSecuritySettingsChange}
+          onLockNow={handleLockNow}
+          hasPinWallet={wallets.some(
+            (w) => w.passwordKind === 'pin' && StorageService.hasWalletPassword(w.id)
+          )}
         />
       )}
 

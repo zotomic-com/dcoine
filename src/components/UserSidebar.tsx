@@ -19,9 +19,12 @@ import {
   Sparkles,
   ShieldAlert,
   User,
+  Lock,
+  Loader2,
 } from 'lucide-react';
 import { NavTab } from './BottomNav';
-import { UserProfile } from '../types';
+import { UserProfile, UserSecuritySettings } from '../types';
+import { SecurityService } from '../services/securityService';
 import { KycVerificationModal } from './KycVerificationModal';
 
 interface UserSidebarProps {
@@ -32,6 +35,10 @@ interface UserSidebarProps {
   user: UserProfile;
   currentTab: string;
   onUserUpdated: (user: UserProfile) => void;
+  securitySettings: UserSecuritySettings;
+  onSecuritySettingsChange: (next: UserSecuritySettings) => void;
+  onLockNow: () => void;
+  hasPinWallet: boolean;
 }
 
 interface MenuItem {
@@ -108,6 +115,16 @@ const USER_NAV_ITEMS: MenuItem[] = [
   },
 ];
 
+const INACTIVITY_OPTIONS = [
+  { value: 1, label: '1 minute' },
+  { value: 5, label: '5 minutes' },
+  { value: 15, label: '15 minutes' },
+  { value: 30, label: '30 minutes' },
+  { value: 60, label: '1 hour' },
+  { value: 240, label: '4 hours' },
+  { value: 1440, label: '24 hours' },
+];
+
 export const UserSidebar: React.FC<UserSidebarProps> = ({
   open,
   onClose,
@@ -116,11 +133,62 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   user,
   currentTab,
   onUserUpdated,
+  securitySettings,
+  onSecuritySettingsChange,
+  onLockNow,
+  hasPinWallet,
 }) => {
   const [copiedRef, setCopiedRef] = useState(false);
   const [showKycModal, setShowKycModal] = useState(false);
+  const [securityBusy, setSecurityBusy] = useState<'save' | 'trust' | null>(null);
+  const [securityNotice, setSecurityNotice] = useState<{
+    tone: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   if (!open) return null;
+
+  const saveSecurity = async (patch: {
+    device_lock_enabled?: boolean;
+    inactivity_minutes?: number;
+  }) => {
+    setSecurityBusy('save');
+    setSecurityNotice(null);
+    const result = await SecurityService.save(user.id, {
+      device_lock_enabled:
+        patch.device_lock_enabled ?? securitySettings.device_lock_enabled,
+      inactivity_minutes:
+        patch.inactivity_minutes ?? securitySettings.inactivity_minutes,
+    });
+    if (result.error) {
+      setSecurityNotice({ tone: 'err', text: result.error });
+    } else {
+      onSecuritySettingsChange(result.settings);
+      setSecurityNotice({ tone: 'ok', text: 'Security settings saved.' });
+    }
+    setSecurityBusy(null);
+  };
+
+  const toggleTrustedDevice = async () => {
+    setSecurityBusy('trust');
+    setSecurityNotice(null);
+    const result = await SecurityService.setTrusted(
+      user.id,
+      !securitySettings.device_trusted
+    );
+    if (result.error) {
+      setSecurityNotice({ tone: 'err', text: result.error });
+    } else {
+      onSecuritySettingsChange(result.settings);
+      setSecurityNotice({
+        tone: 'ok',
+        text: result.settings.device_trusted
+          ? 'This device is now trusted.'
+          : 'This device is no longer trusted.',
+      });
+    }
+    setSecurityBusy(null);
+  };
 
   const handleCopyRef = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -364,6 +432,155 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
               </div>
             </div>
           )}
+
+          {/* Device & PIN Security */}
+          <div className="mt-2 p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Device &amp; PIN Security
+              </span>
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border flex-shrink-0 ${
+                  securitySettings.device_trusted
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : securitySettings.device_lock_enabled
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                {securitySettings.device_trusted
+                  ? 'Trusted device'
+                  : securitySettings.device_lock_enabled
+                  ? 'Auto-lock on'
+                  : 'Auto-lock off'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-slate-200">
+                  Ask PIN after inactivity
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Locks the app when you step away.
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={securitySettings.device_lock_enabled}
+                aria-label="Ask PIN after inactivity"
+                disabled={securityBusy !== null}
+                onClick={() =>
+                  void saveSecurity({
+                    device_lock_enabled: !securitySettings.device_lock_enabled,
+                  })
+                }
+                className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 disabled:opacity-50 cursor-pointer ${
+                  securitySettings.device_lock_enabled ? 'bg-amber-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-slate-950 shadow transition-transform ${
+                    securitySettings.device_lock_enabled ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div>
+              <label
+                className="text-[10px] font-semibold text-slate-400 block mb-1"
+                htmlFor="dcoine-inactivity-minutes"
+              >
+                Inactive time before lock
+              </label>
+              <select
+                id="dcoine-inactivity-minutes"
+                value={securitySettings.inactivity_minutes}
+                disabled={securityBusy !== null || !securitySettings.device_lock_enabled}
+                onChange={(event) =>
+                  void saveSecurity({ inactivity_minutes: Number(event.target.value) })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-white focus:outline-none focus:border-amber-500 disabled:opacity-50"
+              >
+                {INACTIVITY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+                {!INACTIVITY_OPTIONS.some(
+                  (option) => option.value === securitySettings.inactivity_minutes
+                ) && (
+                  <option value={securitySettings.inactivity_minutes}>
+                    {securitySettings.inactivity_minutes} minutes
+                  </option>
+                )}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-slate-200">
+                  Trust this device
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Skip the app-open PIN here. Deposit, withdrawal, swap, send &amp; transfer
+                  PIN is always required.
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={securityBusy !== null}
+                onClick={() => void toggleTrustedDevice()}
+                className={`flex-shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold border transition disabled:opacity-50 cursor-pointer inline-flex items-center justify-center ${
+                  securitySettings.device_trusted
+                    ? 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                }`}
+              >
+                {securityBusy === 'trust' ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : securitySettings.device_trusted ? (
+                  'Untrust'
+                ) : (
+                  'Trust'
+                )}
+              </button>
+            </div>
+
+            {!hasPinWallet && (
+              <p className="text-[10px] text-amber-300/90 leading-relaxed">
+                Create a wallet PIN in Wallet to enable app lock. Transaction confirmations
+                always ask for your PIN.
+              </p>
+            )}
+
+            {securityNotice && (
+              <p
+                className={`text-[10px] leading-relaxed ${
+                  securityNotice.tone === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {securityNotice.text}
+              </p>
+            )}
+
+            {hasPinWallet && !securitySettings.device_trusted && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLockNow();
+                }}
+                className="w-full py-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:border-amber-500/40 text-[10px] font-semibold text-slate-300 hover:text-amber-300 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Lock className="w-3 h-3" />
+                Lock this device now
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Footer: User Identity + Icon-Only Logout Button */}

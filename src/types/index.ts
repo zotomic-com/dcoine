@@ -988,6 +988,24 @@ export interface MiningAssistantPlan {
   available: boolean;
 }
 
+/** A browser/app instance the user marked as trusted (skips app-unlock PIN). */
+export interface TrustedDevice {
+  device_id: string;
+  label: string;
+  user_agent?: string;
+  created_at: string;
+  last_seen_at?: string;
+}
+
+/** Per-user device-lock preferences (DB-backed, cached locally). */
+export interface UserSecuritySettings {
+  device_lock_enabled: boolean;
+  inactivity_minutes: number;
+  require_pin_for_transactions: boolean;
+  device_trusted: boolean;
+  trusted_devices: TrustedDevice[];
+}
+
 export interface MiningAssistantSubscription {
   id: string;
   user_id?: string;
@@ -1008,6 +1026,7 @@ export interface MiningAssistantSubscription {
     | 'cancelled';
   chain?: string;
   token_symbol?: string;
+  token_contract?: string;
   pay_address?: string;
   payer_address?: string | null;
   tx_hash?: string | null;
@@ -1021,6 +1040,7 @@ export interface MiningAssistantSubscription {
   auto_claim_count?: number;
   auto_claimed_total?: number;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface MiningAssistantClaim {
@@ -1057,6 +1077,9 @@ export interface MiningAssistantPaymentRequest {
   token_decimals: number;
   pay_address: string;
   min_confirmations: number;
+  /** Present when resuming a pending request that already has a submitted hash. */
+  existing_tx_hash?: string;
+  status?: MiningAssistantSubscription['status'];
 }
 
 export interface MiningAssistantAdminSubscription extends MiningAssistantSubscription {

@@ -68,6 +68,31 @@ export const MiningAssistantService = {
     });
   },
 
+  /** Re-opens an existing pending / rejected payment request. */
+  async resumePayment(subscriptionId: string): Promise<MiningAssistantPaymentRequest | null> {
+    const result = await call<MiningAssistantPaymentRequest>('resume_mining_assistant_payment', {
+      p_subscription_id: subscriptionId,
+    });
+    return (
+      result ||
+      ({
+        success: false,
+        error: 'Could not open that payment request. Please try again.',
+      } as MiningAssistantPaymentRequest)
+    );
+  },
+
+  /** Cancels a pending request and clears it from the user's activations. */
+  async clearSubscription(
+    subscriptionId: string
+  ): Promise<{ success: boolean; error?: string; status?: string }> {
+    const result = await call<{ success: boolean; error?: string; status?: string }>(
+      'clear_mining_assistant_subscription',
+      { p_subscription_id: subscriptionId }
+    );
+    return result || { success: false, error: 'Could not clear that item. Please try again.' };
+  },
+
   async submitPayment(
     subscriptionId: string,
     txHash: string,
