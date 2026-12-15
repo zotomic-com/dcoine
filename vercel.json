@@ -71,6 +71,8 @@
     { "source": "/privacy", "destination": "/index.html" },
     { "source": "/auth/(.*)", "destination": "/index.html" },
     { "source": "/mining", "destination": "/index.html" },
+    { "source": "/profile", "destination": "/index.html" },
+    { "source": "/assistant", "destination": "/index.html" },
     { "source": "/wallet", "destination": "/index.html" },
     { "source": "/p2p", "destination": "/index.html" },
     { "source": "/swap", "destination": "/index.html" },

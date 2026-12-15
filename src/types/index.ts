@@ -951,3 +951,145 @@ export interface AdsManagementConfig {
   updatedAt: number;
 }
 
+// ================= MINING ASSISTANT (paid auto-claim) =================
+
+export interface MiningAssistantSettings {
+  enabled: boolean;
+  network: string;
+  networkLabel: string;
+  tokenSymbol: string;
+  tokenContract: string;
+  tokenDecimals: number;
+  payAddress: string;
+  minConfirmations: number;
+  headline: string;
+  tagline: string;
+  ctaLabel: string;
+  instructions: string;
+  updatedAt?: number;
+}
+
+export interface MiningAssistantPlan {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  duration_days: number;
+  first_price_usdt: number;
+  regular_price_usdt: number;
+  /** Effective price for the signed-in user (first purchase vs regular). */
+  price_usdt: number;
+  is_trial: boolean;
+  is_active?: boolean;
+  badge: string;
+  discount_percent: number;
+  sort_order: number;
+  /** False when a lifetime trial was already used. */
+  available: boolean;
+}
+
+export interface MiningAssistantSubscription {
+  id: string;
+  user_id?: string;
+  plan_id?: string | null;
+  plan_name: string;
+  plan_slug?: string;
+  duration_days: number;
+  price_usdt: number;
+  amount_received_usdt?: number | null;
+  is_trial: boolean;
+  is_first_purchase?: boolean;
+  status:
+    | 'awaiting_payment'
+    | 'verifying'
+    | 'active'
+    | 'expired'
+    | 'rejected'
+    | 'cancelled';
+  chain?: string;
+  token_symbol?: string;
+  pay_address?: string;
+  payer_address?: string | null;
+  tx_hash?: string | null;
+  block_number?: number | null;
+  started_at?: string | null;
+  expires_at?: string | null;
+  verified_at?: string | null;
+  verified_by?: string | null;
+  rejection_reason?: string | null;
+  last_auto_claim_at?: string | null;
+  auto_claim_count?: number;
+  auto_claimed_total?: number;
+  created_at: string;
+}
+
+export interface MiningAssistantClaim {
+  id: number;
+  claimed_amount: number;
+  status: string;
+  detail?: string | null;
+  created_at: string;
+}
+
+export interface MiningAssistantState {
+  plans: MiningAssistantPlan[];
+  active: MiningAssistantSubscription | null;
+  history: MiningAssistantSubscription[];
+  claims: MiningAssistantClaim[];
+  trial_used: boolean;
+  mining_active: boolean;
+  mining_end_time: string | null;
+}
+
+export interface MiningAssistantPaymentRequest {
+  success: boolean;
+  error?: string;
+  subscription_id: string;
+  plan_id: string;
+  plan_name: string;
+  price_usdt: number;
+  first_purchase: boolean;
+  duration_days: number;
+  network: string;
+  network_label: string;
+  token_symbol: string;
+  token_contract: string;
+  token_decimals: number;
+  pay_address: string;
+  min_confirmations: number;
+}
+
+export interface MiningAssistantAdminSubscription extends MiningAssistantSubscription {
+  username?: string | null;
+  email?: string | null;
+  referral_code?: string | null;
+  referred_by?: string | null;
+  kyc_status?: string | null;
+  account_status?: string | null;
+  country?: string | null;
+  avatar_url?: string | null;
+  member_since?: string | null;
+  wallet_address?: string | null;
+  wallet_network?: string | null;
+  dcoin_balance?: number | null;
+  dcoin_locked?: number | null;
+  mining_active?: boolean | null;
+  mining_end_time?: string | null;
+  total_mined_lifetime?: number | null;
+  claim_count?: number;
+}
+
+export interface MiningAssistantAdminOverview {
+  plans: MiningAssistantPlan[];
+  subscriptions: MiningAssistantAdminSubscription[];
+  stats: {
+    total_subscriptions: number;
+    active_subscriptions: number;
+    pending_payments: number;
+    trial_activations: number;
+    revenue_usdt: number;
+    auto_claims: number;
+  };
+}
+
+

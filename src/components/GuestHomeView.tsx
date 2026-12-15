@@ -20,13 +20,15 @@ import {
   LifeBuoy,
   Handshake,
   ShieldAlert,
+  Bot,
 } from 'lucide-react';
-import { BlockchainNetwork, TokenItem } from '../types';
+import { BlockchainNetwork, MiningAssistantSettings, TokenItem, UserProfile } from '../types';
 import { StorageService } from '../services/storage';
 
 interface GuestHomeViewProps {
   tokens: TokenItem[];
   activeNetwork: BlockchainNetwork;
+  user?: UserProfile | null;
   onOpenAuthModal: (mode: 'login' | 'signup') => void;
   onNavigateTab: (tab: string) => void;
 }
@@ -34,10 +36,15 @@ interface GuestHomeViewProps {
 export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
   tokens,
   activeNetwork,
+  user,
   onOpenAuthModal,
   onNavigateTab,
 }) => {
+  const authed = Boolean(user);
   const [heroContent, setHeroContent] = React.useState(() => StorageService.getHeroContent());
+  const [assistantSettings] = React.useState<MiningAssistantSettings>(() =>
+    StorageService.getMiningAssistantSettings()
+  );
 
   React.useEffect(() => {
     let bc: BroadcastChannel | null = null;
@@ -72,10 +79,10 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             <span>{heroContent.promoBannerText}</span>
           </div>
           <button
-            onClick={() => onOpenAuthModal('signup')}
+            onClick={() => (authed ? onNavigateTab('mining') : onOpenAuthModal('signup'))}
             className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px] whitespace-nowrap hover:bg-amber-400 transition"
           >
-            Claim Now
+            {authed ? 'Mine Now' : 'Claim Now'}
           </button>
         </div>
       )}
@@ -109,20 +116,22 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
           <div className="flex flex-col sm:flex-row items-center gap-3 mt-6">
             <button
               type="button"
-              onClick={() => onOpenAuthModal('signup')}
+              onClick={() => (authed ? onNavigateTab('mining') : onOpenAuthModal('signup'))}
               className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-xl shadow-amber-500/25 transition transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               <Pickaxe className="w-4 h-4 fill-slate-950" />
-              <span>{heroContent.primaryCtaText || 'Start Cloud Mining (Free)'}</span>
+              <span>
+                {authed ? 'Start 24H Mining Session' : heroContent.primaryCtaText || 'Start Cloud Mining (Free)'}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              onClick={() => onOpenAuthModal('login')}
+              onClick={() => (authed ? onNavigateTab('profile') : onOpenAuthModal('login'))}
               className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-white font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>{heroContent.secondaryCtaText || 'Sign In to Account'}</span>
+              <span>{authed ? 'My Dashboard' : heroContent.secondaryCtaText || 'Sign In to Account'}</span>
             </button>
           </div>
 
@@ -217,10 +226,10 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onOpenAuthModal('signup')}
+              onClick={() => (authed ? onNavigateTab('mining') : onOpenAuthModal('signup'))}
               className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Join Mining Pool</span>
+              <span>{authed ? 'Open Mining Pool' : 'Join Mining Pool'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -298,6 +307,46 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 3b. MINING ASSISTANT (admin-published pricing page) */}
+      {assistantSettings.enabled && (
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-purple-950/60 via-slate-900 to-slate-900 border border-purple-500/30 p-5 sm:p-6 shadow-xl">
+          <div className="absolute -top-12 -right-10 w-48 h-48 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-300 flex-shrink-0">
+                <Bot className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-extrabold text-white">
+                    {assistantSettings.headline || 'Mining Assistant'}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                    3-day free trial
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1 max-w-xl">
+                  {assistantSettings.tagline ||
+                    'The assistant claims your DCOIN and restarts mining every day, automatically.'}
+                </p>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Paid plans from $1 · USDT (BEP20) · no ads required
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('assistant')}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-400 hover:to-indigo-400 text-white font-bold text-xs shadow-lg shadow-purple-500/25 transition flex items-center justify-center gap-2 flex-shrink-0"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{assistantSettings.ctaLabel || 'Get Mining Assistant'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 4. THREE EASY STEPS TO GET STARTED */}
       <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/90 border border-slate-800 shadow-xl space-y-5">
@@ -425,17 +474,17 @@ export const GuestHomeView: React.FC<GuestHomeViewProps> = ({
         <div className="flex flex-col sm:flex-row items-center gap-2.5 shrink-0 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => onOpenAuthModal('signup')}
+            onClick={() => (authed ? onNavigateTab('mining') : onOpenAuthModal('signup'))}
             className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-slate-950 text-white hover:bg-slate-900 font-extrabold text-xs sm:text-sm tracking-wide shadow-xl transition transform active:scale-95 cursor-pointer"
           >
-            Create Free Mining Account
+            {authed ? 'Start 24H Mining Session' : 'Create Free Mining Account'}
           </button>
           <button
             type="button"
-            onClick={() => onOpenAuthModal('login')}
+            onClick={() => (authed ? onNavigateTab('profile') : onOpenAuthModal('login'))}
             className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-slate-950/10 hover:bg-slate-950/20 border border-slate-950/25 text-slate-950 font-bold text-xs sm:text-sm transition cursor-pointer"
           >
-            Sign In
+            {authed ? 'Open My Dashboard' : 'Sign In'}
           </button>
         </div>
       </div>

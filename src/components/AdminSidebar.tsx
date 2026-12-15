@@ -22,6 +22,7 @@ import {
   Coins,
   MousePointerClick,
   Store,
+  Bot,
 } from 'lucide-react';
 import { StorageService } from '../services/storage';
 
@@ -40,17 +41,18 @@ interface AdminSidebarProps {
 export const ADMIN_MENU_ITEMS = [
   { id: 'dashboard', label: '1. Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
   { id: 'users', label: '2. Users', shortLabel: 'Users', icon: Users, badge: 'Manage' },
-  { id: 'earnings', label: '3. Earnings/Revenue', shortLabel: 'Earnings', icon: DollarSign, badge: 'USD' },
-  { id: 'p2pads', label: '4. P2P Ads', shortLabel: 'P2P Ads', icon: Megaphone, badge: 'Escrow' },
-  { id: 'merchants', label: '5. Merchants', shortLabel: 'Merchants', icon: Store, badge: 'Review' },
-  { id: 'ads', label: '6. Ads Management', shortLabel: 'Ads', icon: MousePointerClick, badge: 'Mining' },
-  { id: 'transactions', label: '7. Transactions', shortLabel: 'Transactions', icon: Receipt, badge: 'Chains' },
-  { id: 'coin', label: '8. Coin (DC Native)', shortLabel: 'Coin', icon: Coins, badge: 'Native' },
-  { id: 'cms', label: '9. CMS (Content)', shortLabel: 'CMS', icon: FileText, badge: 'Live' },
-  { id: 'staff', label: '10. Staff & Team', shortLabel: 'Staff', icon: Users2, badge: 'Roles' },
-  { id: 'settings', label: '11. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
-  { id: 'integrations', label: '12. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '13. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
+  { id: 'assistant', label: '3. Mining Assistant', shortLabel: 'Assistant', icon: Bot, badge: 'Auto' },
+  { id: 'earnings', label: '4. Earnings/Revenue', shortLabel: 'Earnings', icon: DollarSign, badge: 'USD' },
+  { id: 'p2pads', label: '5. P2P Ads', shortLabel: 'P2P Ads', icon: Megaphone, badge: 'Escrow' },
+  { id: 'merchants', label: '6. Merchants', shortLabel: 'Merchants', icon: Store, badge: 'Review' },
+  { id: 'ads', label: '7. Ads Management', shortLabel: 'Ads', icon: MousePointerClick, badge: 'Mining' },
+  { id: 'transactions', label: '8. Transactions', shortLabel: 'Transactions', icon: Receipt, badge: 'Chains' },
+  { id: 'coin', label: '9. Coin (DC Native)', shortLabel: 'Coin', icon: Coins, badge: 'Native' },
+  { id: 'cms', label: '10. CMS (Content)', shortLabel: 'CMS', icon: FileText, badge: 'Live' },
+  { id: 'staff', label: '11. Staff & Team', shortLabel: 'Staff', icon: Users2, badge: 'Roles' },
+  { id: 'settings', label: '12. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
+  { id: 'integrations', label: '13. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '14. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({

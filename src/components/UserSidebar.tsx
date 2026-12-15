@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   LayoutDashboard,
+  Home,
   Pickaxe,
+  Bot,
   Wallet,
   ArrowLeftRight,
   Repeat,
@@ -44,6 +46,12 @@ interface MenuItem {
 const USER_NAV_ITEMS: MenuItem[] = [
   {
     id: 'dashboard',
+    label: 'Home',
+    icon: Home,
+    description: 'Platform landing page',
+  },
+  {
+    id: 'profile',
     label: 'Dashboard & Portfolio',
     icon: LayoutDashboard,
     description: 'Account overview & balances',
@@ -57,6 +65,14 @@ const USER_NAV_ITEMS: MenuItem[] = [
     description: 'Mine DCN tokens 24/7',
     badge: 'Active',
     badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+  },
+  {
+    id: 'assistant',
+    label: 'Mining Assistant',
+    icon: Bot,
+    description: 'Automatic daily claims',
+    badge: 'Paid',
+    badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
   },
   {
     id: 'wallet',

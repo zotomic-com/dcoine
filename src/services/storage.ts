@@ -40,6 +40,7 @@ import {
   LiveMinerTelemetry,
   AdsManagementConfig,
   AdSlotConfig,
+  MiningAssistantSettings,
   MerchantApplication,
   MerchantApplicationStatus,
   KycApplication,
@@ -484,6 +485,7 @@ export class StorageService {
     admin_coin_transfer_requests: false,
     admin_employees_list: false,
     admin_employee_activity_logs: false,
+    mining_assistant_settings: true,
   };
 
   private static getItem<T>(key: string, defaultValue: T): T {
@@ -1214,10 +1216,44 @@ export class StorageService {
   // WALLETS (Zero Demo Balances)
   // ============================================================================
 
+  /**
+   * Globally unique wallet id scoped to the signed-in account.
+   *
+   * `public.wallets.id` is a global primary key, so a literal id like
+   * `w-primary` can only ever belong to one account. Older builds reused it for
+   * every account, which silently dropped all later vaults/PINs on sync.
+   */
+  public static newWalletId(): string {
+    const user = this.getUser();
+    const scope = (user?.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase();
+    const random = Math.random().toString(36).slice(2, 8);
+    return scope ? `w-${scope}-${random}` : `w-${random}${Date.now().toString(36)}`;
+  }
+
+  /**
+   * Re-key any legacy `w-primary` wallet for non-admin accounts to a unique id
+   * before it is read or pushed. Admin keeps `w-primary` (the existing row).
+   */
+  private static scopeWalletIds(list: UserWallet[]): UserWallet[] {
+    const user = this.getUser();
+    if (!user || user.role === 'admin' || !Array.isArray(list)) return list;
+    const used = new Set(list.map((w) => w.id));
+    let changed = false;
+    const next = list.map((w) => {
+      if (w.id !== 'w-primary') return w;
+      changed = true;
+      let id = this.newWalletId();
+      while (used.has(id)) id = this.newWalletId();
+      used.add(id);
+      return { ...w, id };
+    });
+    return changed ? next : list;
+  }
+
   /** Build the one non-custodial native Dcoine Vault for an account. */
   private static buildPrimaryWallet(name?: string): UserWallet {
     return {
-      id: 'w-primary',
+      id: this.newWalletId(),
       name: name || 'Main Dcoine Vault',
       address: generateAddress(),
       mnemonicPhrase: generateMnemonic(),
@@ -1285,8 +1321,11 @@ export class StorageService {
     }
 
     if (existing.length > 0) {
+      const raw = existing;
+      existing = this.scopeWalletIds(existing);
       const reconciled = this.reconcileWallets(existing);
       const changed =
+        existing !== raw ||
         reconciled.length !== existing.length ||
         reconciled.some((w, i) => w.id !== existing[i]?.id || w.address !== existing[i]?.address);
       if (changed) this.setItem('user_wallets', reconciled);
@@ -1301,13 +1340,14 @@ export class StorageService {
     // Enforce the single-vault rule on every write (including server hydration)
     // so duplicate vaults can never be created or re-hydrated again. Password
     // hashes are part of the wallet row and are hydrated from Postgres.
-    const reconciled = this.reconcileWallets(wallets);
+    const scoped = this.scopeWalletIds(wallets);
+    const reconciled = this.reconcileWallets(scoped);
     this.setItem('user_wallets', reconciled);
     const user = this.getUser();
     if (user) {
       // Remove duplicate server rows for extra native vaults before pushing.
       const kept = new Set(reconciled.map((w) => w.id));
-      for (const w of wallets) {
+      for (const w of scoped) {
         if (!kept.has(w.id)) void ServerSync.deleteWallet(user.id, w.id);
       }
       void ServerSync.pushWallets(user.id, reconciled);
@@ -2093,7 +2133,7 @@ export class StorageService {
     gasLimit: 250000,
     defaultSlippage: 0.5,
     slippagePresets: [0.1, 0.5, 1.0, 2.5],
-    minSwapAmountUsd: 1.0,
+    minSwapAmountUsd: 5.0,
     maxSwapAmountUsd: 50000.0,
     priceImpactWarningPercent: 5.0,
     supportedNetworks: ['dcoine', 'ethereum', 'bsc', 'solana', 'polygon', 'arbitrum', 'base'],
@@ -2477,6 +2517,22 @@ export class StorageService {
     emailLogoUrl: '/logo.png',
   };
 
+  private static DEFAULT_MINING_ASSISTANT_SETTINGS: MiningAssistantSettings = {
+    enabled: true,
+    network: 'bsc',
+    networkLabel: 'BNB Smart Chain (BEP20)',
+    tokenSymbol: 'USDT',
+    tokenContract: '0x55d398326f99059ff775485246999027b3197955',
+    tokenDecimals: 18,
+    payAddress: '0x0bd4bBB7D8B862E82DF4B75109CcAC2E5463B292',
+    minConfirmations: 1,
+    headline: 'Mining Assistant',
+    tagline: 'The assistant claims your DCOIN and restarts mining every day, automatically.',
+    ctaLabel: 'Get Mining Assistant',
+    instructions:
+      'Send the exact USDT amount on BNB Smart Chain (BEP20) to the address shown, then paste the transaction hash. Activation is automatic once the transfer is confirmed.',
+  };
+
   private static DEFAULT_SITE_CHROME: SiteChromeSettings = {
     headerLinks: [
       { id: 'header-mining', label: 'Mining', url: 'mining', icon: 'pickaxe', isPublished: true },
@@ -2540,6 +2596,28 @@ export class StorageService {
       if (typeof BroadcastChannel !== 'undefined') {
         const bc = new BroadcastChannel('dcoine_chrome_bus');
         bc.postMessage({ type: 'CHROME_UPDATED', payload: chrome });
+        setTimeout(() => bc.close(), 100);
+      }
+    } catch {}
+  }
+
+  /**
+   * Mining Assistant configuration (admin-editable). The same JSON key is read
+   * by the verify-mining-payment edge function, so the payment address has one
+   * source of truth.
+   */
+  public static getMiningAssistantSettings(): MiningAssistantSettings {
+    const stored = this.getItem<Partial<MiningAssistantSettings>>('mining_assistant_settings', {});
+    return { ...this.DEFAULT_MINING_ASSISTANT_SETTINGS, ...(stored || {}) };
+  }
+
+  public static saveMiningAssistantSettings(settings: MiningAssistantSettings): void {
+    const value = { ...settings, updatedAt: Date.now() };
+    this.setItem('mining_assistant_settings', value);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('dcoine_assistant_bus');
+        bc.postMessage({ type: 'ASSISTANT_SETTINGS_UPDATED', payload: value });
         setTimeout(() => bc.close(), 100);
       }
     } catch {}

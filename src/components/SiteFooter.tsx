@@ -44,9 +44,11 @@ const isExternal = (url: string) => /^https?:\/\//i.test(url) || url.startsWith(
 
 interface SiteFooterProps {
   onNavigateTab: (tab: string) => void;
+  /** Members land on their profile dashboard from the footer Home link. */
+  isLoggedIn?: boolean;
 }
 
-export const SiteFooter: React.FC<SiteFooterProps> = ({ onNavigateTab }) => {
+export const SiteFooter: React.FC<SiteFooterProps> = ({ onNavigateTab, isLoggedIn = false }) => {
   const [chrome, setChrome] = useState<SiteChromeSettings>(() => StorageService.getSiteChrome());
   const [branding, setBranding] = useState<SiteBranding>(() => StorageService.getSiteBranding());
 
@@ -86,6 +88,17 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({ onNavigateTab }) => {
     [chrome.socialLinks]
   );
 
+  const navigateLink = (link: SiteNavLink) => {
+    const target = (link.url || '').replace(/^\/+/, '').toLowerCase();
+    const isHomeLink =
+      link.label.trim().toLowerCase() === 'home' || target === '' || target === 'dashboard';
+    if (isHomeLink && isLoggedIn) {
+      onNavigateTab('profile');
+      return;
+    }
+    onNavigateTab(link.url);
+  };
+
   const renderLink = (link: SiteNavLink, className: string) => {
     if (isExternal(link.url)) {
       return (
@@ -101,7 +114,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({ onNavigateTab }) => {
       );
     }
     return (
-      <button key={link.id} type="button" onClick={() => onNavigateTab(link.url)} className={className}>
+      <button key={link.id} type="button" onClick={() => navigateLink(link)} className={className}>
         {link.label}
       </button>
     );

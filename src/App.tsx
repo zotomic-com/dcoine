@@ -24,6 +24,7 @@ import { UserSession } from './services/userSession';
 import { AdsService } from './services/adsService';
 import { applyBranding } from './services/branding';
 import { DeviceLock } from './services/deviceLock';
+import { MiningAssistantService } from './services/miningAssistant';
 import { pathForTab, tabFromPath } from './services/navigation';
 
 // Route-level code splitting: heavy views load on demand so first paint stays light.
@@ -47,6 +48,9 @@ const ExplorerView = React.lazy(() =>
 );
 const DashboardView = React.lazy(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const MiningAssistantView = React.lazy(() =>
+  import('./components/MiningAssistantView').then((m) => ({ default: m.MiningAssistantView }))
 );
 const AdminView = React.lazy(() =>
   import('./components/AdminView').then((m) => ({ default: m.AdminView }))
@@ -109,9 +113,8 @@ export default function App() {
     // Deep links win: /wallet opens the wallet section directly.
     const fromUrl = tabFromPath(window.location.pathname);
     if (fromUrl) return fromUrl;
-    const active = StorageService.getUser();
-    // Logged-in users always land on the mining page after login
-    return active && active.role !== 'admin' ? 'mining' : 'dashboard';
+    // The home page is the public landing page for guests and members alike.
+    return 'dashboard';
   });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalInitialMode, setAuthModalInitialMode] = useState<'login' | 'signup' | 'admin_login'>('login');
@@ -123,9 +126,15 @@ export default function App() {
   const [isUserSidebarOpen, setIsUserSidebarOpen] = useState(false);
   const [adminSection, setAdminSection] = useState('dashboard');
 
-  // Wallet, P2P, Swap and Admin are account-only: guests are sent home first.
+  // Wallet, P2P, Swap and the profile dashboard are account-only.
   useEffect(() => {
-    if (!user && (currentTab === 'wallet' || currentTab === 'p2p' || currentTab === 'swap')) {
+    if (
+      !user &&
+      (currentTab === 'wallet' ||
+        currentTab === 'p2p' ||
+        currentTab === 'swap' ||
+        currentTab === 'profile')
+    ) {
       setCurrentTab('dashboard');
     }
     if (currentTab === 'admin' && user?.role !== 'admin') {
@@ -238,7 +247,16 @@ export default function App() {
 
       setUser(restored);
       setIsAdminMode(restored.role === 'admin');
-      setCurrentTab(restored.role === 'admin' ? 'admin' : 'mining');
+      // Keep the section encoded in the URL on refresh/deep links instead of
+      // always resetting to the home page.
+      const deepTab = tabFromPath(window.location.pathname);
+      if (restored.role === 'admin') {
+        setCurrentTab('admin');
+      } else if (deepTab && deepTab !== 'admin') {
+        setCurrentTab(deepTab);
+      } else {
+        setCurrentTab('dashboard');
+      }
       const restoredWallets = StorageService.getWallets();
       setWallets(restoredWallets);
       setActiveWallet(restoredWallets[0] || DEFAULT_VAULT);
@@ -310,6 +328,33 @@ export default function App() {
     } catch {}
   }, [user?.id, user?.role, miningSession.isActive]);
 
+  // Paid Mining Assistant: claim + restart mining server-side on every visit
+  // (plus a periodic tick). No ads are shown for assistant users.
+  useEffect(() => {
+    if (!user || user.role === 'admin') return;
+    let cancelled = false;
+
+    const run = async () => {
+      const result = await MiningAssistantService.tick();
+      if (cancelled || !result?.active) return;
+      if (Number(result.claimed_now || 0) > 0) {
+        const refreshed = await UserSession.hydrateFromServer(user.id);
+        if (cancelled) return;
+        if (refreshed) setUser(refreshed);
+        setMiningSession(StorageService.getMiningSession());
+        setTokens(MarketService.normalizeTokens(StorageService.getTokens()));
+        setWallets(StorageService.getWallets());
+      }
+    };
+
+    void run();
+    const interval = setInterval(run, 15 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user?.id]);
+
   // Sync notifications & cross-tab session state in real-time
   useEffect(() => {
     const handleUpdate = () => {
@@ -340,7 +385,7 @@ export default function App() {
               setCurrentTab('admin');
             } else {
               setIsAdminMode(false);
-              setCurrentTab('mining');
+              setCurrentTab('dashboard');
             }
           } else if (event.data?.type === 'USER_LOGGED_OUT') {
             setUser(null);
@@ -477,8 +522,11 @@ export default function App() {
 
   // Safe tab change: prevent non-admins from viewing admin tab
   const handleTabChange = (tab: NavTab) => {
-    // Wallet, P2P and Swap require a registered account.
-    if ((tab === 'wallet' || tab === 'p2p' || tab === 'swap') && !user) {
+    // Wallet, P2P, Swap and the profile dashboard require a registered account.
+    if (
+      (tab === 'wallet' || tab === 'p2p' || tab === 'swap' || tab === 'profile') &&
+      !user
+    ) {
       setAuthModalInitialMode('signup');
       setAuthModalOpen(true);
       return;
@@ -526,8 +574,8 @@ export default function App() {
       setCurrentTab('admin');
     } else {
       setIsAdminMode(false);
-      // Logged-in users always land on the mining page after login
-      setCurrentTab('mining');
+      // Logged-in members land on the shared home (landing) page.
+      setCurrentTab('dashboard');
     }
     // Update live tokens and wallets for this user
     const refreshedWallets = StorageService.getWallets();
@@ -612,7 +660,7 @@ export default function App() {
           setAuthModalOpen(true);
         }}
         onOpenProfile={() => {
-          setCurrentTab('dashboard');
+          handleTabChange('profile');
         }}
         onLogout={handleLogout}
         onToggleAdmin={handleToggleAdmin}
@@ -680,32 +728,44 @@ export default function App() {
             </div>
           }
         >
-        {/* REQUIREMENT 5: SEPARATE HOME PAGE FOR LOGGED IN & NON-LOGGED IN USER */}
+        {/* Home page: the same landing page for guests and signed-in members.
+            Admin CMS home-page settings keep driving this content. */}
         {currentTab === 'dashboard' && (
-          user ? (
-            /* Logged-In User Home (Dashboard) */
-            <DashboardView
-              user={user}
-              tokens={tokens}
-              wallets={wallets}
-              activeWallet={activeWallet}
-              miningSession={miningSession}
-              onUpdateUser={setUser}
-              onNavigateTab={handleTabChange}
-              onLogout={handleLogout}
-            />
-          ) : (
-            /* Non-Logged-In Guest Home (High-Converting Landing Showcase) */
-            <GuestHomeView
-              tokens={tokens}
-              activeNetwork={activeNetwork}
-              onOpenAuthModal={(mode) => {
-                setAuthModalInitialMode(mode);
-                setAuthModalOpen(true);
-              }}
-              onNavigateTab={(tab) => handleTabChange(tab as any)}
-            />
-          )
+          <GuestHomeView
+            user={user}
+            tokens={tokens}
+            activeNetwork={activeNetwork}
+            onOpenAuthModal={(mode) => {
+              setAuthModalInitialMode(mode);
+              setAuthModalOpen(true);
+            }}
+            onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
+          />
+        )}
+
+        {/* Profile dashboard (header avatar, sidebar, footer Home for members) */}
+        {currentTab === 'profile' && user && (
+          <DashboardView
+            user={user}
+            tokens={tokens}
+            wallets={wallets}
+            activeWallet={activeWallet}
+            miningSession={miningSession}
+            onUpdateUser={setUser}
+            onNavigateTab={handleTabChange}
+            onLogout={handleLogout}
+          />
+        )}
+
+        {currentTab === 'assistant' && (
+          <MiningAssistantView
+            user={user}
+            onOpenAuthModal={(mode) => {
+              setAuthModalInitialMode(mode);
+              setAuthModalOpen(true);
+            }}
+            onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
+          />
         )}
 
         {currentTab === 'mining' && (
@@ -713,6 +773,7 @@ export default function App() {
             user={user}
             miningSession={miningSession}
             onUpdateSession={setMiningSession}
+            onOpenAssistant={() => handleTabChange('assistant')}
             onOpenAuthModal={() => {
               setAuthModalInitialMode('signup');
               setAuthModalOpen(true);
@@ -803,7 +864,12 @@ export default function App() {
         )}
         </Suspense>
 
-        {!isAdminMode && <SiteFooter onNavigateTab={(tab) => handleTabChange(tab as NavTab)} />}
+        {!isAdminMode && (
+          <SiteFooter
+            isLoggedIn={Boolean(user)}
+            onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
+          />
+        )}
       </main>
 
       {/* Bottom Footer Navigation Bar */}

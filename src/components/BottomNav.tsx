@@ -10,7 +10,17 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-export type NavTab = 'dashboard' | 'mining' | 'wallet' | 'p2p' | 'swap' | 'news' | 'explorer' | 'admin';
+export type NavTab =
+  | 'dashboard'
+  | 'profile'
+  | 'mining'
+  | 'assistant'
+  | 'wallet'
+  | 'p2p'
+  | 'swap'
+  | 'news'
+  | 'explorer'
+  | 'admin';
 
 interface BottomNavProps {
   currentTab: NavTab;

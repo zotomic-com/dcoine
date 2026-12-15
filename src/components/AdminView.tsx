@@ -24,6 +24,7 @@ import {
   Bell,
   MousePointerClick,
   Store,
+  Bot,
 } from 'lucide-react';
 import { TokenItem, P2POrder, TransactionRecord, UserProfile, RevenueRecord } from '../types';
 import { StorageService } from '../services/storage';
@@ -33,6 +34,7 @@ import { AdminService } from '../services/adminService';
 // Modular Tab Views
 import { AdminDashboardTab } from './admin/AdminDashboardTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
+import { AdminMiningAssistantTab } from './admin/AdminMiningAssistantTab';
 import { AdminEarningsTab } from './admin/AdminEarningsTab';
 import { AdminP2PAdsTab } from './admin/AdminP2PAdsTab';
 import { AdminTransactionsTab } from './admin/AdminTransactionsTab';
@@ -61,17 +63,18 @@ interface AdminViewProps {
 export const ADMIN_SECTIONS = [
   { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard, badge: 'Live' },
   { id: 'users', label: '2. Users', icon: Users, badge: 'Manage' },
-  { id: 'earnings', label: '3. Earnings/Revenue', icon: DollarSign, badge: 'USD' },
-  { id: 'p2pads', label: '4. P2P Ads', icon: Megaphone, badge: 'P2P' },
-  { id: 'merchants', label: '5. Merchants', icon: Store, badge: 'Review' },
-  { id: 'ads', label: '6. Ads Management', icon: MousePointerClick, badge: 'Mining' },
-  { id: 'transactions', label: '7. Transactions', icon: Receipt, badge: 'Chains' },
-  { id: 'coin', label: '8. Coin (DC Native)', icon: Coins, badge: 'Native' },
-  { id: 'cms', label: '9. CMS Management', icon: FileText, badge: 'Live' },
-  { id: 'staff', label: '10. Staff & Team', icon: Users2, badge: 'Roles' },
-  { id: 'settings', label: '11. Settings', icon: Settings, badge: 'Full' },
-  { id: 'integrations', label: '12. Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '13. Profile', icon: User, badge: '2FA' },
+  { id: 'assistant', label: '3. Mining Assistant', icon: Bot, badge: 'Auto-claim' },
+  { id: 'earnings', label: '4. Earnings/Revenue', icon: DollarSign, badge: 'USD' },
+  { id: 'p2pads', label: '5. P2P Ads', icon: Megaphone, badge: 'P2P' },
+  { id: 'merchants', label: '6. Merchants', icon: Store, badge: 'Review' },
+  { id: 'ads', label: '7. Ads Management', icon: MousePointerClick, badge: 'Mining' },
+  { id: 'transactions', label: '8. Transactions', icon: Receipt, badge: 'Chains' },
+  { id: 'coin', label: '9. Coin (DC Native)', icon: Coins, badge: 'Native' },
+  { id: 'cms', label: '10. CMS Management', icon: FileText, badge: 'Live' },
+  { id: 'staff', label: '11. Staff & Team', icon: Users2, badge: 'Roles' },
+  { id: 'settings', label: '12. Settings', icon: Settings, badge: 'Full' },
+  { id: 'integrations', label: '13. Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '14. Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -414,7 +417,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           />
         )}
 
-        {/* Section 3: Earnings/Revenue */}
+        {/* Section 3: Mining Assistant */}
+        {activeSection === 'assistant' && <AdminMiningAssistantTab />}
+
+        {/* Section 4: Earnings/Revenue */}
         {activeSection === 'earnings' && (
           <AdminEarningsTab
             revenueRecords={revenueRecords}

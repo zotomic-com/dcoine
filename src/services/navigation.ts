@@ -7,7 +7,9 @@ import type { NavTab } from '../components/BottomNav';
  */
 const TAB_PATHS: Record<NavTab, string> = {
   dashboard: '/',
+  profile: '/profile',
   mining: '/mining',
+  assistant: '/assistant',
   wallet: '/wallet',
   p2p: '/p2p',
   swap: '/swap',

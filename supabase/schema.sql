@@ -589,7 +589,7 @@ create table if not exists public.admin_settings (
         "routerName": "Dcoine Multi-Hop Auto Router",
         "defaultSlippage": 0.5,
         "slippagePresets": [0.1, 0.5, 1.0, 2.5],
-        "minSwapAmountUsd": 1.0,
+        "minSwapAmountUsd": 5.0,
         "maxSwapAmountUsd": 50000.0,
         "supportedNetworks": ["dcoine", "ethereum", "bsc", "solana", "polygon", "arbitrum", "base"]
     }'::jsonb,

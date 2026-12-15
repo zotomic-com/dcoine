@@ -65,6 +65,12 @@ import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
 import { getDcoinBalance, isDcoinToken } from '../services/balances';
 import { resolveTokenIcon } from '../services/tokenIcons';
 import { friendlyError } from '../utils/friendlyError';
+import {
+  MIN_SEND_USD,
+  MIN_TRANSFER_USD,
+  belowMinimumUsd,
+  minimumMessage,
+} from '../utils/minimums';
 
 export interface WalletProviderDef {
   id: string;
@@ -1007,7 +1013,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
 
     const newWallet: UserWallet = {
-      id: 'w-primary',
+      id: StorageService.newWalletId(),
       name: newWalletName.trim() || 'Main Dcoine Vault',
       address: createdSeed.address,
       mnemonicPhrase: createdSeed.phrase,
@@ -1252,6 +1258,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
+    if (belowMinimumUsd(token, amountNum, MIN_TRANSFER_USD)) {
+      setWithdrawError(minimumMessage('withdrawal', token, MIN_TRANSFER_USD));
+      return;
+    }
+
     if (!isValidChainAddress(withdrawAddress, withdrawNetwork)) {
       setWithdrawError(
         `Please enter a valid ${withdrawNetwork.name} (${withdrawNetwork.symbol}) destination address.`
@@ -1281,6 +1292,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setWithdrawError(
         'DCOIN (DC) is locked. It can be mined and held, but never withdrawn or sent out.'
       );
+      return;
+    }
+
+    if (belowMinimumUsd(token, amountNum, MIN_TRANSFER_USD)) {
+      setWithdrawError(minimumMessage('withdrawal', token, MIN_TRANSFER_USD));
       return;
     }
 
@@ -1535,6 +1551,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
     const amountNum = parseFloat(depositAmount);
 
+    if (belowMinimumUsd(depositToken, amountNum, MIN_TRANSFER_USD)) {
+      setDepositError(minimumMessage('deposit', depositToken, MIN_TRANSFER_USD));
+      return;
+    }
+
     // DCOIN is the platform's internal, pre-launch coin (no public chain).
     if (depositToken.symbol === 'DCOIN' || depositNetwork.id === 'dcoine') {
       if (isNaN(amountNum) || amountNum <= 0) {
@@ -1710,6 +1731,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     if (isNaN(amountNum) || amountNum <= 0) {
       setSendError('Enter a valid amount.');
+      return;
+    }
+    if (belowMinimumUsd(sendToken, amountNum, MIN_SEND_USD)) {
+      setSendError(minimumMessage('send', sendToken, MIN_SEND_USD));
       return;
     }
     if (amountNum > sendAvailable) {
@@ -2237,7 +2262,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
 
         {/* Action Buttons Row */}
-        <div className="grid grid-cols-5 gap-2 mt-6">
+        <div className="grid grid-cols-4 gap-2 mt-6">
           <button
             onClick={() => {
               setDepositTermsChecked(false);
@@ -2271,14 +2296,6 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <Send className="w-5 h-5 mb-1" />
             <span className="text-[11px] font-semibold">Send</span>
           </button>
-
-          <div
-            className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-slate-400 cursor-default"
-            title="Each account has exactly one non-custodial Dcoine Vault. Connect a 3rd-party wallet to add another address."
-          >
-            <ShieldCheck className="w-5 h-5 mb-1 text-emerald-400/80" />
-            <span className="text-[11px] font-semibold">Single Vault</span>
-          </div>
 
           <button
             onClick={() => setShowConnectModal(true)}
@@ -3126,6 +3143,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     placeholder="0.00 (verified on-chain, optional)"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-mono text-white focus:outline-none focus:border-amber-500"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Minimum deposit: 5 USDT or equivalent value.
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -3375,6 +3395,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   placeholder="0.00"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm font-mono text-white focus:outline-none focus:border-amber-500"
                 />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Minimum withdrawal: 5 USDT or equivalent value.
+                </p>
               </div>
 
               <div>
@@ -4049,6 +4072,9 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       MAX
                     </button>
                   </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Minimum send: 0.01 USDT or equivalent value.
+                  </p>
                 </div>
 
                 <div>

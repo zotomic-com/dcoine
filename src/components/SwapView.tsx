@@ -22,6 +22,7 @@ import { ServerSync } from '../services/serverSync';
 import { generateAddress, generateTxHash } from '../utils/crypto';
 import { popularTokens, MAX_POPULAR_TOKENS } from '../utils/tokenPopularity';
 import { networkLabel } from '../utils/networks';
+import { MIN_TRANSFER_USD } from '../utils/minimums';
 import { CoinIcon } from './CoinIcon';
 import { IconSelect } from './IconSelect';
 import { WalletPasswordModal } from './WalletPasswordModal';
@@ -409,8 +410,9 @@ export const SwapView: React.FC<SwapViewProps> = ({
 
     if (parsedFrom <= 0) return false;
 
-    if (tradeVolumeUsd < (swapConfig.minSwapAmountUsd || 1)) {
-      setSwapError(`Minimum trade size is ${amountInFromToken(swapConfig.minSwapAmountUsd || 1)}.`);
+    const minTradeUsd = Math.max(Number(swapConfig.minSwapAmountUsd) || 0, MIN_TRANSFER_USD);
+    if (tradeVolumeUsd < minTradeUsd) {
+      setSwapError(`Minimum trade size is ${amountInFromToken(minTradeUsd)}.`);
       return false;
     }
 
