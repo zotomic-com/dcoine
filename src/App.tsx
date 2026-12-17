@@ -145,11 +145,12 @@ export default function App() {
   const [isUserSidebarOpen, setIsUserSidebarOpen] = useState(false);
   const [adminSection, setAdminSection] = useState('dashboard');
 
-  // Wallet, P2P, Swap and the profile dashboard are account-only.
+  // Wallet, Pools, P2P, Swap and the profile dashboard are account-only.
   useEffect(() => {
     if (
       !user &&
       (currentTab === 'wallet' ||
+        currentTab === 'pools' ||
         currentTab === 'p2p' ||
         currentTab === 'swap' ||
         currentTab === 'profile')
@@ -648,9 +649,13 @@ export default function App() {
 
   // Safe tab change: prevent non-admins from viewing admin tab
   const handleTabChange = (tab: NavTab) => {
-    // Wallet, P2P, Swap and the profile dashboard require a registered account.
+    // Wallet, Pools, P2P, Swap and the profile dashboard require a registered account.
     if (
-      (tab === 'wallet' || tab === 'p2p' || tab === 'swap' || tab === 'profile') &&
+      (tab === 'wallet' ||
+        tab === 'pools' ||
+        tab === 'p2p' ||
+        tab === 'swap' ||
+        tab === 'profile') &&
       !user
     ) {
       setAuthModalInitialMode('signup');
@@ -936,7 +941,7 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'pools' && (
+        {currentTab === 'pools' && user && (
           <PoolsView
             user={user}
             onOpenAuthModal={() => {
