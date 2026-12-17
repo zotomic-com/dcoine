@@ -43,6 +43,9 @@ const MiningView = React.lazy(() =>
 const WalletView = React.lazy(() =>
   import('./components/WalletView').then((m) => ({ default: m.WalletView }))
 );
+const PoolsView = React.lazy(() =>
+  import('./components/PoolsView').then((m) => ({ default: m.PoolsView }))
+);
 const P2PView = React.lazy(() =>
   import('./components/P2PView').then((m) => ({ default: m.P2PView }))
 );
@@ -930,6 +933,16 @@ export default function App() {
             onUpdateTokens={setTokens}
             onSelectNetwork={handleSelectNetwork}
             onNetworksChanged={refreshNetworks}
+          />
+        )}
+
+        {currentTab === 'pools' && (
+          <PoolsView
+            user={user}
+            onOpenAuthModal={() => {
+              setAuthModalInitialMode('signup');
+              setAuthModalOpen(true);
+            }}
           />
         )}
 

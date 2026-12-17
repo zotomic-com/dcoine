@@ -118,6 +118,16 @@ interface TransactionRow {
   fee: number;
   metadata: Record<string, any> | null;
   created_at: string;
+  direction?: string | null;
+  counterparty_id?: string | null;
+  counterparty_name?: string | null;
+  counterparty_address?: string | null;
+  block_number?: number | null;
+  gas_fee?: number | null;
+  fee_tier?: string | null;
+  chain?: string | null;
+  note?: string | null;
+  pool_id?: string | null;
 }
 
 interface NotificationRow {
@@ -1464,6 +1474,18 @@ function rowToTransaction(row: TransactionRow): TransactionRecord {
     status: row.status as TransactionRecord['status'],
     timestamp: fromIso(row.created_at) || Date.now(),
     fee: num(row.fee),
+    direction:
+      row.direction === 'in' || row.direction === 'out'
+        ? row.direction
+        : ['withdraw', 'send', 'pool_join', 'admin_debit'].includes(row.type)
+        ? 'out'
+        : 'in',
+    counterpartyId: row.counterparty_id || meta.recipient_id || meta.sender_id || undefined,
+    counterpartyName: row.counterparty_name || undefined,
+    counterpartyAddress: row.counterparty_address || undefined,
+    feeTier: row.fee_tier || undefined,
+    gasFee: row.gas_fee === null || row.gas_fee === undefined ? undefined : num(row.gas_fee),
+    poolId: row.pool_id || undefined,
     fromUserName: meta.fromUserName,
     fromUserEmail: meta.fromUserEmail,
     toUserName: meta.toUserName,

@@ -41,6 +41,7 @@ import {
   AdsManagementConfig,
   AdSlotConfig,
   MiningAssistantSettings,
+  PoolSettings,
   MerchantApplication,
   MerchantApplicationStatus,
   KycApplication,
@@ -486,6 +487,7 @@ export class StorageService {
     admin_employees_list: false,
     admin_employee_activity_logs: false,
     mining_assistant_settings: true,
+    liquidity_pool_settings: true,
   };
 
   private static getItem<T>(key: string, defaultValue: T): T {
@@ -2677,8 +2679,72 @@ export class StorageService {
     } catch {}
   }
 
-  /** Generate a stable id for a CMS-managed link / section. */
-  public static newChromeId(prefix = 'item'): string {
+  /* ------------------------------------------------------------------ */
+  /* LIQUIDITY POOL PAGE SETTINGS (admin-editable, DB-backed)            */
+  /* ------------------------------------------------------------------ */
+  public static readonly DEFAULT_POOL_LAYOUT = [
+    'hero',
+    'stats',
+    'pools',
+    'bonus',
+    'howitworks',
+    'rules',
+    'positions',
+  ];
+
+  private static DEFAULT_POOL_SETTINGS: PoolSettings = {
+    enabled: true,
+    pageHeaderLabel: 'LIQUIDITY POOLS',
+    pageHeaderTitle: 'Liquidity Pool',
+    pageHeaderSubtitle: 'Add paired coins, keep them working and earn from platform trading activity.',
+    heroBadge: 'Paired-coin liquidity',
+    heroTitle: 'Earn with paired-coin liquidity',
+    heroImageUrl: '',
+    heroCtaLabel: 'Browse pools',
+    heroCtaUrl: '#pool-list',
+    howItWorksTitle: 'How the pools work',
+    howItWorksText:
+      'Add two coins of equal USDT value. The platform prices both sides with the live swap rate, so your deposit is always balanced. Earnings accrue while the pool is running and the principal returns when you exit after the minimum staking time.',
+    bonusEnabled: true,
+    bonusTitle: 'DC bonus pool',
+    bonusAmount: '0',
+    bonusCurrency: 'DC',
+    bonusMinimumStakeUsd: 5,
+    bonusRulesText:
+      'Join any running pool to qualify. The bonus pool is shared every cycle among active liquidity providers; deeper and longer positions earn a larger share.',
+    rulesTitle: 'Pool rules',
+    rulesText:
+      'Both sides of a pair must carry equal USDT value at the platform swap price. Minimum staking time varies per pool and is shown on each card. Cancelling before the minimum time returns your principal without earnings.',
+    pageLayout: [],
+    faq: [],
+  };
+
+  public static normalizePoolSettings(raw: Partial<PoolSettings> | null | undefined): PoolSettings {
+    const merged = { ...this.DEFAULT_POOL_SETTINGS, ...(raw || {}) };
+    const layout = Array.isArray(merged.pageLayout)
+      ? merged.pageLayout.filter((key) => typeof key === 'string' && key.trim() !== '')
+      : [];
+    return {
+      ...merged,
+      pageLayout: layout.length ? Array.from(new Set(layout)) : [...this.DEFAULT_POOL_LAYOUT],
+      faq: Array.isArray(merged.faq) ? merged.faq : [],
+    };
+  }
+
+  public static getPoolSettings(): PoolSettings {
+    const stored = this.getItem<Partial<PoolSettings>>('liquidity_pool_settings', {});
+    return this.normalizePoolSettings(stored);
+  }
+
+  public static savePoolSettings(settings: Partial<PoolSettings>): void {
+    const normalized = this.normalizePoolSettings({
+      ...this.getPoolSettings(),
+      ...settings,
+    });
+    this.setItem('liquidity_pool_settings', { ...normalized, updatedAt: Date.now() });
+  }
+
+  /** Generate a stable id for a CMS-managed link / section. */  public static newChromeId(prefix = 'item'): string {
     return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   }
 

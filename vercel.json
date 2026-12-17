@@ -74,6 +74,8 @@
     { "source": "/profile", "destination": "/index.html" },
     { "source": "/assistant", "destination": "/index.html" },
     { "source": "/wallet", "destination": "/index.html" },
+    { "source": "/pools", "destination": "/index.html" },
+    { "source": "/liquidity", "destination": "/index.html" },
     { "source": "/p2p", "destination": "/index.html" },
     { "source": "/swap", "destination": "/index.html" },
     { "source": "/news", "destination": "/index.html" },

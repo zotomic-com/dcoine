@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Layers,
   Pickaxe,
   WalletCards,
   ArrowLeftRight,
@@ -16,6 +17,7 @@ export type NavTab =
   | 'mining'
   | 'assistant'
   | 'wallet'
+  | 'pools'
   | 'p2p'
   | 'swap'
   | 'news'
@@ -60,6 +62,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       id: 'wallet' as NavTab,
       label: 'Wallet',
       icon: WalletCards,
+    },
+    {
+      id: 'pools' as NavTab,
+      label: 'Pools',
+      icon: Layers,
     },
     {
       id: 'p2p' as NavTab,

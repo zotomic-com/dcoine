@@ -24,8 +24,9 @@ import {
   Crown,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { MiningSession, Referee, ReferralUplineMember, UserProfile } from '../types';
+import { MiningAssistantState, MiningSession, Referee, ReferralUplineMember, UserProfile } from '../types';
 import { BOOST_PER_CLICK_24H, MAX_BOOST_CLICKS, StorageService } from '../services/storage';
+import { MiningAssistantService } from '../services/miningAssistant';
 import { BalanceService } from '../services/balanceService';
 import { AdGateService, AdGateStatus } from '../services/adGateService';
 import { AdBridge } from '../services/adBridge';
@@ -47,6 +48,34 @@ export const MiningView: React.FC<MiningViewProps> = ({
   onOpenAssistant,
 }) => {
   const [assistantSettings] = useState(() => StorageService.getMiningAssistantSettings());
+  // Authoritative assistant subscription state (server RPC, never localStorage):
+  // drives the Active / Inactive badge and the promom block placement.
+  const [assistantState, setAssistantState] = useState<MiningAssistantState | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) {
+      setAssistantState(null);
+      return;
+    }
+    void (async () => {
+      const state = await MiningAssistantService.getState();
+      if (!cancelled && state) setAssistantState(state);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, miningSession.isActive]);
+  const assistantActive = Boolean(assistantState?.active);
+  const assistantExpiryLabel = (() => {
+    const raw = assistantState?.active?.expires_at;
+    if (raw) {
+      const d = new Date(raw);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+      }
+    }
+    return null;
+  })();
   const [referees, setReferees] = useState<Referee[]>([]);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -681,9 +710,100 @@ export const MiningView: React.FC<MiningViewProps> = ({
         </div>
       )}
 
+      {/* MINING ASSISTANT — sits under the hero, above the mining section */}
+      {assistantSettings.enabled && user && assistantActive && (
+        <div className="rounded-3xl bg-gradient-to-r from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-500/30 p-4 shadow-xl flex flex-col sm:flex-row sm:items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+            <Bot className="w-5 h-5 text-emerald-300" />
+          </span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-white">
+                {assistantState?.active?.plan_name || assistantSettings.headline || 'Mining Assistant'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold uppercase tracking-wide">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Active
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5 leading-snug">
+              Auto-claiming your DCOIN and restarting mining every day
+              {assistantExpiryLabel ? ` · renews ${assistantExpiryLabel}` : ''}. No ads needed.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenAssistant?.()}
+            className="flex-shrink-0 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-950 border border-emerald-500/30 hover:border-emerald-400/60 text-emerald-300 text-[11px] font-bold transition cursor-pointer"
+          >
+            Manage
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {assistantSettings.enabled && user && !assistantActive && (
+        <button
+          type="button"
+          onClick={() => onOpenAssistant?.()}
+          className="w-full flex items-center gap-3 p-3.5 rounded-3xl bg-gradient-to-r from-purple-950/60 via-slate-900 to-slate-900 border border-purple-500/30 hover:border-purple-400/60 shadow-xl transition text-left group cursor-pointer"
+        >
+          <span className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center flex-shrink-0">
+            {branding.miningCoinImageUrl ? (
+              <img src={branding.miningCoinImageUrl} alt="" className="w-6 h-6 object-contain" />
+            ) : (
+              <Bot className="w-4 h-4 text-purple-300" />
+            )}
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white">
+              {assistantSettings.headline || 'Mining Assistant'}
+              <Crown className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+            </span>
+            <span className="block text-[10px] sm:text-[11px] text-slate-400 leading-snug">
+              Auto-claims your DCOIN + boost every day. No ads, no missed sessions.
+            </span>
+          </span>
+          <span className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-500 text-white text-[10px] sm:text-[11px] font-bold group-hover:bg-purple-400 transition">
+            {assistantSettings.ctaLabel || 'Get Assistant'}
+            <ChevronRight className="w-3 h-3" />
+          </span>
+        </button>
+      )}
+
       {/* Main Mining Reactor Card */}
       <div className="rounded-3xl bg-slate-900/90 border border-slate-800 p-6 shadow-xl relative overflow-hidden">
         <div className="flex flex-col items-center text-center">
+          {/* Mining Assistant status badge (server-verified subscription state) */}
+          {user && (
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold ${
+                  assistantActive
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    assistantActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                  }`}
+                />
+                Mining Assistant {assistantActive ? 'Active' : 'Inactive'}
+              </span>
+              {!assistantActive && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAssistant?.()}
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[11px] font-bold hover:bg-purple-500/25 transition cursor-pointer"
+                >
+                  <Crown className="w-3 h-3" />
+                  Activate
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Animated Reactor Core with Progress Ring */}
           <div className="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center my-3">
             {/* Outer spinning ring */}
@@ -833,36 +953,6 @@ export const MiningView: React.FC<MiningViewProps> = ({
               </div>
             )}
           </div>
-
-          {/* Mining Assistant branding block (admin-published) */}
-          {assistantSettings.enabled && (
-            <button
-              type="button"
-              onClick={() => onOpenAssistant?.()}
-              className="mt-4 w-full flex items-center gap-3 p-3 rounded-2xl bg-gradient-to-r from-purple-950/60 via-slate-950 to-slate-950 border border-purple-500/30 hover:border-purple-400/60 transition text-left group"
-            >
-              <span className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center flex-shrink-0">
-                {branding.miningCoinImageUrl ? (
-                  <img src={branding.miningCoinImageUrl} alt="" className="w-6 h-6 object-contain" />
-                ) : (
-                  <Bot className="w-4 h-4 text-purple-300" />
-                )}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white">
-                  {assistantSettings.headline || 'Mining Assistant'}
-                  <Crown className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                </span>
-                <span className="block text-[10px] sm:text-[11px] text-slate-400 leading-snug">
-                  Auto-claims your DCOIN + boost every day. No ads, no missed sessions.
-                </span>
-              </span>
-              <span className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-purple-500 text-white text-[10px] sm:text-[11px] font-bold group-hover:bg-purple-400 transition">
-                {assistantSettings.ctaLabel || 'Get Assistant'}
-                <ChevronRight className="w-3 h-3" />
-              </span>
-            </button>
-          )}
         </div>
 
         {/* Live Hashrate & Mining Power Grid */}

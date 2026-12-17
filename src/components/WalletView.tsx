@@ -27,10 +27,13 @@ import {
   Send,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BlockchainNetwork, NetworkId, TokenItem, TransactionRecord, UserWallet } from '../types';
+import { BlockchainNetwork, FeeTier, NetworkId, TokenItem, TransactionRecord, UserWallet, WalletLedgerEntry } from '../types';
 import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
+import { WalletLedgerService } from '../services/walletLedger';
+import { FeeService } from '../services/fees';
+import { FeeTierSelect } from './FeeTierSelect';
 import {
   generateAddress,
   generateTxHash,
@@ -337,6 +340,93 @@ function isValidChainAddress(address: string, network: BlockchainNetwork): boole
   return value.length >= 20;
 }
 
+const LEDGER_FILTERS = [
+  'all',
+  'deposit',
+  'withdraw',
+  'mine',
+  'swap',
+  'send',
+  'receive',
+  'transfer',
+  'pool',
+] as const;
+
+type LedgerFilter = (typeof LEDGER_FILTERS)[number];
+type ActivityRow = WalletLedgerEntry & { isPoolType?: boolean };
+
+/** Local storage rows (offline fallback / optimistic) shaped like the DB feed. */
+function txToActivityRow(tx: TransactionRecord): ActivityRow {
+  const outbound = ['withdraw', 'send', 'pool_join', 'admin_debit'].includes(tx.type);
+  return {
+    id: tx.id,
+    source: 'transaction',
+    type: tx.type,
+    symbol: tx.symbol,
+    amount: tx.amount,
+    fiatValue: tx.fiatValue ?? null,
+    direction: tx.direction ?? (outbound ? 'out' : 'in'),
+    status: tx.status,
+    hash: tx.hash ?? null,
+    network: (tx.network as string) ?? null,
+    chain: tx.chain ?? (tx.network as string) ?? null,
+    fee: tx.fee ?? 0,
+    gasFee: tx.gasFee ?? null,
+    feeTier: tx.feeTier ?? null,
+    fromAddress: tx.from ?? null,
+    toAddress: tx.to ?? null,
+    counterpartyId: tx.counterpartyId ?? null,
+    counterpartyName: tx.counterpartyName ?? tx.toUserName ?? tx.fromUserName ?? null,
+    blockNumber: tx.blockNumber ?? null,
+    note: tx.note ?? tx.memo ?? null,
+    memo: tx.memo ?? null,
+    poolId: tx.poolId ?? null,
+    createdAt: new Date(tx.timestamp).toISOString(),
+    isPoolType: tx.type === 'pool_join' || tx.type === 'pool_exit' || tx.type === 'pool_earning',
+  };
+}
+
+const activityLabel = (type: string): string => {
+  switch (type) {
+    case 'p2p_buy':
+      return 'P2P buy';
+    case 'p2p_sell':
+      return 'P2P sell';
+    case 'pool_join':
+      return 'Pool deposit';
+    case 'pool_exit':
+      return 'Pool exit';
+    case 'pool_earning':
+      return 'Pool earnings';
+    case 'admin_credit':
+      return 'Admin credit';
+    case 'admin_debit':
+      return 'Admin debit';
+    default:
+      return type.replace('_', ' ');
+  }
+};
+
+const activityMatchesFilter = (row: ActivityRow, filter: LedgerFilter): boolean => {
+  if (filter === 'all') return true;
+  if (filter === 'pool') return Boolean(row.isPoolType) || row.type.startsWith('pool_');
+  return row.type === filter;
+};
+
+const formatLedgerAmount = (value: number | null | undefined): string => {
+  if (value === null || value === undefined) return '—';
+  if (value === 0) return '0';
+  if (Math.abs(value) < 0.00000001) return value.toExponential(6);
+  return value.toLocaleString('en-US', { maximumFractionDigits: 8 });
+};
+
+const formatUsd = (value: number | null | undefined): string => {
+  if (value === null || value === undefined) return '—';
+  if (value === 0) return '$0.00';
+  if (Math.abs(value) < 0.01) return `$${value.toFixed(10).replace(/0+$/, '')}`;
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })}`;
+};
+
 export const WalletView: React.FC<WalletViewProps> = ({
   wallets,
   activeWallet,
@@ -476,9 +566,46 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [customChainExplorer, setCustomChainExplorer] = useState('');
   const [customChainDecimals, setCustomChainDecimals] = useState('18');
 
-  // Filter transactions
+  // Transaction ledger — database-authoritative, with the local list as fallback.
   const [txHistory, setTxHistory] = useState<TransactionRecord[]>(() => StorageService.getTransactions());
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'deposit' | 'withdraw' | 'mine' | 'swap'>('all');
+  const [historyFilter, setHistoryFilter] = useState<LedgerFilter>('all');
+  const [dbLedger, setDbLedger] = useState<WalletLedgerEntry[] | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [selectedActivity, setSelectedActivity] = useState<ActivityRow | null>(null);
+
+  // Fee types (Normal / Express / VIP) — default Normal, user switches via dropdown.
+  const [feeTiers, setFeeTiers] = useState<FeeTier[]>([]);
+  const [feeMembership, setFeeMembership] = useState<string>('standard');
+  const [sendFeeTier, setSendFeeTier] = useState('normal');
+  const [sendFeeQuote, setSendFeeQuote] = useState<{
+    amount: number | null;
+    usd: number | null;
+    reason: string | null;
+  }>({ amount: null, usd: null, reason: null });
+  const [withdrawFeeTier, setWithdrawFeeTier] = useState('normal');
+  const [withdrawFeeQuote, setWithdrawFeeQuote] = useState<{
+    amount: number | null;
+    usd: number | null;
+    reason: string | null;
+  }>({ amount: null, usd: null, reason: null });
+
+  const refreshLedger = useCallback(async () => {
+    setLedgerLoading(true);
+    const rows = await WalletLedgerService.fetch(400);
+    setDbLedger(rows);
+    setLedgerLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void refreshLedger();
+    void (async () => {
+      const tiers = await FeeService.getTiers();
+      if (tiers) {
+        setFeeTiers(tiers.tiers || []);
+        setFeeMembership(tiers.membership_tier || 'standard');
+      }
+    })();
+  }, [refreshLedger]);
 
   // The real on-chain balance is the primary balance whenever it is available;
   // the platform ledger is only a fallback until the first scan completes.
@@ -652,9 +779,59 @@ export const WalletView: React.FC<WalletViewProps> = ({
       )
     : 0;
 
+  // Server fee quotes for the selected fee type (defaults to Normal).
+  useEffect(() => {
+    const tokenId = sendToken?.id;
+    const amount = Number(sendAmount);
+    if (!showSendModal || !tokenId || !Number.isFinite(amount) || amount <= 0) {
+      setSendFeeQuote({ amount: null, usd: null, reason: null });
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const quote = await FeeService.quote('send', tokenId, amount, sendFeeTier);
+      if (cancelled) return;
+      setSendFeeQuote({
+        amount: quote?.fee_amount ?? null,
+        usd: quote?.fee_usd ?? null,
+        reason:
+          quote && quote.available === false
+            ? quote.reason || 'That fee type is not available for this send.'
+            : null,
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showSendModal, sendToken?.id, sendAmount, sendFeeTier]);
+
+  useEffect(() => {
+    const tokenId = withdrawToken?.id;
+    const amount = Number(withdrawAmount);
+    if (!showWithdrawModal || !tokenId || !Number.isFinite(amount) || amount <= 0) {
+      setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const quote = await FeeService.quote('withdraw', tokenId, amount, withdrawFeeTier);
+      if (cancelled) return;
+      setWithdrawFeeQuote({
+        amount: quote?.fee_amount ?? null,
+        usd: quote?.fee_usd ?? null,
+        reason:
+          quote && quote.available === false
+            ? quote.reason || 'That fee type is not available for this withdrawal.'
+            : null,
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showWithdrawModal, withdrawToken?.id, withdrawAmount, withdrawFeeTier]);
+
   const openSendModal = () => {
-    const first =
-      popularTokens(transferableTokens.filter((t) => t.network === sendChain))[0] ||
+    const first =      popularTokens(transferableTokens.filter((t) => t.network === sendChain))[0] ||
       transferableTokens[0] ||
       tokens[0];
     setSendChain(first?.network || 'bsc');
@@ -1270,8 +1447,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
-    if (amountNum > token.balance) {
-      setWithdrawError(`Insufficient ${token.symbol} balance.`);
+    if (amountNum + (withdrawFeeQuote.amount ?? 0) > token.balance) {
+      setWithdrawError(`Insufficient ${token.symbol} balance (amount + platform fee).`);
+      return;
+    }
+    if (withdrawFeeQuote.reason) {
+      setWithdrawError(withdrawFeeQuote.reason);
       return;
     }
 
@@ -1337,6 +1518,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
     setIsSubmittingWithdraw(true);
     setWithdrawError(null);
+    let withdrawFeeActual = withdrawFeeQuote.amount ?? 0;
 
     try {
       // 1. Only real on-chain funds can be withdrawn.
@@ -1400,9 +1582,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
           amountNum,
           withdrawNetwork.id,
           withdrawAddress,
-          hash
+          hash,
+          withdrawFeeTier
         );
         serverBalance = debited?.balance;
+        withdrawFeeActual =
+          debited?.fee_amount !== undefined ? Number(debited.fee_amount) : withdrawFeeQuote.amount ?? 0;
       } catch (err) {
         console.warn('[wallet] withdrawal debit rejected:', err);
       }
@@ -1433,7 +1618,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
         to: withdrawAddress,
         status: 'completed',
         timestamp: Date.now(),
-        fee: 0,
+        fee: withdrawFeeActual,
+        feeTier: withdrawFeeTier,
         chain: withdrawNetwork.id,
         memo: withdrawMemo.trim() || undefined,
         note: [withdrawNote.trim(), explorerUrl].filter(Boolean).join(' · ') || undefined,
@@ -1441,6 +1627,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       StorageService.addTransaction(tx);
       setTxHistory(StorageService.getTransactions());
+      void refreshLedger();
 
       // 5. Re-baseline so this withdrawal cannot be counted as a later deposit.
       try {
@@ -1737,8 +1924,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setSendError(minimumMessage('send', sendToken, MIN_SEND_USD));
       return;
     }
-    if (amountNum > sendAvailable) {
-      setSendError(`Insufficient ${sendToken.symbol} balance.`);
+    if (amountNum + (sendFeeQuote.amount ?? 0) > sendAvailable) {
+      setSendError(`Insufficient ${sendToken.symbol} balance (amount + network fee).`);
+      return;
+    }
+    if (sendFeeQuote.reason) {
+      setSendError(sendFeeQuote.reason);
       return;
     }
     if (!sendTermsChecked) {
@@ -1767,13 +1958,18 @@ export const WalletView: React.FC<WalletViewProps> = ({
         token.id,
         amountNum,
         sendNote.trim(),
-        idempotencyKey
+        idempotencyKey,
+        sendFeeTier
       );
 
+      const feeAmount =
+        result?.fee_amount !== undefined
+          ? Number(result.fee_amount)
+          : sendFeeQuote.amount ?? 0;
       const nextBalance =
         result?.balance !== undefined
           ? Number(result.balance)
-          : parseFloat(Math.max(0, effectiveBalance(token) - amountNum).toFixed(8));
+          : parseFloat(Math.max(0, effectiveBalance(token) - amountNum - feeAmount).toFixed(8));
 
       const updatedTokens = tokens.map((t) =>
         t.id === token.id ? { ...t, balance: nextBalance } : t
@@ -1796,11 +1992,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
           toUserName: recipient,
           status: 'completed',
           timestamp: Date.now(),
-          fee: 0,
+          fee: feeAmount,
+          feeTier: sendFeeTier,
           chain: token.network,
           note: sendNote.trim() || undefined,
         });
       }
+
+      void refreshLedger();
 
       StorageService.logActivity('send', `Sent ${amountNum} ${token.symbol} to ${recipient}`, {
         recipient,
@@ -1934,11 +2133,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setWithdrawChain(network.id);
   };
 
-  // Filtered transactions
-  const filteredTxs = txHistory.filter((t) => {
-    if (historyFilter === 'all') return true;
-    return t.type === historyFilter;
-  });
+  // Transaction ledger: DB rows when available, local rows as fallback.
+  const activityRows: ActivityRow[] = dbLedger
+    ? dbLedger.map((row) => ({
+        ...row,
+        isPoolType: row.type === 'pool_join' || row.type === 'pool_exit' || row.type === 'pool_earning',
+      }))
+    : txHistory.map(txToActivityRow);
+  const filteredActivity = activityRows.filter((row) => activityMatchesFilter(row, historyFilter));
 
   // Filtered third-party / external wallets
   const filteredWallets = WALLET_PROVIDERS.filter((provider) => {
@@ -2429,71 +2631,230 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
       {/* Transaction History & Filter */}
       <div className="rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-white">Transaction Activity</h2>
-            <p className="text-xs text-slate-400">On-chain ledger tracking deposits, withdrawals & swaps</p>
+            <p className="text-xs text-slate-400">
+              Every deposit, withdrawal, swap, send and transfer in one ledger. Tap a row for the full receipt.
+            </p>
           </div>
 
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-            {(['all', 'deposit', 'withdraw', 'mine', 'swap'] as const).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setHistoryFilter(tab)}
-                className={`px-2.5 py-1 rounded-xl text-xs capitalize transition ${
-                  historyFilter === tab
-                    ? 'bg-amber-500 text-slate-950 font-bold'
-                    : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void refreshLedger()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 hover:text-white text-xs transition cursor-pointer"
+              title="Refresh ledger"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${ledgerLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
           </div>
         </div>
 
+        <div className="flex items-center gap-1 overflow-x-auto pb-1">
+          {LEDGER_FILTERS.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setHistoryFilter(tab)}
+              className={`px-2.5 py-1 rounded-xl text-xs capitalize whitespace-nowrap transition ${
+                historyFilter === tab
+                  ? 'bg-amber-500 text-slate-950 font-bold'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              {tab === 'pool' ? 'Pool' : tab}
+            </button>
+          ))}
+        </div>
+
         <div className="space-y-2">
-          {filteredTxs.length === 0 ? (
-            <p className="text-center py-6 text-xs text-slate-500">No transactions found for this filter.</p>
+          {filteredActivity.length === 0 ? (
+            <p className="text-center py-6 text-xs text-slate-500">
+              {ledgerLoading ? 'Loading ledger…' : 'No transactions found for this filter.'}
+            </p>
           ) : (
-            filteredTxs.map((tx) => (
-              <div
-                key={tx.id}
-                className="flex items-center justify-between p-3 rounded-2xl bg-slate-950/50 border border-slate-800/70 text-xs"
+            filteredActivity.map((row) => (
+              <button
+                key={`${row.source}-${row.id}`}
+                type="button"
+                onClick={() => setSelectedActivity(row)}
+                className="w-full text-left flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-950/50 border border-slate-800/70 hover:border-amber-500/40 transition text-xs cursor-pointer"
               >
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-slate-800 text-amber-400">
-                    {tx.type === 'deposit' && <ArrowDownLeft className="w-4 h-4 text-emerald-400" />}
-                    {tx.type === 'withdraw' && <ArrowUpRight className="w-4 h-4 text-rose-400" />}
-                    {tx.type === 'send' && <ArrowUpRight className="w-4 h-4 text-teal-300" />}
-                    {tx.type === 'receive' && <ArrowDownLeft className="w-4 h-4 text-teal-300" />}
-                    {tx.type === 'mine' && <Sparkles className="w-4 h-4 text-amber-400" />}
-                    {tx.type === 'swap' && <RefreshCw className="w-4 h-4 text-blue-400" />}
-                    {(tx.type === 'p2p_buy' || tx.type === 'p2p_sell') && <WalletCards className="w-4 h-4 text-purple-400" />}
-                    {tx.type === 'referral' && <Coins className="w-4 h-4 text-amber-400" />}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-slate-800 text-amber-400 shrink-0">
+                    {row.type === 'deposit' && <ArrowDownLeft className="w-4 h-4 text-emerald-400" />}
+                    {row.type === 'withdraw' && <ArrowUpRight className="w-4 h-4 text-rose-400" />}
+                    {row.type === 'send' && <ArrowUpRight className="w-4 h-4 text-teal-300" />}
+                    {row.type === 'receive' && <ArrowDownLeft className="w-4 h-4 text-teal-300" />}
+                    {row.type === 'transfer' && <RefreshCw className="w-4 h-4 text-teal-300" />}
+                    {row.type === 'mine' && <Sparkles className="w-4 h-4 text-amber-400" />}
+                    {row.type === 'swap' && <RefreshCw className="w-4 h-4 text-blue-400" />}
+                    {(row.type === 'p2p_buy' || row.type === 'p2p_sell') && (
+                      <WalletCards className="w-4 h-4 text-purple-400" />
+                    )}
+                    {row.type === 'referral' && <Coins className="w-4 h-4 text-amber-400" />}
+                    {row.isPoolType && <Layers className="w-4 h-4 text-purple-300" />}
                   </div>
-                  <div>
-                    <span className="font-semibold text-white capitalize">{tx.type.replace('_', ' ')}</span>
-                    <span className="block text-[10px] text-slate-400 font-mono">
-                      {shortenAddress(tx.hash, 5)}
+                  <div className="min-w-0">
+                    <span className="font-semibold text-white capitalize block truncate">
+                      {activityLabel(row.type)}
+                      {row.counterpartyName ? (
+                        <span className="text-slate-400 font-normal normal-case">
+                          {' '}
+                          · {row.counterpartyName}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block text-[10px] text-slate-400 font-mono truncate">
+                      {row.hash ? shortenAddress(row.hash, 6) : row.source === 'p2p_wallet' ? 'P2P wallet' : '—'}
                     </span>
                   </div>
                 </div>
 
-                <div className="text-right">
-                  <span className="font-mono font-bold text-white">
-                    {tx.type === 'withdraw' || tx.type === 'send' ? '-' : '+'}
-                    {tx.amount} {tx.symbol}
+                <div className="text-right shrink-0">
+                  <span
+                    className={`font-mono font-bold ${row.direction === 'out' ? 'text-rose-300' : 'text-emerald-300'}`}
+                  >
+                    {row.direction === 'out' ? '-' : '+'}
+                    {formatLedgerAmount(row.amount)} {row.symbol}
                   </span>
                   <span className="block text-[10px] text-slate-500">
-                    {new Date(tx.timestamp).toLocaleDateString()}
+                    {new Date(row.createdAt).toLocaleDateString()}
                   </span>
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>
       </div>
+
+      {/* MODAL: Transaction receipt */}
+      {selectedActivity && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl bg-slate-900 border border-slate-800 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-white capitalize">
+                  {activityLabel(selectedActivity.type)}
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {selectedActivity.status === 'completed'
+                    ? 'Completed'
+                    : selectedActivity.status === 'pending'
+                    ? 'Pending'
+                    : 'Failed'}{' '}
+                  · {new Date(selectedActivity.createdAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedActivity(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0 cursor-pointer"
+                aria-label="Close receipt"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="text-center py-1">
+              <div
+                className={`text-2xl font-mono font-bold ${
+                  selectedActivity.direction === 'out' ? 'text-rose-300' : 'text-emerald-300'
+                }`}
+              >
+                {selectedActivity.direction === 'out' ? '-' : '+'}
+                {formatLedgerAmount(selectedActivity.amount)} {selectedActivity.symbol}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {formatUsd(selectedActivity.fiatValue)}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-slate-950/70 border border-slate-800 divide-y divide-slate-800/70 text-[11px]">
+              {[
+                {
+                  label: 'Sender',
+                  value:
+                    selectedActivity.direction === 'out'
+                      ? 'You'
+                      : selectedActivity.counterpartyName ||
+                        selectedActivity.fromAddress ||
+                        'Dcoine',
+                },
+                {
+                  label: 'Recipient',
+                  value:
+                    selectedActivity.direction === 'out'
+                      ? selectedActivity.counterpartyName ||
+                        selectedActivity.toAddress ||
+                        'External'
+                      : 'You',
+                },
+                { label: 'Network', value: selectedActivity.chain || selectedActivity.network || 'Dcoine' },
+                {
+                  label: 'Block',
+                  value:
+                    selectedActivity.blockNumber !== null && selectedActivity.blockNumber !== undefined
+                      ? String(selectedActivity.blockNumber)
+                      : '—',
+                },
+                {
+                  label: 'Amount',
+                  value: `${formatLedgerAmount(selectedActivity.amount)} ${selectedActivity.symbol}`,
+                },
+                {
+                  label: 'Gas fee',
+                  value:
+                    selectedActivity.gasFee !== null && selectedActivity.gasFee !== undefined
+                      ? `${formatLedgerAmount(selectedActivity.gasFee)} ${selectedActivity.symbol}`
+                      : '—',
+                },
+                {
+                  label: 'Platform fee',
+                  value:
+                    selectedActivity.fee !== null && selectedActivity.fee !== undefined && Number(selectedActivity.fee) > 0
+                      ? `${formatLedgerAmount(selectedActivity.fee)} ${selectedActivity.symbol}${
+                          selectedActivity.feeTier ? ` (${selectedActivity.feeTier})` : ''
+                        }`
+                      : 'None',
+                },
+              ].map((item) => (
+                <div key={item.label} className="flex items-start justify-between gap-3 px-3 py-2">
+                  <span className="text-slate-400 shrink-0">{item.label}</span>
+                  <span className="font-mono text-slate-100 text-right break-all">{item.value}</span>
+                </div>
+              ))}
+            </div>
+
+            {selectedActivity.note && (
+              <p className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800 rounded-2xl px-3 py-2">
+                {selectedActivity.note}
+              </p>
+            )}
+
+            {selectedActivity.hash && (
+              <div className="space-y-1">
+                <span className="text-[10px] uppercase tracking-wide text-slate-500">Reference</span>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 min-w-0 text-[10px] font-mono text-slate-300 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 truncate">
+                    {selectedActivity.hash}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(String(selectedActivity.hash));
+                    }}
+                    className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 hover:text-white transition cursor-pointer"
+                    title="Copy reference"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 1. MODAL: Create New Multi-Wallet with Mnemonic Phrase */}
       {createWalletModal}
@@ -3411,10 +3772,35 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 />
               </div>
 
+              <FeeTierSelect
+                tiers={feeTiers}
+                membership={feeMembership}
+                value={withdrawFeeTier}
+                onChange={setWithdrawFeeTier}
+                kind="withdrawal"
+                feeAmount={withdrawFeeQuote.amount}
+                feeUsd={withdrawFeeQuote.usd}
+                symbol={withdrawToken?.symbol}
+                quoteReason={withdrawFeeQuote.reason}
+                disabled={isSubmittingWithdraw}
+              />
+
               <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs space-y-1">
                 <div className="flex justify-between text-slate-400">
                   <span>Network</span>
                   <span className="text-slate-200 font-mono">{withdrawNetwork.name}</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Fee type</span>
+                  <span className="text-slate-200 font-mono capitalize">{withdrawFeeTier}</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Platform fee</span>
+                  <span className="text-slate-200 font-mono">
+                    {withdrawFeeQuote.amount !== null
+                      ? `${withdrawFeeQuote.amount} ${withdrawToken?.symbol || ''}`
+                      : '—'}
+                  </span>
                 </div>
                 <div className="flex justify-between text-slate-400">
                   <span>Network gas</span>
@@ -4076,6 +4462,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     Minimum send: 0.01 USDT or equivalent value.
                   </p>
                 </div>
+
+                <FeeTierSelect
+                  tiers={feeTiers}
+                  membership={feeMembership}
+                  value={sendFeeTier}
+                  onChange={(next) => {
+                    setSendFeeTier(next);
+                    setSendError(null);
+                  }}
+                  kind="send"
+                  feeAmount={sendFeeQuote.amount}
+                  feeUsd={sendFeeQuote.usd}
+                  symbol={sendToken?.symbol}
+                  quoteReason={sendFeeQuote.reason}
+                  disabled={isSending}
+                />
 
                 <div>
                   <label className="text-xs font-medium text-slate-300 block mb-1">Note (optional)</label>

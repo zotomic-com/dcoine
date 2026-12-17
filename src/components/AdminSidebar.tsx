@@ -20,6 +20,7 @@ import {
   Check,
   Image as ImageIcon,
   Coins,
+  Layers,
   MousePointerClick,
   Store,
   Bot,
@@ -50,9 +51,10 @@ export const ADMIN_MENU_ITEMS = [
   { id: 'coin', label: '9. Coin (DC Native)', shortLabel: 'Coin', icon: Coins, badge: 'Native' },
   { id: 'cms', label: '10. CMS (Content)', shortLabel: 'CMS', icon: FileText, badge: 'Live' },
   { id: 'staff', label: '11. Staff & Team', shortLabel: 'Staff', icon: Users2, badge: 'Roles' },
-  { id: 'settings', label: '12. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
-  { id: 'integrations', label: '13. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '14. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
+  { id: 'pools', label: '12. Liquidity Pools', shortLabel: 'Pools', icon: Layers, badge: 'Pools' },
+  { id: 'settings', label: '13. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
+  { id: 'integrations', label: '14. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '15. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({

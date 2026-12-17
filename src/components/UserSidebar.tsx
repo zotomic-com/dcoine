@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Copy,
   Check,
+  Layers,
   LogOut,
   Coins,
   Sparkles,
@@ -86,6 +87,14 @@ const USER_NAV_ITEMS: MenuItem[] = [
     label: 'Crypto Wallet',
     icon: Wallet,
     description: 'Multi-chain non-custodial vault',
+  },
+  {
+    id: 'pools',
+    label: 'Liquidity Pool',
+    icon: Layers,
+    description: 'Paired-coin pools & pool earnings',
+    badge: 'Earn',
+    badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
   },
   {
     id: 'p2p',

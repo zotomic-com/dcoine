@@ -288,7 +288,20 @@ export interface P2PTrade {
 
 export interface TransactionRecord {
   id: string;
-  type: 'mine' | 'deposit' | 'withdraw' | 'swap' | 'p2p_buy' | 'p2p_sell' | 'referral' | 'send' | 'receive';
+  type:
+    | 'mine'
+    | 'deposit'
+    | 'withdraw'
+    | 'swap'
+    | 'p2p_buy'
+    | 'p2p_sell'
+    | 'referral'
+    | 'send'
+    | 'receive'
+    | 'transfer'
+    | 'pool_join'
+    | 'pool_exit'
+    | 'pool_earning';
   symbol: string;
   amount: number;
   fiatValue?: number;
@@ -299,6 +312,16 @@ export interface TransactionRecord {
   status: 'completed' | 'pending' | 'failed';
   timestamp: number;
   fee?: number;
+  /** 'in' when funds arrived, 'out' when they left the account. */
+  direction?: 'in' | 'out';
+  /** Dcoine account id the funds moved to/from (user-to-user transfers). */
+  counterpartyId?: string;
+  counterpartyName?: string;
+  counterpartyAddress?: string;
+  /** Admin-selected fee type used for the transfer (normal/express/vip/...). */
+  feeTier?: string;
+  gasFee?: number;
+  poolId?: string;
   fromUserName?: string;
   fromUserEmail?: string;
   toUserName?: string;
@@ -1240,3 +1263,233 @@ export interface MiningAssistantAdminOverview {
 }
 
 
+
+/* ============================================================================
+   WALLET LEDGER, FEE TIERS AND LIQUIDITY POOLS
+   ========================================================================== */
+
+/** One row of the merged, database-authoritative wallet ledger. */
+export interface WalletLedgerEntry {
+  id: string;
+  source: 'transaction' | 'p2p_wallet';
+  type: TransactionRecord['type'];
+  symbol: string;
+  amount: number;
+  fiatValue?: number | null;
+  direction: 'in' | 'out';
+  status: 'completed' | 'pending' | 'failed';
+  hash?: string | null;
+  network?: string | null;
+  chain?: string | null;
+  fee?: number | null;
+  gasFee?: number | null;
+  feeTier?: string | null;
+  fromAddress?: string | null;
+  toAddress?: string | null;
+  counterpartyId?: string | null;
+  counterpartyName?: string | null;
+  blockNumber?: number | null;
+  note?: string | null;
+  memo?: string | null;
+  poolId?: string | null;
+  createdAt: string;
+}
+
+/** Admin-managed Express / VIP / Normal fee type. */
+export interface FeeTier {
+  id: string;
+  label: string;
+  description: string;
+  percent_fee: number;
+  flat_fee_usd: number;
+  min_fee_usd: number;
+  max_fee_usd: number;
+  speed_label: string;
+  eta_label: string;
+  requires_membership: boolean;
+  membership_tier: 'any' | 'plus' | 'vip';
+  chain_availability: string[];
+  applies_to: string[];
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface FeeTierList {
+  membership_tier: 'standard' | 'plus' | 'vip';
+  tiers: FeeTier[];
+}
+
+/** Server-side fee quote for a send / transfer / withdrawal. */
+export interface FeeQuote {
+  available: boolean;
+  fee_tier: string;
+  label?: string;
+  percent_fee?: number;
+  flat_fee_usd?: number;
+  min_fee_usd?: number;
+  max_fee_usd?: number;
+  fee_usd?: number | null;
+  fee_amount?: number | null;
+  amount_usd?: number;
+  membership_tier?: string;
+  chain_availability?: string[];
+  reason?: string | null;
+}
+
+export type PoolStatus = 'active' | 'paused' | 'ended' | 'coming_soon';
+
+export interface PoolConfig {
+  id: string;
+  name: string;
+  pair_label: string;
+  base_token_id: string;
+  quote_token_id: string;
+  base_symbol?: string;
+  quote_symbol?: string;
+  base_price_usd?: number | null;
+  quote_price_usd?: number | null;
+  status: PoolStatus;
+  earning_rate_percent: number;
+  earning_period: 'daily' | 'weekly' | 'monthly';
+  min_stake_usd: number;
+  max_stake_usd: number;
+  min_duration_days: number;
+  rules_text: string;
+  benefits: string[];
+  badge: string;
+  sort_order: number;
+  is_active?: boolean;
+  joined_users?: number;
+  running_positions?: number;
+  total_staked_usd?: number;
+  total_earnings_usd?: number;
+}
+
+export interface PoolPosition {
+  id: string;
+  pool_id: string;
+  pool_name?: string;
+  pair_label?: string;
+  base_token_id?: string;
+  quote_token_id?: string;
+  base_symbol?: string;
+  quote_symbol?: string;
+  base_amount: number;
+  quote_amount: number;
+  usd_value: number;
+  earning_rate_percent: number;
+  earning_period: 'daily' | 'weekly' | 'monthly';
+  status: 'running' | 'ended' | 'cancelled';
+  started_at: string;
+  ends_at: string;
+  ended_at?: string | null;
+  earnings_total: number;
+  min_duration_days?: number;
+  rules_text?: string;
+  user_id?: string;
+  user_name?: string;
+  user_email?: string;
+}
+
+export interface PoolEarning {
+  id: string;
+  position_id: string;
+  pool_id: string;
+  token_id: string;
+  symbol?: string;
+  amount: number;
+  usd_value: number;
+  note: string;
+  created_at: string;
+}
+
+export interface PoolBonusWinner {
+  id: string;
+  display_name: string;
+  amount: number;
+  currency: string;
+  pool_id?: string | null;
+  pool_name?: string | null;
+  period_label: string;
+  note: string;
+  avatar_url: string;
+  is_published?: boolean;
+  sort_order: number;
+}
+
+export interface PoolSettings {
+  enabled: boolean;
+  pageHeaderLabel: string;
+  pageHeaderTitle: string;
+  pageHeaderSubtitle: string;
+  heroBadge: string;
+  heroTitle: string;
+  heroImageUrl: string;
+  heroCtaLabel: string;
+  heroCtaUrl: string;
+  howItWorksTitle: string;
+  howItWorksText: string;
+  bonusEnabled: boolean;
+  bonusTitle: string;
+  bonusAmount: string;
+  bonusCurrency: string;
+  bonusMinimumStakeUsd: number;
+  bonusRulesText: string;
+  rulesTitle: string;
+  rulesText: string;
+  pageLayout: string[];
+  faq?: { question: string; answer: string }[];
+  updatedAt?: number;
+}
+
+export interface PoolPublicState {
+  settings: Partial<PoolSettings>;
+  pools: PoolConfig[];
+  winners: PoolBonusWinner[];
+  stats: {
+    joined_users: number;
+    total_staked_usd: number;
+    active_pools: number;
+  };
+}
+
+export interface PoolUserState {
+  positions: PoolPosition[];
+  earnings: PoolEarning[];
+  totals: {
+    running_positions: number;
+    joined_positions: number;
+    staked_usd: number;
+    earnings_usd: number;
+  };
+}
+
+export interface PoolAdminOverview {
+  pools: PoolConfig[];
+  positions: PoolPosition[];
+  bonusWinners: Array<PoolBonusWinner & { is_published?: boolean }>;
+  settings: Partial<PoolSettings>;
+}
+
+export interface PlatformEarningsSummary {
+  since: string;
+  days: number;
+  totals: Array<{ source_type: string; amount_usd: number; count: number }>;
+  recent: Array<{
+    id: string;
+    source_type: string;
+    reference_id?: string | null;
+    amount_usd: number;
+    asset_symbol?: string | null;
+    asset_amount?: number | null;
+    is_swept_to_treasury?: boolean;
+    created_at: string;
+  }>;
+  lifetime: number;
+  micro_earnings: number;
+}
+
+export interface FeeTierOverview {
+  tiers: FeeTier[];
+  membership: { vip: number; plus: number; standard: number };
+}

@@ -62,6 +62,9 @@ export interface BalanceRpcResult {
   already_refunded?: boolean;
   spot_balance?: number;
   escrow_balance?: number;
+  fee_amount?: number;
+  fee_usd?: number;
+  fee_tier?: string;
 }
 
 export interface SendRpcResult {
@@ -70,6 +73,9 @@ export interface SendRpcResult {
   recipient_username?: string;
   balance?: number;
   tx_hash?: string;
+  fee_amount?: number;
+  fee_usd?: number;
+  fee_tier?: string;
 }
 
 export const BalanceService = {
@@ -118,7 +124,8 @@ export const BalanceService = {
     amount: number,
     network: string,
     address: string,
-    txHash: string
+    txHash: string,
+    feeTier: string = 'normal'
   ): Promise<BalanceRpcResult | null> {
     return rpc<BalanceRpcResult>('debit_withdrawal', {
       p_token_id: tokenId,
@@ -126,6 +133,7 @@ export const BalanceService = {
       p_network: network,
       p_address: address,
       p_tx_hash: txHash,
+      p_fee_tier: feeTier,
     });
   },
 
@@ -181,7 +189,8 @@ export const BalanceService = {
     tokenId: string,
     amount: number,
     note: string,
-    idempotencyKey: string
+    idempotencyKey: string,
+    feeTier: string = 'normal'
   ): Promise<SendRpcResult | null> {
     return rpc<SendRpcResult>('send_to_user', {
       p_recipient: recipient,
@@ -189,6 +198,7 @@ export const BalanceService = {
       p_amount: amount,
       p_note: note || null,
       p_idempotency_key: idempotencyKey,
+      p_fee_tier: feeTier,
     });
   },
 

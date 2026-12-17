@@ -25,6 +25,7 @@ import {
   MousePointerClick,
   Store,
   Bot,
+  Layers,
 } from 'lucide-react';
 import { TokenItem, P2POrder, TransactionRecord, UserProfile, RevenueRecord } from '../types';
 import { StorageService } from '../services/storage';
@@ -46,6 +47,7 @@ import { AdminCMSTab } from './admin/AdminCMSTab';
 import { AdminStaffTab } from './admin/AdminStaffTab';
 import { AdminAdsTab } from './admin/AdminAdsTab';
 import { AdminMerchantsTab } from './admin/AdminMerchantsTab';
+import { AdminPoolTab } from './admin/AdminPoolTab';
 
 // Modals
 import { P2PAdDetailModal } from './admin/P2PAdDetailModal';
@@ -72,9 +74,10 @@ export const ADMIN_SECTIONS = [
   { id: 'coin', label: '9. Coin (DC Native)', icon: Coins, badge: 'Native' },
   { id: 'cms', label: '10. CMS Management', icon: FileText, badge: 'Live' },
   { id: 'staff', label: '11. Staff & Team', icon: Users2, badge: 'Roles' },
-  { id: 'settings', label: '12. Settings', icon: Settings, badge: 'Full' },
-  { id: 'integrations', label: '13. Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '14. Profile', icon: User, badge: '2FA' },
+  { id: 'pools', label: '12. Liquidity Pools', icon: Layers, badge: 'Pools' },
+  { id: 'settings', label: '13. Settings', icon: Settings, badge: 'Full' },
+  { id: 'integrations', label: '14. Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '15. Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -464,6 +467,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
         {/* Section 10: Staff */}
         {activeSection === 'staff' && <AdminStaffTab />}
+
+        {/* Section 11: Liquidity Pools */}
+        {activeSection === 'pools' && <AdminPoolTab />}
 
         {/* Section 11: Settings */}
         {activeSection === 'settings' && (
