@@ -59,11 +59,22 @@ export const FeeService = {
     });
   },
 
-  /** Resolve whether a recipient is a Dcoine account or an external wallet. */
-  async resolveRecipient(recipient: string): Promise<FeeRecipientResolution | null> {
+  /**
+   * Resolve whether a recipient is a Dcoine account / platform wallet (internal
+   * fee structure) or an external wallet address (external commission). The
+   * optional network validates the address against the selected chain using
+   * the same DB-backed detection rules as send and withdrawal.
+   */
+  async resolveRecipient(
+    recipient: string,
+    network?: string | null
+  ): Promise<FeeRecipientResolution | null> {
     const value = recipient.trim();
     if (!value) return null;
-    return call<FeeRecipientResolution>('resolve_fee_recipient', { p_recipient: value });
+    return call<FeeRecipientResolution>('resolve_fee_recipient', {
+      p_recipient: value,
+      p_network: network || null,
+    });
   },
 
   async adminOverview() {

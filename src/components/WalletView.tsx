@@ -27,7 +27,7 @@ import {
   Send,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { BlockchainNetwork, FeeTier, NetworkId, TokenItem, TransactionRecord, UserWallet, WalletLedgerEntry } from '../types';
+import { BlockchainNetwork, FeeRecipientResolution, FeeTier, NetworkId, TokenItem, TransactionRecord, UserWallet, WalletLedgerEntry } from '../types';
 import { StorageService } from '../services/storage';
 import { BalanceService } from '../services/balanceService';
 import { ServerSync } from '../services/serverSync';
@@ -601,6 +601,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
     reason: string | null;
   }>({ amount: null, usd: null, reason: null });
   const [withdrawFeeTier, setWithdrawFeeTier] = useState('normal');
+  // Address detection mirrors send: Dcoine platform wallet addresses use the
+  // internal fee structure, other wallet/DEX/CEX addresses the external one.
+  const [withdrawRecipientScope, setWithdrawRecipientScope] = useState<'internal' | 'external'>(
+    'external'
+  );
+  const [withdrawResolution, setWithdrawResolution] = useState<
+    FeeRecipientResolution | null | undefined
+  >(undefined);
   const [withdrawFeeQuote, setWithdrawFeeQuote] = useState<{
     amount: number | null;
     usd: number | null;
@@ -631,7 +639,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
   // Recipient-aware fee scope: Dcoine accounts use internal tiers, wallet
   // addresses / external withdrawals use the external commission tiers.
   const sendFeeTiers = sendRecipientScope === 'external' ? externalFeeTiers : internalFeeTiers;
-  const withdrawFeeTiers = externalFeeTiers;
+  const withdrawFeeTiers =
+    withdrawRecipientScope === 'internal' ? internalFeeTiers : externalFeeTiers;
   const sendNetwork = allNetworks.find((n) => n.id === sendChain) || allNetworks[0];
 
   useEffect(() => {
@@ -645,7 +654,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
-        const resolved = await FeeService.resolveRecipient(value);
+        const resolved = await FeeService.resolveRecipient(value, sendChain);
         if (cancelled) return;
         if (resolved?.scope === 'external') {
           setSendRecipientScope('external');
@@ -667,7 +676,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [showSendModal, sendRecipient]);
+  }, [showSendModal, sendRecipient, sendChain]);
 
   useEffect(() => {
     setSendFeeTier('normal');
@@ -847,6 +856,38 @@ export const WalletView: React.FC<WalletViewProps> = ({
       )
     : 0;
 
+  useEffect(() => {
+    if (!showWithdrawModal) return;
+    const value = withdrawAddress.trim();
+    if (!value) {
+      setWithdrawRecipientScope('external');
+      setWithdrawResolution(undefined);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const resolved = await FeeService.resolveRecipient(value, withdrawChain);
+        if (cancelled) return;
+        setWithdrawResolution(resolved);
+        if (resolved?.scope === 'internal') {
+          setWithdrawRecipientScope('internal');
+        } else {
+          setWithdrawRecipientScope('external');
+        }
+      })();
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showWithdrawModal, withdrawAddress, withdrawChain]);
+
+  useEffect(() => {
+    setWithdrawFeeTier('normal');
+    setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
+  }, [withdrawRecipientScope]);
+
   // Server fee quotes for the selected fee type (defaults to Normal).
   useEffect(() => {
     const tokenId = sendToken?.id;
@@ -888,7 +929,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     let cancelled = false;
     void (async () => {
-      const quote = await FeeService.quote('withdraw', tokenId, amount, withdrawFeeTier, 'external');
+      const quote = await FeeService.quote(
+        'withdraw',
+        tokenId,
+        amount,
+        withdrawFeeTier,
+        withdrawRecipientScope
+      );
       if (cancelled) return;
       setWithdrawFeeQuote({
         amount: quote?.fee_amount ?? null,
@@ -902,7 +949,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showWithdrawModal, withdrawToken?.id, withdrawAmount, withdrawFeeTier]);
+  }, [
+    showWithdrawModal,
+    withdrawToken?.id,
+    withdrawAmount,
+    withdrawFeeTier,
+    withdrawRecipientScope,
+  ]);
 
   const openSendModal = () => {
     const first =      popularTokens(transferableTokens.filter((t) => t.network === sendChain))[0] ||
@@ -1501,12 +1554,20 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setWithdrawError(null);
     setIsPreparingWithdrawMax(true);
     try {
+      let scope = withdrawRecipientScope;
+      if (withdrawAddress.trim() && isValidChainAddress(withdrawAddress, withdrawNetwork)) {
+        const resolved = await FeeService.resolveRecipient(withdrawAddress, withdrawNetwork.id);
+        if (resolved?.scope === 'internal' || resolved?.scope === 'external') {
+          scope = resolved.scope;
+          if (scope !== withdrawRecipientScope) setWithdrawRecipientScope(scope);
+        }
+      }
       const quote = await FeeService.quote(
         'withdraw',
         token.id,
         withdrawAvailable,
         withdrawFeeTier,
-        'external'
+        scope
       );
       if (!quote) {
         setWithdrawError('Could not calculate the withdrawal fee right now. Please try again.');
@@ -1519,7 +1580,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
       const fee = Number(quote.fee_amount ?? 0) || 0;
       const maxAmount = Math.floor(Math.max(0, withdrawAvailable - fee) * 1e8) / 1e8;
       setWithdrawFeeQuote({ amount: fee, usd: quote.fee_usd ?? null, reason: null });
-      const feeLabel = withdrawFeeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+      const scopeTiers = scope === 'internal' ? internalFeeTiers : externalFeeTiers;
+      const feeLabel = scopeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
       if (maxAmount <= 0) {
         setWithdrawAmount('');
         setWithdrawError(
@@ -1572,11 +1634,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
+    // Detect the destination exactly like send: a Dcoine platform wallet uses
+    // the internal fee structure, every other address the external commission.
+    const resolved = await FeeService.resolveRecipient(withdrawAddress, withdrawNetwork.id);
+    const scope: 'internal' | 'external' =
+      resolved?.scope === 'internal'
+        ? 'internal'
+        : resolved?.scope === 'external'
+        ? 'external'
+        : withdrawRecipientScope;
+    if (scope !== withdrawRecipientScope) {
+      setWithdrawRecipientScope(scope);
+      setWithdrawFeeTier('normal');
+      setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
+    }
+    const scopeTiers = scope === 'internal' ? internalFeeTiers : externalFeeTiers;
+
     let feeAmount = withdrawFeeQuote.amount;
     let feeUsd = withdrawFeeQuote.usd;
     let quoteReason = withdrawFeeQuote.reason;
-    if (feeAmount === null && !quoteReason) {
-      const quote = await FeeService.quote('withdraw', token.id, amountNum, withdrawFeeTier, 'external');
+    if ((feeAmount === null && !quoteReason) || scope !== withdrawRecipientScope) {
+      const quote = await FeeService.quote(
+        'withdraw',
+        token.id,
+        amountNum,
+        scope === withdrawRecipientScope ? withdrawFeeTier : 'normal',
+        scope
+      );
       if (!quote) {
         setWithdrawError('Could not calculate the withdrawal fee. Please try again.');
         return;
@@ -1597,8 +1681,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const feeAmountNum = Number(feeAmount ?? 0) || 0;
     const required = Number((amountNum + feeAmountNum).toFixed(8));
     if (required > token.balance + 1e-9) {
-      const feeLabel =
-        withdrawFeeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+      const feeLabel = scopeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
       const feeDetail =
         feeAmountNum > 0
           ? ` + ${feeAmountNum.toLocaleString('en-US', {
@@ -2229,6 +2312,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setWithdrawNote(sendNote);
       setWithdrawFeeTier(sendFeeTier);
       setWithdrawFeeQuote({ amount: feeAmountNum, usd: feeUsd, reason: null });
+      setWithdrawRecipientScope('external');
+      setWithdrawResolution(undefined);
       setWithdrawAddressChecked(false);
       setWithdrawRiskChecked(false);
       setWithdrawTermsChecked(false);
@@ -2784,6 +2869,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               setWithdrawTermsChecked(false);
               setWithdrawAddressChecked(false);
               setWithdrawRiskChecked(false);
+              setWithdrawFeeTier('normal');
+              setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
+              setWithdrawRecipientScope('external');
+              setWithdrawResolution(undefined);
+              setWithdrawError(null);
               setShowWithdrawModal(true);
             }}
             className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-slate-200 transition transform active:scale-95"
@@ -3911,7 +4001,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white">Withdraw Crypto</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Chain, coin, destination and standard exchange fields.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Same address detection and fee structures as Send: Dcoine wallets use internal
+                  fees, other addresses use external commission.
+                </p>
               </div>
               <button onClick={() => setShowWithdrawModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -4015,6 +4108,22 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     Scan QR
                   </button>
                 </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  {!withdrawAddress.trim() ? (
+                    'Dcoine platform wallet addresses use internal platform fees. Other wallet / DEX / CEX addresses use the external withdrawal commission.'
+                  ) : withdrawRecipientScope === 'internal' ? (
+                    <span className="text-teal-300">
+                      Dcoine platform wallet detected — internal platform fee structure applies.
+                    </span>
+                  ) : withdrawResolution === undefined ? (
+                    'Checking address…'
+                  ) : withdrawResolution?.matched === false ? (
+                    withdrawResolution.reason ||
+                    'No Dcoine platform wallet matches this address — external withdrawal commission applies.'
+                  ) : (
+                    'External wallet address detected — external withdrawal commission applies.'
+                  )}
+                </p>
               </div>
 
               <div>
@@ -4083,8 +4192,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
                   setWithdrawError(null);
                 }}
-                kind="withdrawal"
-                scopeLabel="External withdrawal commission"
+                kind={withdrawRecipientScope === 'internal' ? 'send' : 'withdrawal'}
+                scopeLabel={
+                  withdrawRecipientScope === 'internal'
+                    ? 'Internal platform transfer fees'
+                    : 'External withdrawal commission'
+                }
                 feeAmount={withdrawFeeQuote.amount}
                 feeUsd={withdrawFeeQuote.usd}
                 symbol={withdrawToken?.symbol}
@@ -4096,6 +4209,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 <div className="flex justify-between text-slate-400">
                   <span>Network</span>
                   <span className="text-slate-200 font-mono">{withdrawNetwork.name}</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Fee structure</span>
+                  <span className="text-slate-200">
+                    {withdrawRecipientScope === 'internal'
+                      ? 'Internal platform transfer'
+                      : 'External withdrawal commission'}
+                  </span>
                 </div>
                 <div className="flex justify-between text-slate-400">
                   <span>Fee type</span>

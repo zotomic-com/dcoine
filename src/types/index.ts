@@ -1503,8 +1503,12 @@ export interface FeeTierOverview {
 export interface FeeRecipientResolution {
   matched: boolean;
   scope: FeeScope | 'unknown';
-  kind: 'user' | 'wallet' | 'unknown';
+  kind: 'user' | 'wallet' | 'address' | 'unknown';
   recipient_id?: string;
   username?: string;
   address?: string;
+  wallet_id?: string;
+  network?: string | null;
+  detected_network?: string;
+  reason?: string;
 }
