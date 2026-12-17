@@ -11,12 +11,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { FeeTier, FeeTierOverview } from '../../types';
+import type { FeeScope, FeeTier, FeeTierOverview } from '../../types';
 import { NETWORKS } from '../../services/storage';
 import { FeeService } from '../../services/fees';
 import { friendlyError } from '../../utils/friendlyError';
 
 interface TierFormState {
+  scope: FeeScope;
   id: string;
   label: string;
   description: string;
@@ -35,16 +36,17 @@ interface TierFormState {
   isNew: boolean;
 }
 
-const emptyTier = (sort: number): TierFormState => ({
+const emptyTier = (sort: number, scope: FeeScope): TierFormState => ({
+  scope,
   id: '',
   label: '',
   description: '',
-  percent_fee: '0.000001',
+  percent_fee: scope === 'external' ? '0.5' : '0.000001',
   flat_fee_usd: '0',
-  min_fee_usd: '0',
+  min_fee_usd: scope === 'external' ? '0.10' : '0',
   max_fee_usd: '0',
-  speed_label: 'Standard',
-  eta_label: 'Instant internal',
+  speed_label: scope === 'external' ? 'Standard' : 'Standard',
+  eta_label: scope === 'external' ? 'Standard network confirmation' : 'Instant internal',
   requires_membership: false,
   membership_tier: 'any',
   chainsText: '',
@@ -55,6 +57,7 @@ const emptyTier = (sort: number): TierFormState => ({
 });
 
 const tierToForm = (tier: FeeTier): TierFormState => ({
+  scope: (tier.scope || 'internal') as FeeScope,
   id: tier.id,
   label: tier.label,
   description: tier.description || '',
@@ -73,15 +76,32 @@ const tierToForm = (tier: FeeTier): TierFormState => ({
   isNew: false,
 });
 
+const tierScope = (tier: FeeTier): FeeScope => (tier.scope === 'external' ? 'external' : 'internal');
+
 const formatUsd = (value: number | null | undefined): string => {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
   const n = Number(value);
-  if (n === 0) return '$0.00';
-  if (Math.abs(n) < 0.0000001) {
+  if (n === 0) return '$0';
+  if (Math.abs(n) < 0.000001) {
     return `$${n.toFixed(12).replace(/0+$/, '').replace(/\.$/, '')}`;
   }
-  return `$${n.toFixed(8).replace(/0+$/, '').replace(/\.$/, '')}`;
+  return `$${n.toLocaleString('en-US', { maximumFractionDigits: 8 })}`;
 };
+
+const SCOPES: Array<{ id: FeeScope; title: string; subtitle: string }> = [
+  {
+    id: 'internal',
+    title: 'Internal platform transfers',
+    subtitle:
+      'Dcoine account → Dcoine account (username, email, referral code, account ID). Current micro-percentage structure: Normal 0.000001%, Express 5×, VIP 0.5×.',
+  },
+  {
+    id: 'external',
+    title: 'External withdrawals',
+    subtitle:
+      'Third-party wallet, DEX or CEX withdrawal, or any other on-chain address. Previous commission structure: Normal 0.5% (min $0.10), Express 1% (min $0.50), VIP 0.2% (min $0.05).',
+  },
+];
 
 const fieldClass =
   'w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-amber-500';
@@ -132,6 +152,7 @@ export const AdminFeePolicyPanel: React.FC = () => {
     setBusy('save');
     try {
       const payload = {
+        scope: form.scope,
         id: form.id.trim().toLowerCase(),
         label: form.label.trim(),
         description: form.description.trim(),
@@ -161,7 +182,7 @@ export const AdminFeePolicyPanel: React.FC = () => {
         return;
       }
       setForm(null);
-      showNotice('ok', 'Fee type saved.');
+      showNotice('ok', `Fee type saved for ${form.scope} fees.`);
       await load();
     } catch (err) {
       setFormError(friendlyError(err, 'Could not save the fee type.'));
@@ -171,10 +192,11 @@ export const AdminFeePolicyPanel: React.FC = () => {
   };
 
   const deleteTier = async (tier: FeeTier) => {
-    if (!window.confirm(`Delete fee type "${tier.label}"?`)) return;
-    setBusy(`delete-${tier.id}`);
+    const scope = tierScope(tier);
+    if (!window.confirm(`Delete ${scope} fee type "${tier.label}"?`)) return;
+    setBusy(`delete-${scope}-${tier.id}`);
     try {
-      const result = await FeeService.adminDeleteTier(tier.id);
+      const result = await FeeService.adminDeleteTier(tier.id, scope);
       if (!result || result.success === false) {
         showNotice('err', result?.error || 'Could not delete that fee type.');
         return;
@@ -205,7 +227,9 @@ export const AdminFeePolicyPanel: React.FC = () => {
       .map((item) => item.trim().toLowerCase())
       .filter(Boolean);
     const exists = chains.includes(id.toLowerCase());
-    const next = exists ? chains.filter((item) => item !== id.toLowerCase()) : [...chains, id.toLowerCase()];
+    const next = exists
+      ? chains.filter((item) => item !== id.toLowerCase())
+      : [...chains, id.toLowerCase()];
     setForm({ ...form, chainsText: next.join(', ') });
   };
 
@@ -215,11 +239,12 @@ export const AdminFeePolicyPanel: React.FC = () => {
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Percent className="w-4 h-4 text-amber-400" />
-            Fee Policy & Transfer Fee Types
+            Fee Policy — Internal & External Structures
           </h3>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Admin-editable Normal / Express / VIP transfer fees. Standard baseline is
-            0.000001% of the amount; Express is 5× and VIP is 0.5× unless you change them below.
+            Fees are chosen by recipient type: Dcoine accounts use the internal structure; wallet
+            addresses / DEX / CEX withdrawals use the external commission structure. Both are
+            database-backed and editable here at any time.
           </p>
         </div>
         <button
@@ -267,25 +292,13 @@ export const AdminFeePolicyPanel: React.FC = () => {
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <h4 className="text-xs font-bold text-white">Transfer fee types ({tiers.length})</h4>
-        <button
-          type="button"
-          onClick={() => {
-            setFormError(null);
-            setForm(emptyTier(tiers.length));
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" /> Add fee type
-        </button>
-      </div>
-
       {form && (
         <div className="p-4 rounded-2xl bg-slate-950 border border-amber-500/30 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-white">
-              {form.isNew ? 'New fee type' : `Edit fee type: ${form.id}`}
+              {form.isNew
+                ? `New ${form.scope} fee type`
+                : `Edit ${form.scope} fee type: ${form.id}`}
             </h4>
             <button
               type="button"
@@ -298,6 +311,21 @@ export const AdminFeePolicyPanel: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className={labelClass}>Fee structure</label>
+              <select
+                className={fieldClass}
+                value={form.scope}
+                disabled={!form.isNew}
+                onChange={(e) => {
+                  const nextScope = e.target.value as FeeScope;
+                  setForm({ ...emptyTier(Number(form.sort_order) || 0, nextScope), id: form.id, label: form.label, description: form.description });
+                }}
+              >
+                <option value="internal">Internal — Dcoine user → Dcoine user</option>
+                <option value="external">External — wallet / DEX / CEX withdrawal</option>
+              </select>
+            </div>
             <div>
               <label className={labelClass}>Id (normal, express, vip…)</label>
               <input
@@ -502,72 +530,109 @@ export const AdminFeePolicyPanel: React.FC = () => {
         <div className="rounded-2xl bg-slate-950 border border-slate-800 p-6 flex items-center justify-center gap-2 text-xs text-slate-400">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading fee types…
         </div>
-      ) : tiers.length === 0 ? (
-        <div className="rounded-2xl bg-slate-950 border border-slate-800 p-6 text-center text-xs text-slate-400">
-          No fee types found. Add one to configure transfer and withdrawal fees.
-        </div>
       ) : (
-        <div className="space-y-2">
-          {tiers.map((tier) => (
-            <div
-              key={tier.id}
-              className="rounded-2xl bg-slate-950 border border-slate-800 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold text-white">{tier.label}</span>
-                  <span className="text-[10px] font-mono text-slate-400">{tier.id}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      tier.is_active
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-slate-800 text-slate-400'
-                    }`}
-                  >
-                    {tier.is_active ? 'active' : 'off'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">{tier.description || '—'}</p>
-                <p className="text-[10px] text-slate-500 font-mono mt-1">
-                  {tier.percent_fee}% + {formatUsd(tier.flat_fee_usd)} · min{' '}
-                  {formatUsd(tier.min_fee_usd)} · max{' '}
-                  {tier.max_fee_usd > 0 ? formatUsd(tier.max_fee_usd) : 'none'} ·{' '}
-                  {tier.membership_tier === 'any'
-                    ? 'Any account'
-                    : tier.membership_tier === 'plus'
-                    ? 'Plus (KYC / merchant)'
-                    : 'VIP (paid Assistant)'}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormError(null);
-                    setForm(tierToForm(tier));
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-300 text-[11px] font-semibold cursor-pointer"
-                >
-                  <Edit2 className="w-3 h-3" /> Edit
-                </button>
-                {tier.id !== 'normal' && (
+        <div className="space-y-5">
+          {SCOPES.map((scope) => {
+            const scopeTiers = tiers.filter((tier) => tierScope(tier) === scope.id);
+            return (
+              <div key={scope.id} className="space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-bold text-white">
+                      {scope.title}{' '}
+                      <span className="font-mono text-[10px] text-slate-400">
+                        ({scopeTiers.length})
+                      </span>
+                    </h4>
+                    <p className="text-[10px] text-slate-400 mt-0.5 max-w-3xl">{scope.subtitle}</p>
+                  </div>
                   <button
                     type="button"
-                    disabled={busy !== null}
-                    onClick={() => void deleteTier(tier)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                    onClick={() => {
+                      setFormError(null);
+                      setForm(emptyTier(scopeTiers.length, scope.id));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold cursor-pointer"
                   >
-                    {busy === `delete-${tier.id}` ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-3 h-3" />
-                    )}
-                    Delete
+                    <Plus className="w-3.5 h-3.5" /> Add {scope.id} fee type
                   </button>
+                </div>
+
+                {scopeTiers.length === 0 ? (
+                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-5 text-center text-xs text-slate-400">
+                    No {scope.id} fee types yet. Add one to configure this structure.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {scopeTiers.map((tier) => (
+                      <div
+                        key={`${scope.id}-${tier.id}`}
+                        className="rounded-2xl bg-slate-950 border border-slate-800 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-white">{tier.label}</span>
+                            <span className="text-[10px] font-mono text-slate-400">
+                              {scope.id}/{tier.id}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                tier.is_active
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {tier.is_active ? 'active' : 'off'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {tier.description || '—'}
+                          </p>
+                          <p className="text-[10px] text-slate-500 font-mono mt-1">
+                            {tier.percent_fee}% + {formatUsd(tier.flat_fee_usd)} · min{' '}
+                            {formatUsd(tier.min_fee_usd)} · max{' '}
+                            {tier.max_fee_usd > 0 ? formatUsd(tier.max_fee_usd) : 'none'} ·{' '}
+                            {tier.membership_tier === 'any'
+                              ? 'Any account'
+                              : tier.membership_tier === 'plus'
+                              ? 'Plus (KYC / merchant)'
+                              : 'VIP (paid Assistant)'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormError(null);
+                              setForm(tierToForm(tier));
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-300 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Edit2 className="w-3 h-3" /> Edit
+                          </button>
+                          {tier.id !== 'normal' && (
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() => void deleteTier(tier)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                            >
+                              {busy === `delete-${scope.id}-${tier.id}` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3 h-3" />
+                              )}
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

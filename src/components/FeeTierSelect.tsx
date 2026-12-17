@@ -59,6 +59,8 @@ interface FeeTierSelectProps {
   feeUsd?: number | null;
   symbol?: string;
   quoteReason?: string | null;
+  /** Human label for the active fee structure, e.g. "External withdrawal commission". */
+  scopeLabel?: string;
   disabled?: boolean;
 }
 
@@ -76,6 +78,7 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
   feeUsd,
   symbol,
   quoteReason,
+  scopeLabel,
   disabled,
 }) => {
   const [open, setOpen] = useState(false);
@@ -94,9 +97,16 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
 
   return (
     <div className="space-y-1.5" ref={wrapRef}>
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-slate-300 block">Fee type</label>
-        <span className="text-[10px] text-slate-500 capitalize">{membership} member</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <label className="text-xs font-medium text-slate-300 block shrink-0">Fee type</label>
+          {scopeLabel && (
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[9px] font-semibold text-amber-300 truncate">
+              {scopeLabel}
+            </span>
+          )}
+        </div>
+        <span className="text-[10px] text-slate-500 capitalize shrink-0">{membership} member</span>
       </div>
 
       <div className="relative">
@@ -173,7 +183,7 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
                     <span className="block text-[10px] text-slate-500 mt-0.5">
                       {tier.speed_label}
                       {tier.eta_label ? ` · ${tier.eta_label}` : ''}
-                      {tier.min_fee_usd > 0 ? ` · min $${tier.min_fee_usd}` : ''}
+                      {tier.min_fee_usd > 0 ? ` · min ${formatUsdFee(tier.min_fee_usd)}` : ''}
                     </span>
                   </span>
                 </button>

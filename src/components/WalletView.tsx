@@ -340,6 +340,15 @@ function isValidChainAddress(address: string, network: BlockchainNetwork): boole
   return value.length >= 20;
 }
 
+function looksLikeWalletAddress(address: string): boolean {
+  const value = address.trim();
+  return (
+    EVM_ADDRESS_RE.test(value) ||
+    TRON_ADDRESS_RE.test(value) ||
+    SOLANA_ADDRESS_RE.test(value)
+  );
+}
+
 const LEDGER_FILTERS = [
   'all',
   'deposit',
@@ -576,9 +585,16 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [selectedActivity, setSelectedActivity] = useState<ActivityRow | null>(null);
 
   // Fee types (Normal / Express / VIP) — default Normal, user switches via dropdown.
-  const [feeTiers, setFeeTiers] = useState<FeeTier[]>([]);
+  // Two DB-backed structures: internal (Dcoine user -> Dcoine user) and external
+  // (wallet / DEX / CEX withdrawal).
+  const [internalFeeTiers, setInternalFeeTiers] = useState<FeeTier[]>([]);
+  const [externalFeeTiers, setExternalFeeTiers] = useState<FeeTier[]>([]);
   const [feeMembership, setFeeMembership] = useState<string>('standard');
   const [sendFeeTier, setSendFeeTier] = useState('normal');
+  const [sendRecipientScope, setSendRecipientScope] = useState<'internal' | 'external'>(
+    'internal'
+  );
+  const [sendRecipientMatched, setSendRecipientMatched] = useState<boolean | null>(null);
   const [sendFeeQuote, setSendFeeQuote] = useState<{
     amount: number | null;
     usd: number | null;
@@ -601,13 +617,63 @@ export const WalletView: React.FC<WalletViewProps> = ({
   useEffect(() => {
     void refreshLedger();
     void (async () => {
-      const tiers = await FeeService.getTiers();
-      if (tiers) {
-        setFeeTiers(tiers.tiers || []);
-        setFeeMembership(tiers.membership_tier || 'standard');
-      }
+      const [internal, external] = await Promise.all([
+        FeeService.getTiers('internal'),
+        FeeService.getTiers('external'),
+      ]);
+      const membership = internal?.membership_tier || external?.membership_tier;
+      if (membership) setFeeMembership(membership);
+      if (internal) setInternalFeeTiers(internal.tiers || []);
+      if (external) setExternalFeeTiers(external.tiers || []);
     })();
   }, [refreshLedger]);
+
+  // Recipient-aware fee scope: Dcoine accounts use internal tiers, wallet
+  // addresses / external withdrawals use the external commission tiers.
+  const sendFeeTiers = sendRecipientScope === 'external' ? externalFeeTiers : internalFeeTiers;
+  const withdrawFeeTiers = externalFeeTiers;
+  const sendNetwork = allNetworks.find((n) => n.id === sendChain) || allNetworks[0];
+
+  useEffect(() => {
+    if (!showSendModal) return;
+    const value = sendRecipient.trim();
+    if (!value) {
+      setSendRecipientScope('internal');
+      setSendRecipientMatched(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const resolved = await FeeService.resolveRecipient(value);
+        if (cancelled) return;
+        if (resolved?.scope === 'external') {
+          setSendRecipientScope('external');
+          setSendRecipientMatched(true);
+        } else if (resolved?.scope === 'internal') {
+          setSendRecipientScope('internal');
+          setSendRecipientMatched(true);
+        } else {
+          const looksExternal =
+            /^0x[a-fA-F0-9]{40}$/.test(value) ||
+            /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value) ||
+            /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+          setSendRecipientScope(looksExternal ? 'external' : 'internal');
+          setSendRecipientMatched(resolved ? false : null);
+        }
+      })();
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showSendModal, sendRecipient]);
+
+  useEffect(() => {
+    setSendFeeTier('normal');
+    setSendFeeQuote({ amount: null, usd: null, reason: null });
+    setSendError(null);
+  }, [sendRecipientScope]);
 
   // The real on-chain balance is the primary balance whenever it is available;
   // the platform ledger is only a fallback until the first scan completes.
@@ -791,7 +857,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     let cancelled = false;
     void (async () => {
-      const quote = await FeeService.quote('send', tokenId, amount, sendFeeTier);
+      const quote = await FeeService.quote(
+        'send',
+        tokenId,
+        amount,
+        sendFeeTier,
+        sendRecipientScope
+      );
       if (cancelled) return;
       setSendFeeQuote({
         amount: quote?.fee_amount ?? null,
@@ -805,7 +877,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [showSendModal, sendToken?.id, sendAmount, sendFeeTier]);
+  }, [showSendModal, sendToken?.id, sendAmount, sendFeeTier, sendRecipientScope]);
 
   useEffect(() => {
     const tokenId = withdrawToken?.id;
@@ -816,7 +888,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     let cancelled = false;
     void (async () => {
-      const quote = await FeeService.quote('withdraw', tokenId, amount, withdrawFeeTier);
+      const quote = await FeeService.quote('withdraw', tokenId, amount, withdrawFeeTier, 'external');
       if (cancelled) return;
       setWithdrawFeeQuote({
         amount: quote?.fee_amount ?? null,
@@ -839,6 +911,10 @@ export const WalletView: React.FC<WalletViewProps> = ({
     setSendChain(first?.network || 'bsc');
     setSendTokenId(first?.id || 'usdt-bsc');
     setSendRecipient('');
+    setSendRecipientScope('internal');
+    setSendRecipientMatched(null);
+    setSendFeeTier('normal');
+    setSendFeeQuote({ amount: null, usd: null, reason: null });
     setSendAmount('');
     setSendNote('');
     setSendError(null);
@@ -1429,7 +1505,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
         'withdraw',
         token.id,
         withdrawAvailable,
-        withdrawFeeTier
+        withdrawFeeTier,
+        'external'
       );
       if (!quote) {
         setWithdrawError('Could not calculate the withdrawal fee right now. Please try again.');
@@ -1442,7 +1519,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       const fee = Number(quote.fee_amount ?? 0) || 0;
       const maxAmount = Math.floor(Math.max(0, withdrawAvailable - fee) * 1e8) / 1e8;
       setWithdrawFeeQuote({ amount: fee, usd: quote.fee_usd ?? null, reason: null });
-      const feeLabel = feeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+      const feeLabel = withdrawFeeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
       if (maxAmount <= 0) {
         setWithdrawAmount('');
         setWithdrawError(
@@ -1499,7 +1576,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     let feeUsd = withdrawFeeQuote.usd;
     let quoteReason = withdrawFeeQuote.reason;
     if (feeAmount === null && !quoteReason) {
-      const quote = await FeeService.quote('withdraw', token.id, amountNum, withdrawFeeTier);
+      const quote = await FeeService.quote('withdraw', token.id, amountNum, withdrawFeeTier, 'external');
       if (!quote) {
         setWithdrawError('Could not calculate the withdrawal fee. Please try again.');
         return;
@@ -1521,7 +1598,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const required = Number((amountNum + feeAmountNum).toFixed(8));
     if (required > token.balance + 1e-9) {
       const feeLabel =
-        feeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+        withdrawFeeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
       const feeDetail =
         feeAmountNum > 0
           ? ` + ${feeAmountNum.toLocaleString('en-US', {
@@ -1979,25 +2056,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  // 5b. Send: transfer balance to another Dcoine account (username/email/code/id).
+  // 5b. Send: internal Dcoine transfer, or external withdrawal when the
+  // recipient is a wallet address. Fee structure follows recipient type.
   const handleSendMax = async () => {
     if (!sendToken || isSending) return;
     setSendError(null);
     setIsPreparingSendMax(true);
     try {
-      const quote = await FeeService.quote('send', sendToken.id, sendAvailable, sendFeeTier);
+      const scope = sendRecipientScope;
+      const quote = await FeeService.quote(
+        'send',
+        sendToken.id,
+        sendAvailable,
+        sendFeeTier,
+        scope
+      );
       if (!quote) {
-        setSendError('Could not calculate the send fee right now. Please try again.');
+        setSendError('Could not calculate the transfer fee right now. Please try again.');
         return;
       }
       if (quote.available === false) {
-        setSendError(quote.reason || 'That fee type is not available for this send.');
+        setSendError(quote.reason || 'That fee type is not available for this transfer.');
         return;
       }
       const fee = Number(quote.fee_amount ?? 0) || 0;
       const maxAmount = Math.floor(Math.max(0, sendAvailable - fee) * 1e8) / 1e8;
       setSendFeeQuote({ amount: fee, usd: quote.fee_usd ?? null, reason: null });
-      const feeLabel = feeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
+      const feeLabel = sendFeeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
       if (maxAmount <= 0) {
         setSendAmount('');
         setSendError(
@@ -2010,9 +2095,17 @@ export const WalletView: React.FC<WalletViewProps> = ({
         return;
       }
       setSendAmount(String(maxAmount));
-      if (belowMinimumUsd(sendToken, maxAmount, MIN_SEND_USD)) {
+      if (
+        belowMinimumUsd(
+          sendToken,
+          maxAmount,
+          scope === 'external' ? MIN_TRANSFER_USD : MIN_SEND_USD
+        )
+      ) {
         setSendError(
-          `After the ${feeLabel} fee, the maximum sendable amount is below the minimum send. Choose another fee type or deposit more.`
+          scope === 'external'
+            ? `After the ${feeLabel} fee, the maximum external withdrawal is below the minimum withdrawal (5 USDT equivalent). Choose another fee type or deposit more.`
+            : `After the ${feeLabel} fee, the maximum sendable amount is below the minimum send. Choose another fee type or deposit more.`
         );
       }
     } finally {
@@ -2033,33 +2126,55 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const recipient = sendRecipient.trim();
     const amountNum = parseFloat(sendAmount);
     if (!recipient) {
-      setSendError('Enter the recipient username, email, referral code or account ID.');
-      return;
-    }
-    if (/^0x[a-fA-F0-9]{40}$/.test(recipient)) {
       setSendError(
-        'That is a wallet address. Internal Dcoine sends use a Dcoine username, email, referral code or account ID. Use Withdraw for on-chain wallet addresses.'
+        'Enter the recipient username, email, referral code, account ID or external wallet address.'
       );
       return;
     }
-    if (recipient.toLowerCase() === (StorageService.getUser()?.email || '').toLowerCase()) {
+    const external =
+      sendRecipientScope === 'external' ||
+      (sendRecipientMatched !== true && looksLikeWalletAddress(recipient));
+    const minUsd = external ? MIN_TRANSFER_USD : MIN_SEND_USD;
+
+    if (external) {
+      if (!isValidChainAddress(recipient, sendNetwork)) {
+        setSendError(
+          `Enter a valid ${sendNetwork.name} (${sendNetwork.symbol}) wallet address for this external withdrawal.`
+        );
+        return;
+      }
+    } else if (
+      recipient.toLowerCase() === (StorageService.getUser()?.email || '').toLowerCase()
+    ) {
       setSendError('You cannot send funds to your own account.');
       return;
     }
+
     if (isNaN(amountNum) || amountNum <= 0) {
       setSendError('Enter a valid amount.');
       return;
     }
-    if (belowMinimumUsd(sendToken, amountNum, MIN_SEND_USD)) {
-      setSendError(minimumMessage('send', sendToken, MIN_SEND_USD));
+    if (belowMinimumUsd(sendToken, amountNum, minUsd)) {
+      setSendError(
+        external
+          ? minimumMessage('withdrawal', sendToken, MIN_TRANSFER_USD)
+          : minimumMessage('send', sendToken, MIN_SEND_USD)
+      );
       return;
     }
 
+    const scope = external ? 'external' : 'internal';
     let feeAmount = sendFeeQuote.amount;
     let feeUsd = sendFeeQuote.usd;
     let quoteReason = sendFeeQuote.reason;
     if (feeAmount === null && !quoteReason) {
-      const quote = await FeeService.quote('send', sendToken.id, amountNum, sendFeeTier);
+      const quote = await FeeService.quote(
+        'send',
+        sendToken.id,
+        amountNum,
+        sendFeeTier,
+        scope
+      );
       if (!quote) {
         setSendError('Could not calculate the platform fee. Please try again.');
         return;
@@ -2068,7 +2183,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
       feeUsd = quote.fee_usd ?? null;
       quoteReason =
         quote.available === false
-          ? quote.reason || 'That fee type is not available for this send.'
+          ? quote.reason || 'That fee type is not available for this transfer.'
           : null;
       setSendFeeQuote({ amount: feeAmount, usd: feeUsd, reason: quoteReason });
     }
@@ -2080,7 +2195,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const feeAmountNum = Number(feeAmount ?? 0) || 0;
     const required = Number((amountNum + feeAmountNum).toFixed(8));
     if (required > sendAvailable + 1e-9) {
-      const feeLabel = feeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
+      const feeLabel = sendFeeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
       const feeDetail =
         feeAmountNum > 0
           ? ` + ${feeAmountNum.toLocaleString('en-US', {
@@ -2100,6 +2215,26 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
     if (!sendTermsChecked) {
       setSendError('Please accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
+    if (external) {
+      // Route external recipients through the withdrawal confirmation so the
+      // user signs the on-chain transaction and the external fee is debited
+      // by debit_withdrawal.
+      setWithdrawChain(sendChain);
+      setSelectedWithdrawToken(sendToken.symbol);
+      setWithdrawAddress(recipient);
+      setWithdrawAmount(String(amountNum));
+      setWithdrawMemo('');
+      setWithdrawNote(sendNote);
+      setWithdrawFeeTier(sendFeeTier);
+      setWithdrawFeeQuote({ amount: feeAmountNum, usd: feeUsd, reason: null });
+      setWithdrawAddressChecked(false);
+      setWithdrawRiskChecked(false);
+      setWithdrawTermsChecked(false);
+      setWithdrawError(null);
+      setShowSendModal(false);
+      setShowWithdrawConfirm(true);
       return;
     }
     requireWalletAuth(
@@ -3940,7 +4075,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </div>
 
               <FeeTierSelect
-                tiers={feeTiers}
+                tiers={withdrawFeeTiers}
                 membership={feeMembership}
                 value={withdrawFeeTier}
                 onChange={(next) => {
@@ -3949,6 +4084,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   setWithdrawError(null);
                 }}
                 kind="withdrawal"
+                scopeLabel="External withdrawal commission"
                 feeAmount={withdrawFeeQuote.amount}
                 feeUsd={withdrawFeeQuote.usd}
                 symbol={withdrawToken?.symbol}
@@ -4474,10 +4610,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Send className="w-4 h-4 text-teal-300" />
-                  Send to a Dcoine User
+                  {sendRecipientScope === 'external'
+                    ? 'Send to an External Wallet'
+                    : 'Send to a Dcoine User'}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Instant platform transfer — no network gas, no external address.
+                  {sendRecipientScope === 'external'
+                    ? 'External withdrawal — network gas is paid by your wallet. External commission applies.'
+                    : 'Instant platform transfer — no network gas, no external address.'}
                 </p>
               </div>
               <button
@@ -4589,11 +4729,25 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       setSendRecipient(event.target.value);
                       setSendError(null);
                     }}
-                    placeholder="Username, email, referral code or account ID"
+                    placeholder="Username, email, referral code, account ID or wallet address"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-teal-500"
                   />
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Internal send to a Dcoine account only. Wallet addresses use Withdraw instead.
+                    {!sendRecipient.trim() ? (
+                      'Dcoine account (username / email / referral code / ID) uses internal fees. A wallet address uses the external withdrawal commission.'
+                    ) : sendRecipientScope === 'external' ? (
+                      <span className="text-amber-400">
+                        External wallet detected — external withdrawal fee structure applies.
+                      </span>
+                    ) : sendRecipientMatched === true ? (
+                      <span className="text-teal-300">
+                        Dcoine account found — internal transfer fee structure applies.
+                      </span>
+                    ) : sendRecipientMatched === false ? (
+                      'No Dcoine account matches this recipient. Check it or paste a wallet address for an external withdrawal.'
+                    ) : (
+                      'Checking recipient…'
+                    )}
                   </p>
                 </div>
 
@@ -4632,12 +4786,14 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Minimum send: 0.01 USDT or equivalent value.
+                    {sendRecipientScope === 'external'
+                      ? 'Minimum external withdrawal: 5 USDT or equivalent value.'
+                      : 'Minimum send: 0.01 USDT or equivalent value.'}
                   </p>
                 </div>
 
                 <FeeTierSelect
-                  tiers={feeTiers}
+                  tiers={sendFeeTiers}
                   membership={feeMembership}
                   value={sendFeeTier}
                   onChange={(next) => {
@@ -4645,7 +4801,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     setSendFeeQuote({ amount: null, usd: null, reason: null });
                     setSendError(null);
                   }}
-                  kind="send"
+                  kind={sendRecipientScope === 'external' ? 'withdrawal' : 'send'}
+                  scopeLabel={
+                    sendRecipientScope === 'external'
+                      ? 'External withdrawal commission'
+                      : 'Internal platform transfer fees'
+                  }
                   feeAmount={sendFeeQuote.amount}
                   feeUsd={sendFeeQuote.usd}
                   symbol={sendToken?.symbol}
@@ -4679,7 +4840,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   className="w-full py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-teal-500/20 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
                 >
                   {isSending && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {isSending ? 'Sending…' : `Send ${sendToken?.symbol || 'Funds'}`}
+                  {isSending
+                    ? 'Sending…'
+                    : sendRecipientScope === 'external'
+                    ? 'Continue to Withdrawal'
+                    : `Send ${sendToken?.symbol || 'Funds'}`}
                 </button>
               </form>
             )}

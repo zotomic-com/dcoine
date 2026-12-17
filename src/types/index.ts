@@ -1296,8 +1296,11 @@ export interface WalletLedgerEntry {
 }
 
 /** Admin-managed Express / VIP / Normal fee type. */
+export type FeeScope = 'internal' | 'external';
+
 export interface FeeTier {
   id: string;
+  scope?: FeeScope;
   label: string;
   description: string;
   percent_fee: number;
@@ -1315,6 +1318,7 @@ export interface FeeTier {
 }
 
 export interface FeeTierList {
+  scope?: FeeScope;
   membership_tier: 'standard' | 'plus' | 'vip';
   tiers: FeeTier[];
 }
@@ -1323,6 +1327,7 @@ export interface FeeTierList {
 export interface FeeQuote {
   available: boolean;
   fee_tier: string;
+  scope?: FeeScope;
   label?: string;
   percent_fee?: number;
   flat_fee_usd?: number;
@@ -1491,5 +1496,15 @@ export interface PlatformEarningsSummary {
 
 export interface FeeTierOverview {
   tiers: FeeTier[];
+  scopes?: { internal: number; external: number };
   membership: { vip: number; plus: number; standard: number };
+}
+
+export interface FeeRecipientResolution {
+  matched: boolean;
+  scope: FeeScope | 'unknown';
+  kind: 'user' | 'wallet' | 'unknown';
+  recipient_id?: string;
+  username?: string;
+  address?: string;
 }

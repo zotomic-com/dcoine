@@ -1,17 +1,24 @@
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import type {
   FeeQuote,
+  FeeRecipientResolution,
+  FeeScope,
   FeeTierList,
   FeeTierOverview,
 } from '../types';
 
 /**
- * Fee types (Normal / Express / VIP).
+ * Two database-backed fee structures:
+ *   - internal: Dcoine account -> Dcoine account (current micro-percentage)
+ *   - external: third-party wallet / DEX / CEX withdrawal (previous commission)
  *
  * The selection always starts on `normal`; the user may open the dropdown and
  * pick another type. Eligibility (membership, chain) is resolved on the server
  * so the client cannot grant itself a cheaper tier.
  */
+
+const normalizeScope = (scope?: FeeScope | string | null): FeeScope =>
+  String(scope || '').toLowerCase() === 'external' ? 'external' : 'internal';
 
 const call = async <T>(fn: string, args?: Record<string, unknown>): Promise<T | null> => {
   if (!isSupabaseConfigured || !supabase) return null;
@@ -29,8 +36,8 @@ const call = async <T>(fn: string, args?: Record<string, unknown>): Promise<T | 
 };
 
 export const FeeService = {
-  async getTiers(): Promise<FeeTierList | null> {
-    return call<FeeTierList>('get_fee_tiers');
+  async getTiers(scope: FeeScope = 'internal'): Promise<FeeTierList | null> {
+    return call<FeeTierList>('get_fee_tiers', { p_scope: normalizeScope(scope) });
   },
 
   /** Server quote: fee in USD and in the source token for the given tier. */
@@ -38,15 +45,25 @@ export const FeeService = {
     kind: 'send' | 'transfer' | 'withdraw',
     tokenId: string,
     amount: number,
-    feeTier: string = 'normal'
+    feeTier: string = 'normal',
+    scope?: FeeScope
   ): Promise<FeeQuote | null> {
     if (!tokenId || !Number.isFinite(amount) || amount <= 0) return null;
+    const resolvedScope = normalizeScope(scope ?? (kind === 'send' ? 'internal' : 'external'));
     return call<FeeQuote>('quote_fee', {
       p_kind: kind,
       p_token_id: tokenId,
       p_amount: amount,
       p_fee_tier: feeTier,
+      p_scope: resolvedScope,
     });
+  },
+
+  /** Resolve whether a recipient is a Dcoine account or an external wallet. */
+  async resolveRecipient(recipient: string): Promise<FeeRecipientResolution | null> {
+    const value = recipient.trim();
+    if (!value) return null;
+    return call<FeeRecipientResolution>('resolve_fee_recipient', { p_recipient: value });
   },
 
   async adminOverview() {
@@ -59,7 +76,10 @@ export const FeeService = {
     });
   },
 
-  async adminDeleteTier(id: string) {
-    return call<{ success: boolean; error?: string }>('admin_delete_fee_tier', { p_id: id });
+  async adminDeleteTier(id: string, scope: FeeScope = 'internal') {
+    return call<{ success: boolean; error?: string }>('admin_delete_fee_tier', {
+      p_id: id,
+      p_scope: normalizeScope(scope),
+    });
   },
 };

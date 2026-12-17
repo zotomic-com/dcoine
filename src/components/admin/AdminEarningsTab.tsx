@@ -156,6 +156,7 @@ const TIER_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 interface TierFormState {
+  scope: 'internal' | 'external';
   id: string;
   label: string;
   description: string;
@@ -174,16 +175,20 @@ interface TierFormState {
   isNew: boolean;
 }
 
-const emptyTier = (sort: number): TierFormState => ({
+const emptyTier = (
+  sort: number,
+  scope: 'internal' | 'external' = 'internal'
+): TierFormState => ({
+  scope,
   id: '',
   label: '',
   description: '',
-  percent_fee: '0.000001',
+  percent_fee: scope === 'external' ? '0.5' : '0.000001',
   flat_fee_usd: '0',
-  min_fee_usd: '0',
+  min_fee_usd: scope === 'external' ? '0.10' : '0',
   max_fee_usd: '0',
   speed_label: 'Standard',
-  eta_label: 'Instant internal',
+  eta_label: scope === 'external' ? 'Standard network confirmation' : 'Instant internal',
   requires_membership: false,
   membership_tier: 'any',
   chainsText: '',
@@ -194,6 +199,7 @@ const emptyTier = (sort: number): TierFormState => ({
 });
 
 const tierToForm = (tier: FeeTier): TierFormState => ({
+  scope: tier.scope === 'external' ? 'external' : 'internal',
   id: tier.id,
   label: tier.label,
   description: tier.description || '',
@@ -346,6 +352,7 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
     setTierBusy('save');
     try {
       const payload = {
+        scope: tierForm.scope,
         id: tierForm.id.trim().toLowerCase(),
         label: tierForm.label.trim(),
         description: tierForm.description.trim(),
@@ -385,10 +392,11 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
   };
 
   const deleteTier = async (tier: FeeTier) => {
-    if (!window.confirm(`Delete fee type "${tier.label}"?`)) return;
-    setTierBusy(`delete-${tier.id}`);
+    const scope = tier.scope === 'external' ? 'external' : 'internal';
+    if (!window.confirm(`Delete ${scope} fee type "${tier.label}"?`)) return;
+    setTierBusy(`delete-${scope}-${tier.id}`);
     try {
-      const result = await FeeService.adminDeleteTier(tier.id);
+      const result = await FeeService.adminDeleteTier(tier.id, scope);
       if (!result || result.success === false) {
         showNotice('err', result?.error || 'Could not delete that fee type.');
         return;
@@ -819,8 +827,9 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
                 Fee types ({tiers.length})
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Users always start on Normal and can open the dropdown to pick Express or VIP when
-                their membership and the selected chain allow it. Empty chain list = all chains.
+                Internal = Dcoine user to Dcoine user (current micro-percentage fees). External =
+                wallet address, DEX or CEX withdrawal (previous commission structure). Users start on
+                Normal and can pick Express or VIP when eligible. Empty chain list = all chains.
               </p>
             </div>
             <button
@@ -839,7 +848,9 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
             <div className="p-4 rounded-3xl bg-slate-900 border border-amber-500/30 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-bold text-white">
-                  {tierForm.isNew ? 'New fee type' : `Edit fee type: ${tierForm.id}`}
+                  {tierForm.isNew
+                    ? `New ${tierForm.scope} fee type`
+                    : `Edit ${tierForm.scope} fee type: ${tierForm.id}`}
                 </h4>
                 <button
                   type="button"
@@ -852,6 +863,26 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className={labelClass}>Fee structure</label>
+                  <select
+                    className={fieldClass}
+                    value={tierForm.scope}
+                    disabled={!tierForm.isNew}
+                    onChange={(e) => {
+                      const nextScope = e.target.value as 'internal' | 'external';
+                      setTierForm({
+                        ...emptyTier(Number(tierForm.sort_order) || 0, nextScope),
+                        id: tierForm.id,
+                        label: tierForm.label,
+                        description: tierForm.description,
+                      });
+                    }}
+                  >
+                    <option value="internal">Internal (Dcoine user → user)</option>
+                    <option value="external">External (wallet / DEX / CEX)</option>
+                  </select>
+                </div>
                 <div>
                   <label className={labelClass}>Id (normal, express, vip…)</label>
                   <input
@@ -1066,7 +1097,7 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
                 const Icon = TIER_ICON[tier.id] || Receipt;
                 return (
                   <div
-                    key={tier.id}
+                    key={`${tier.scope || 'internal'}-${tier.id}`}
                     className={`p-4 rounded-3xl bg-slate-900 border space-y-3 ${
                       tier.is_active
                         ? 'border-slate-800'
@@ -1082,6 +1113,9 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <h4 className="text-sm font-bold text-white truncate">{tier.label}</h4>
                             <span className="text-[10px] font-mono text-slate-400">{tier.id}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[9px] font-bold uppercase text-amber-300">
+                              {tier.scope === 'external' ? 'external' : 'internal'}
+                            </span>
                           </div>
                           <span className="block text-[10px] text-slate-400">
                             {tier.speed_label}
@@ -1172,7 +1206,8 @@ export const AdminEarningsTab: React.FC<AdminEarningsTabProps> = ({
                           onClick={() => void deleteTier(tier)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
                         >
-                          {tierBusy === `delete-${tier.id}` ? (
+                          {tierBusy ===
+                          `delete-${tier.scope === 'external' ? 'external' : 'internal'}-${tier.id}` ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
                             <Trash2 className="w-3 h-3" />
