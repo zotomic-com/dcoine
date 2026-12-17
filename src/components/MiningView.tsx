@@ -774,34 +774,32 @@ export const MiningView: React.FC<MiningViewProps> = ({
       {/* Main Mining Reactor Card */}
       <div className="rounded-3xl bg-slate-900/90 border border-slate-800 p-6 shadow-xl relative overflow-hidden">
         <div className="flex flex-col items-center text-center">
-          {/* Mining Assistant status badge (server-verified subscription state) */}
+          {/* Mining Assistant shortcut: icon only, green = active, gray = inactive.
+              Clicking opens the assistant page to manage or buy the assistant. */}
           {user && (
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold ${
+            <button
+              type="button"
+              onClick={() => onOpenAssistant?.()}
+              aria-label={
+                assistantActive
+                  ? 'Mining Assistant active — open assistant'
+                  : 'Mining Assistant inactive — get assistant'
+              }
+              title={
+                assistantActive
+                  ? 'Mining Assistant Active — manage assistant'
+                  : 'Mining Assistant Inactive — get assistant'
+              }
+              className="group absolute top-4 left-4 z-10 inline-flex items-center justify-center p-1.5 rounded-xl transition hover:bg-slate-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+            >
+              <Bot
+                className={`w-6 h-6 transition-colors ${
                   assistantActive
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                    ? 'text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.45)]'
+                    : 'text-slate-500 group-hover:text-slate-300'
                 }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    assistantActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-                  }`}
-                />
-                Mining Assistant {assistantActive ? 'Active' : 'Inactive'}
-              </span>
-              {!assistantActive && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAssistant?.()}
-                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[11px] font-bold hover:bg-purple-500/25 transition cursor-pointer"
-                >
-                  <Crown className="w-3 h-3" />
-                  Activate
-                </button>
-              )}
-            </div>
+              />
+            </button>
           )}
 
           {/* Animated Reactor Core with Progress Ring */}
