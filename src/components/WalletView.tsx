@@ -529,6 +529,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [withdrawMemo, setWithdrawMemo] = useState('');
   const [withdrawNote, setWithdrawNote] = useState('');
   const [isSubmittingWithdraw, setIsSubmittingWithdraw] = useState(false);
+  const [isPreparingWithdrawMax, setIsPreparingWithdrawMax] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [withdrawAddressChecked, setWithdrawAddressChecked] = useState(false);
@@ -543,6 +544,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [sendNote, setSendNote] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [isPreparingSendMax, setIsPreparingSendMax] = useState(false);
   const [sendTermsChecked, setSendTermsChecked] = useState(false);
   const [sendSuccess, setSendSuccess] = useState<{
     recipient: string;
@@ -1417,7 +1419,53 @@ export const WalletView: React.FC<WalletViewProps> = ({
   };
 
   // 3. Withdrawals: validate, explicit review, then sign in the user's wallet.
-  const handleWithdrawSubmit = (e: React.FormEvent) => {
+  const handleWithdrawMax = async () => {
+    const token = withdrawToken;
+    if (!token || isSubmittingWithdraw) return;
+    setWithdrawError(null);
+    setIsPreparingWithdrawMax(true);
+    try {
+      const quote = await FeeService.quote(
+        'withdraw',
+        token.id,
+        withdrawAvailable,
+        withdrawFeeTier
+      );
+      if (!quote) {
+        setWithdrawError('Could not calculate the withdrawal fee right now. Please try again.');
+        return;
+      }
+      if (quote.available === false) {
+        setWithdrawError(quote.reason || 'That fee type is not available for this withdrawal.');
+        return;
+      }
+      const fee = Number(quote.fee_amount ?? 0) || 0;
+      const maxAmount = Math.floor(Math.max(0, withdrawAvailable - fee) * 1e8) / 1e8;
+      setWithdrawFeeQuote({ amount: fee, usd: quote.fee_usd ?? null, reason: null });
+      const feeLabel = feeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+      if (maxAmount <= 0) {
+        setWithdrawAmount('');
+        setWithdrawError(
+          `Available ${token.symbol} balance (${withdrawAvailable.toLocaleString('en-US', {
+            maximumFractionDigits: 8,
+          })}) can't cover the ${feeLabel} fee (${fee.toLocaleString('en-US', {
+            maximumFractionDigits: 8,
+          })} ${token.symbol}). Choose another fee type or deposit more.`
+        );
+        return;
+      }
+      setWithdrawAmount(String(maxAmount));
+      if (belowMinimumUsd(token, maxAmount, MIN_TRANSFER_USD)) {
+        setWithdrawError(
+          `After the ${feeLabel} fee, the maximum transferable amount is below the minimum withdrawal. Choose another fee type or deposit more.`
+        );
+      }
+    } finally {
+      setIsPreparingWithdrawMax(false);
+    }
+  };
+
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setWithdrawError(null);
     const token = withdrawToken;
@@ -1447,12 +1495,48 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
-    if (amountNum + (withdrawFeeQuote.amount ?? 0) > token.balance) {
-      setWithdrawError(`Insufficient ${token.symbol} balance (amount + platform fee).`);
+    let feeAmount = withdrawFeeQuote.amount;
+    let feeUsd = withdrawFeeQuote.usd;
+    let quoteReason = withdrawFeeQuote.reason;
+    if (feeAmount === null && !quoteReason) {
+      const quote = await FeeService.quote('withdraw', token.id, amountNum, withdrawFeeTier);
+      if (!quote) {
+        setWithdrawError('Could not calculate the withdrawal fee. Please try again.');
+        return;
+      }
+      feeAmount = quote.fee_amount ?? 0;
+      feeUsd = quote.fee_usd ?? null;
+      quoteReason =
+        quote.available === false
+          ? quote.reason || 'That fee type is not available for this withdrawal.'
+          : null;
+      setWithdrawFeeQuote({ amount: feeAmount, usd: feeUsd, reason: quoteReason });
+    }
+    if (quoteReason) {
+      setWithdrawError(quoteReason);
       return;
     }
-    if (withdrawFeeQuote.reason) {
-      setWithdrawError(withdrawFeeQuote.reason);
+
+    const feeAmountNum = Number(feeAmount ?? 0) || 0;
+    const required = Number((amountNum + feeAmountNum).toFixed(8));
+    if (required > token.balance + 1e-9) {
+      const feeLabel =
+        feeTiers.find((tier) => tier.id === withdrawFeeTier)?.label || withdrawFeeTier;
+      const feeDetail =
+        feeAmountNum > 0
+          ? ` + ${feeAmountNum.toLocaleString('en-US', {
+              maximumFractionDigits: 8,
+            })} ${token.symbol} platform fee (${feeLabel})`
+          : '';
+      setWithdrawError(
+        `Insufficient ${token.symbol} balance: ${required.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })} ${token.symbol} required (${amountNum.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })}${feeDetail}), but only ${token.balance.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })} ${token.symbol} is available in this wallet.`
+      );
       return;
     }
 
@@ -1895,8 +1979,48 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  // 5b. Send: transfer balance to another Dcoine account (username/email/code).
-  const handleSendSubmit = (e: React.FormEvent) => {
+  // 5b. Send: transfer balance to another Dcoine account (username/email/code/id).
+  const handleSendMax = async () => {
+    if (!sendToken || isSending) return;
+    setSendError(null);
+    setIsPreparingSendMax(true);
+    try {
+      const quote = await FeeService.quote('send', sendToken.id, sendAvailable, sendFeeTier);
+      if (!quote) {
+        setSendError('Could not calculate the send fee right now. Please try again.');
+        return;
+      }
+      if (quote.available === false) {
+        setSendError(quote.reason || 'That fee type is not available for this send.');
+        return;
+      }
+      const fee = Number(quote.fee_amount ?? 0) || 0;
+      const maxAmount = Math.floor(Math.max(0, sendAvailable - fee) * 1e8) / 1e8;
+      setSendFeeQuote({ amount: fee, usd: quote.fee_usd ?? null, reason: null });
+      const feeLabel = feeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
+      if (maxAmount <= 0) {
+        setSendAmount('');
+        setSendError(
+          `Available ${sendToken.symbol} balance (${sendAvailable.toLocaleString('en-US', {
+            maximumFractionDigits: 8,
+          })}) can't cover the ${feeLabel} fee (${fee.toLocaleString('en-US', {
+            maximumFractionDigits: 8,
+          })} ${sendToken.symbol}). Choose another fee type or deposit more.`
+        );
+        return;
+      }
+      setSendAmount(String(maxAmount));
+      if (belowMinimumUsd(sendToken, maxAmount, MIN_SEND_USD)) {
+        setSendError(
+          `After the ${feeLabel} fee, the maximum sendable amount is below the minimum send. Choose another fee type or deposit more.`
+        );
+      }
+    } finally {
+      setIsPreparingSendMax(false);
+    }
+  };
+
+  const handleSendSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSendError(null);
     if (!sendToken) return;
@@ -1909,7 +2033,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
     const recipient = sendRecipient.trim();
     const amountNum = parseFloat(sendAmount);
     if (!recipient) {
-      setSendError('Enter the recipient username, email or referral code.');
+      setSendError('Enter the recipient username, email, referral code or account ID.');
+      return;
+    }
+    if (/^0x[a-fA-F0-9]{40}$/.test(recipient)) {
+      setSendError(
+        'That is a wallet address. Internal Dcoine sends use a Dcoine username, email, referral code or account ID. Use Withdraw for on-chain wallet addresses.'
+      );
       return;
     }
     if (recipient.toLowerCase() === (StorageService.getUser()?.email || '').toLowerCase()) {
@@ -1924,12 +2054,48 @@ export const WalletView: React.FC<WalletViewProps> = ({
       setSendError(minimumMessage('send', sendToken, MIN_SEND_USD));
       return;
     }
-    if (amountNum + (sendFeeQuote.amount ?? 0) > sendAvailable) {
-      setSendError(`Insufficient ${sendToken.symbol} balance (amount + network fee).`);
+
+    let feeAmount = sendFeeQuote.amount;
+    let feeUsd = sendFeeQuote.usd;
+    let quoteReason = sendFeeQuote.reason;
+    if (feeAmount === null && !quoteReason) {
+      const quote = await FeeService.quote('send', sendToken.id, amountNum, sendFeeTier);
+      if (!quote) {
+        setSendError('Could not calculate the platform fee. Please try again.');
+        return;
+      }
+      feeAmount = quote.fee_amount ?? 0;
+      feeUsd = quote.fee_usd ?? null;
+      quoteReason =
+        quote.available === false
+          ? quote.reason || 'That fee type is not available for this send.'
+          : null;
+      setSendFeeQuote({ amount: feeAmount, usd: feeUsd, reason: quoteReason });
+    }
+    if (quoteReason) {
+      setSendError(quoteReason);
       return;
     }
-    if (sendFeeQuote.reason) {
-      setSendError(sendFeeQuote.reason);
+
+    const feeAmountNum = Number(feeAmount ?? 0) || 0;
+    const required = Number((amountNum + feeAmountNum).toFixed(8));
+    if (required > sendAvailable + 1e-9) {
+      const feeLabel = feeTiers.find((tier) => tier.id === sendFeeTier)?.label || sendFeeTier;
+      const feeDetail =
+        feeAmountNum > 0
+          ? ` + ${feeAmountNum.toLocaleString('en-US', {
+              maximumFractionDigits: 8,
+            })} ${sendToken.symbol} platform fee (${feeLabel})`
+          : '';
+      setSendError(
+        `Insufficient ${sendToken.symbol} balance: ${required.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })} ${sendToken.symbol} required (${amountNum.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })}${feeDetail}), but only ${sendAvailable.toLocaleString('en-US', {
+          maximumFractionDigits: 8,
+        })} ${sendToken.symbol} is available.`
+      );
       return;
     }
     if (!sendTermsChecked) {
@@ -3732,10 +3898,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   <span className="font-medium text-slate-300">Amount ({withdrawToken?.symbol}) *</span>
                   <button
                     type="button"
-                    onClick={() => setWithdrawAmount(withdrawAvailable.toString())}
-                    className="text-amber-400 hover:underline font-semibold"
+                    onClick={() => void handleWithdrawMax()}
+                    disabled={isSubmittingWithdraw || isPreparingWithdrawMax}
+                    className="text-amber-400 hover:underline font-semibold disabled:opacity-50"
                   >
-                    Max Transferable
+                    {isPreparingWithdrawMax ? 'Calculating…' : 'Max Transferable'}
                   </button>
                 </div>
                 {withdrawSymbol === 'DCOIN' && (
@@ -3776,7 +3943,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 tiers={feeTiers}
                 membership={feeMembership}
                 value={withdrawFeeTier}
-                onChange={setWithdrawFeeTier}
+                onChange={(next) => {
+                  setWithdrawFeeTier(next);
+                  setWithdrawFeeQuote({ amount: null, usd: null, reason: null });
+                  setWithdrawError(null);
+                }}
                 kind="withdrawal"
                 feeAmount={withdrawFeeQuote.amount}
                 feeUsd={withdrawFeeQuote.usd}
@@ -4386,6 +4557,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       value={sendToken?.id || ''}
                       onChange={(next) => {
                         setSendTokenId(next);
+                        setSendFeeQuote({ amount: null, usd: null, reason: null });
                         setSendError(null);
                       }}
                       options={sendChainTokens.map((t) => ({
@@ -4417,11 +4589,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                       setSendRecipient(event.target.value);
                       setSendError(null);
                     }}
-                    placeholder="Username, email or referral code"
+                    placeholder="Username, email, referral code or account ID"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-teal-500"
                   />
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Recipient must already have a Dcoine account.
+                    Internal send to a Dcoine account only. Wallet addresses use Withdraw instead.
                   </p>
                 </div>
 
@@ -4452,10 +4624,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => setSendAmount(String(sendAvailable))}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-teal-300 hover:text-teal-200"
+                      onClick={() => void handleSendMax()}
+                      disabled={isSending || isPreparingSendMax}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-teal-300 hover:text-teal-200 disabled:opacity-50"
                     >
-                      MAX
+                      {isPreparingSendMax ? '…' : 'MAX'}
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1">
@@ -4469,6 +4642,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                   value={sendFeeTier}
                   onChange={(next) => {
                     setSendFeeTier(next);
+                    setSendFeeQuote({ amount: null, usd: null, reason: null });
                     setSendError(null);
                   }}
                   kind="send"

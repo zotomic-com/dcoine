@@ -21,6 +21,7 @@ import {
 import { AdminCustomSetting, FullSiteSettings, TokenItem } from '../../types';
 import { StorageService } from '../../services/storage';
 import { TokenListingSettings } from './TokenListingSettings';
+import { AdminFeePolicyPanel } from './AdminFeePolicyPanel';
 
 type CustomSettingRow = AdminCustomSetting;
 
@@ -473,6 +474,9 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({ tokens, onUp
 
       {/* Token Listings & Platform Swap Pricing */}
       <TokenListingSettings tokens={tokens || StorageService.getTokens()} onUpdateTokens={onUpdateTokens} />
+
+      {/* Transfer & withdrawal fee policy (Normal / Express / VIP) */}
+      <AdminFeePolicyPanel />
 
       {/* Custom Settings — Add / Edit / Delete */}
       <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">

@@ -4,6 +4,28 @@ import type { FeeTier } from '../types';
 
 const RANK: Record<string, number> = { standard: 1, plus: 2, vip: 3 };
 
+const isFreeTier = (tier: FeeTier) =>
+  Number(tier.percent_fee) === 0 &&
+  Number(tier.flat_fee_usd) === 0 &&
+  Number(tier.min_fee_usd) === 0;
+
+const tierRateLabel = (tier: FeeTier) => {
+  if (isFreeTier(tier)) return 'Free';
+  const percent = Number(tier.percent_fee) || 0;
+  const flat = Number(tier.flat_fee_usd) || 0;
+  if (percent > 0 && flat > 0) return `${percent}% + $${flat}`;
+  if (percent > 0) return `${percent}%`;
+  return `$${flat}`;
+};
+
+const formatUsdFee = (value: number) => {
+  if (!Number.isFinite(value) || value === 0) return '$0';
+  if (value < 0.000001) {
+    return `$${value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '')}`;
+  }
+  return `$${value.toLocaleString('en-US', { maximumFractionDigits: 8 })}`;
+};
+
 const tierIcon = (id: string) => {
   if (id === 'express') return Zap;
   if (id === 'vip') return Sparkles;
@@ -69,7 +91,6 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
   }, [open]);
 
   const active = tiers.find((t) => t.id === value) || tiers[0];
-  const hasFee = feeAmount !== null && feeAmount !== undefined && Number(feeAmount) > 0;
 
   return (
     <div className="space-y-1.5" ref={wrapRef}>
@@ -96,7 +117,7 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
                 {active?.label || 'Normal'}
                 {active ? (
                   <span className="ml-1.5 font-mono text-[10px] text-amber-300">
-                    {active.percent_fee}%
+                    {tierRateLabel(active)}
                   </span>
                 ) : null}
               </span>
@@ -142,7 +163,7 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="text-xs font-bold text-white">{tier.label}</span>
-                      <span className="font-mono text-[10px] text-amber-300">{tier.percent_fee}%</span>
+                      <span className="font-mono text-[10px] text-amber-300">{tierRateLabel(tier)}</span>
                       {!available && <Lock className="w-3 h-3 text-slate-400" />}
                       {selected && <Check className="w-3 h-3 text-emerald-400" />}
                     </span>
@@ -165,13 +186,13 @@ export const FeeTierSelect: React.FC<FeeTierSelectProps> = ({
       <p className="text-[10px] text-slate-500 leading-snug">
         {quoteReason
           ? quoteReason
-          : hasFee
-          ? `Fee ${Number(feeAmount).toLocaleString('en-US', {
+          : feeAmount === null || feeAmount === undefined
+          ? `Calculating the platform fee for this ${kind}…`
+          : Number(feeAmount) <= 0
+          ? `No platform fee for this ${kind}.`
+          : `Platform fee ${Number(feeAmount).toLocaleString('en-US', {
               maximumFractionDigits: 8,
-            })} ${symbol || ''} ≈ $${Number(feeUsd || 0).toLocaleString('en-US', {
-              maximumFractionDigits: 6,
-            })} for this ${kind}.`
-          : `No extra fee is quoted for this ${kind} yet.`}
+            })} ${symbol || ''} ≈ ${formatUsdFee(Number(feeUsd || 0))} for this ${kind}.`}
       </p>
     </div>
   );
