@@ -358,16 +358,30 @@ export const MiningView: React.FC<MiningViewProps> = ({
       return;
     }
 
-    const status = boostStatus ?? (await AdGateService.getStatus('boost_mining', user.id));
-    if (status.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
+    if (boostStatus?.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
       setBoostNotice('Bonus already claimed for this 24h window.');
+      return;
+    }
+
+    if (!AdBridge.hasRewarded()) {
+      setBoostNotice('No ad available right now. You can try again later.');
       return;
     }
 
     setBoostBusy(true);
     setBoostNotice(null);
+    // Call the rewarded bridge synchronously inside the click gesture so
+    // popup-based bridges (e.g. Monetag Direct link) open before the async
+    // Supabase gates below.
+    const adPromise = AdBridge.showRewarded();
     let eventId: string | undefined;
     try {
+      const status = boostStatus ?? (await AdGateService.getStatus('boost_mining', user.id));
+      if (status.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
+        setBoostNotice('Bonus already claimed for this 24h window.');
+        return;
+      }
+
       const begun = await AdGateService.begin('boost_mining', user.id);
       if (begun.status !== 'ok' || !begun.eventId) {
         setBoostNotice(
@@ -386,7 +400,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
       }
       eventId = begun.eventId;
 
-      const outcome = await AdBridge.showRewarded();
+      const outcome = await adPromise;
       if (outcome !== 'rewarded') {
         await AdGateService.cancel(eventId, user.id);
         setBoostNotice(
