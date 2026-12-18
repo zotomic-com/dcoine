@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { StorageService } from '../services/storage';
+import { invalidateAdListeners } from '../services/adClickGate';
 
 /**
  * Injects the admin-managed global ad code (e.g. Monetag multitag / in-page push)
@@ -44,46 +45,54 @@ const injectHtml = (html: string, target: HTMLElement): HTMLElement[] => {
   return injected;
 };
 
+// Module-level state keeps the global tags injected exactly once even if the
+// component unmounts/remounts (for example when the device lock screen shows).
+// Ad networks keep their window listeners after their <script> tag is removed,
+// so re-injecting the same tag would stack duplicate popunders per click.
+let activeSignature: string | null = null;
+let activeHeadNodes: HTMLElement[] = [];
+let activeBodyNodes: HTMLElement[] = [];
+
+const clearActiveInjection = () => {
+  const hadNodes = activeHeadNodes.length > 0 || activeBodyNodes.length > 0;
+  activeHeadNodes.forEach((node) => node.remove());
+  activeBodyNodes.forEach((node) => node.remove());
+  activeHeadNodes = [];
+  activeBodyNodes = [];
+  if (hadNodes) {
+    // Retire click listeners registered by the previous ad code.
+    invalidateAdListeners();
+  }
+};
+
+const adConfigSignature = (config: ReturnType<typeof StorageService.getAdsConfig>): string =>
+  config.isPublished
+    ? JSON.stringify([
+        config.rewardedCode || '',
+        config.interstitialCode || '',
+        config.headCode || '',
+        config.bodyCode || '',
+      ])
+    : 'unpublished';
+
 export const GlobalAdCode: React.FC = () => {
   useEffect(() => {
-    let headNodes: HTMLElement[] = [];
-    let bodyNodes: HTMLElement[] = [];
-    let lastSignature: string | null = null;
-
-    const clearInjected = () => {
-      headNodes.forEach((node) => node.remove());
-      bodyNodes.forEach((node) => node.remove());
-      headNodes = [];
-      bodyNodes = [];
-    };
-
     const apply = () => {
       const config = StorageService.getAdsConfig();
-      // Several boot paths (mount, DB pull, BroadcastChannel, admin update)
-      // can fire apply with the same config. Re-injecting identical script tags
-      // would re-run Monetag's global listeners and stack duplicate popunders,
-      // so only rebuild the tags when the injected code actually changes.
-      const signature = config.isPublished
-        ? JSON.stringify([
-            config.rewardedCode || '',
-            config.interstitialCode || '',
-            config.headCode || '',
-            config.bodyCode || '',
-          ])
-        : 'unpublished';
-      if (signature === lastSignature) return;
-      lastSignature = signature;
+      const signature = adConfigSignature(config);
+      if (signature === activeSignature) return;
+      activeSignature = signature;
 
-      clearInjected();
+      clearActiveInjection();
       if (!config.isPublished) return;
       // Click-triggered ad bridges first: they only define globals and must not
       // render anything on their own.
-      headNodes = [
+      activeHeadNodes = [
         ...injectHtml(config.rewardedCode || '', document.head),
         ...injectHtml(config.interstitialCode || '', document.head),
         ...injectHtml(config.headCode || '', document.head),
       ];
-      bodyNodes = injectHtml(config.bodyCode || '', document.body);
+      activeBodyNodes = injectHtml(config.bodyCode || '', document.body);
     };
 
     apply();
@@ -105,7 +114,8 @@ export const GlobalAdCode: React.FC = () => {
       window.removeEventListener('storage', apply);
       window.removeEventListener('dcoine_ads_updated', apply);
       if (bus) bus.close();
-      clearInjected();
+      // Intentionally keep the injected global tags in the document; they are
+      // app-wide and module-level state prevents duplicate injection.
     };
   }, []);
 
