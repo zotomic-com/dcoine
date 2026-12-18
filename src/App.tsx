@@ -83,16 +83,37 @@ const DEFAULT_VAULT: UserWallet = {
   createdAt: Date.now(),
 };
 
+type AppTheme = 'dark' | 'light';
+
+const THEME_CHOICE_KEY = 'dcoine_theme_choice';
+
+function getStoredTheme(): AppTheme | null {
+  try {
+    // Only an explicit toggle is stored here. The older `dcoine_theme` key
+    // was written on every load (even without a toggle), so it cannot be
+    // trusted to distinguish a manual choice from the old dark default.
+    const stored = localStorage.getItem(THEME_CHOICE_KEY);
+    return stored === 'light' || stored === 'dark' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSystemTheme(): AppTheme {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 export default function App() {
   // Core Application State
   const [user, setUser] = useState<UserProfile | null>(() => StorageService.getUser());
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    try {
-      return localStorage.getItem('dcoine_theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  // A saved choice wins; otherwise follow the device's colour preference and
+  // keep following it until the user explicitly toggles the theme.
+  const [theme, setTheme] = useState<AppTheme>(() => getStoredTheme() || getSystemTheme());
+  const hasExplicitTheme = useRef<boolean>(getStoredTheme() !== null);
   const [networks, setNetworks] = useState<BlockchainNetwork[]>(() => StorageService.getAllNetworks());
   const [p2pTab, setP2pTab] = useState<'market' | 'orders' | 'wallet' | 'merchant' | 'profile'>('market');
   const [wallets, setWallets] = useState<UserWallet[]>(() => StorageService.getWallets());
@@ -114,16 +135,38 @@ export default function App() {
   });
   const [securityReady, setSecurityReady] = useState(false);
 
-  // Dark / light theme (persisted) — applied at the document root for CSS overrides
+  // Dark / light theme — applied at the document root for CSS overrides.
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('light', theme === 'light');
-    root.classList.toggle('dark', theme !== 'light');
+    const light = theme === 'light';
+    root.classList.toggle('light', light);
+    root.classList.toggle('dark', !light);
     root.style.colorScheme = theme;
-    try {
-      localStorage.setItem('dcoine_theme', theme);
-    } catch {}
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = light ? '#f8fafc' : '#0b0f19';
   }, [theme]);
+
+  // Follow live device appearance changes only while the user has not picked a
+  // theme manually. Once toggled, their stored choice remains authoritative.
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!media) return;
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (!hasExplicitTheme.current) setTheme(event.matches ? 'light' : 'dark');
+    };
+    media.addEventListener('change', handleChange);
+    return () => media.removeEventListener('change', handleChange);
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next: AppTheme = theme === 'dark' ? 'light' : 'dark';
+    hasExplicitTheme.current = true;
+    try {
+      localStorage.setItem(THEME_CHOICE_KEY, next);
+      localStorage.setItem('dcoine_theme', next);
+    } catch {}
+    setTheme(next);
+  };
 
   const refreshNetworks = () => setNetworks(StorageService.getAllNetworks());
 
@@ -797,7 +840,7 @@ export default function App() {
         activeNetwork={activeNetwork}
         networks={networks}
         theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={handleToggleTheme}
         onSelectNetwork={handleSelectNetwork}
         onOpenWalletModal={handleOpenWallet}
         onOpenAuthModal={() => {

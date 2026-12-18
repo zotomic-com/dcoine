@@ -27,6 +27,25 @@ import {
 let authUserId: string | null = null;
 let hydratedUserId: string | null = null;
 let hydrating = false;
+// Notification ids that exist in the database for the current session. Only
+// these can have per-user state rows written (FK-safe); offline local-only
+// notifications stay local until the next server fetch.
+const knownNotificationIds = new Set<string>();
+const persistedDeletedIds = new Set<string>();
+let notificationPushQueue: Promise<void> = Promise.resolve();
+// Server state last observed for each notification, so hydration/polling saves
+// only write rows whose read/marked/deleted state actually changed.
+const syncedNotificationStates = new Map<
+  string,
+  { isRead: boolean; isMarked: boolean; isDeleted: boolean }
+>();
+// Latest local state for notifications until its server write is confirmed by
+// a later fetch. Polls apply this on top of server rows so a refresh racing an
+// action never snaps a read/cleared notification back to its stale server state.
+const pendingNotificationStates = new Map<
+  string,
+  { isRead: boolean; isMarked: boolean; isDeleted: boolean }
+>();
 
 const toIso = (ms: number | null | undefined): string | null =>
   ms ? new Date(ms).toISOString() : null;
@@ -143,6 +162,14 @@ interface NotificationRow {
   created_at: string;
 }
 
+interface NotificationStateRow {
+  user_id: string;
+  notification_id: string;
+  is_read: boolean;
+  is_marked: boolean;
+  is_deleted: boolean;
+}
+
 interface ReferralRow {
   id: string;
   referrer_id: string;
@@ -237,6 +264,12 @@ export interface ServerState {
 
 export const ServerSync = {
   setAuthUserId(id: string | null) {
+    if (authUserId !== id) {
+      knownNotificationIds.clear();
+      persistedDeletedIds.clear();
+      syncedNotificationStates.clear();
+      pendingNotificationStates.clear();
+    }
     authUserId = id;
   },
 
@@ -849,39 +882,75 @@ export const ServerSync = {
     removedIds: string[] = []
   ): Promise<void> {
     if (!this.canSync(userId)) return;
-    try {
-      const own = notifications.filter(
-        (n) => n.recipientRole !== 'admin' && n.userId === userId
-      );
-      if (own.length > 0) {
-        await supabase!.from('notifications').upsert(
-          own.map((n) => ({
-            id: n.id,
-            user_id: userId,
-            recipient_role: 'user',
-            title: n.title,
-            message: n.message,
-            type: n.type,
-            link_tab: n.linkTab || null,
-            is_read: n.isRead,
-            is_marked: Boolean(n.isMarked),
-            created_at: toIso(n.createdAt) || new Date().toISOString(),
-          })),
-          { onConflict: 'id' }
-        );
-      }
 
-      // Delete only the rows the user explicitly cleared. Never delete "every
-      // server row not in this list": the local cache may be partial, and that
-      // silently removed notifications created on another device.
-      if (removedIds.length > 0) {
-        await supabase!
-          .from('notifications')
-          .delete()
-          .eq('user_id', userId)
-          .in('id', removedIds.slice(-200));
+    // Per-user state rows are keyed by notification id. Only ids observed from
+    // the server can be written (foreign key + offline local-only notices).
+    const rows = new Map<string, NotificationStateRow>();
+    for (const n of notifications) {
+      if (!knownNotificationIds.has(n.id)) continue;
+      const isRead = Boolean(n.isRead);
+      const isMarked = Boolean(n.isMarked);
+      const synced = syncedNotificationStates.get(n.id);
+      if (
+        synced &&
+        !synced.isDeleted &&
+        synced.isRead === isRead &&
+        synced.isMarked === isMarked
+      ) {
+        continue;
       }
-    } catch {}
+      rows.set(n.id, {
+        user_id: userId,
+        notification_id: n.id,
+        is_read: isRead,
+        is_marked: isMarked,
+        is_deleted: false,
+      });
+    }
+    const deletedNow = new Set<string>();
+    for (const id of removedIds) {
+      if (!knownNotificationIds.has(id) || rows.has(id)) continue;
+      if (persistedDeletedIds.has(id)) continue;
+      if (syncedNotificationStates.get(id)?.isDeleted) {
+        persistedDeletedIds.add(id);
+        continue;
+      }
+      deletedNow.add(id);
+      rows.set(id, {
+        user_id: userId,
+        notification_id: id,
+        is_read: true,
+        is_marked: false,
+        is_deleted: true,
+      });
+    }
+    if (rows.size === 0) return;
+
+    rows.forEach((row, id) => {
+      pendingNotificationStates.set(id, {
+        isRead: row.is_read,
+        isMarked: row.is_marked,
+        isDeleted: row.is_deleted,
+      });
+    });
+    const payload = Array.from(rows.values()).map((row) => ({
+      ...row,
+      updated_at: new Date().toISOString(),
+    }));
+    // Serialize writes so rapid mark/read/delete actions land in order.
+    notificationPushQueue = notificationPushQueue
+      .catch(() => {})
+      .then(async () => {
+        if (!this.canSync(userId)) return;
+        const { error } = await supabase!.from('notification_states').upsert(payload, {
+          onConflict: 'user_id,notification_id',
+        });
+        if (!error) {
+          deletedNow.forEach((id) => persistedDeletedIds.add(id));
+        }
+      })
+      .catch(() => {});
+    await notificationPushQueue;
   },
 
   async fetchServerState(userId: string, isAdmin = false): Promise<ServerState | null> {
@@ -897,8 +966,9 @@ export const ServerSync = {
         .eq('id', userId)
         .maybeSingle<ProfileRow>();
       if (error || !profileRow) return null;
+      const viewerIsAdmin = isAdmin || profileRow.role === 'admin';
 
-      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, merchantRes, secretRes, p2pRes, teamRes] =
+      const [walletRes, miningRes, balanceRes, txRes, referralRes, notifRes, notifStateRes, merchantRes, secretRes, p2pRes, teamRes] =
         await Promise.all([
           supabase.from('wallets').select('*').eq('user_id', userId),
           supabase
@@ -921,6 +991,10 @@ export const ServerSync = {
             .or(`user_id.eq.${userId},user_id.is.null`)
             .order('created_at', { ascending: false })
             .limit(200),
+          supabase
+            .from('notification_states')
+            .select('user_id,notification_id,is_read,is_marked,is_deleted')
+            .eq('user_id', userId),
           supabase
             .from('merchant_applications')
             .select('*')
@@ -962,13 +1036,12 @@ export const ServerSync = {
           } as Referee;
         });
 
-      const notifications: AppNotification[] = ((notifRes.data || []) as NotificationRow[])
-        .filter((n) => {
-          if (n.user_id) return n.user_id === userId;
-          if (n.recipient_role === 'admin') return isAdmin;
-          return n.recipient_role === 'user' || n.recipient_role === 'all';
-        })
-        .map(rowToNotification);
+      const notifications: AppNotification[] = mapVisibleNotifications(
+        (notifRes.data || []) as NotificationRow[],
+        (notifStateRes?.data || []) as NotificationStateRow[],
+        userId,
+        viewerIsAdmin
+      );
 
       const balances = new Map<string, BalanceRow>(
         ((balanceRes.data || []) as BalanceRow[]).map((b) => [b.token_id, b])
@@ -1020,20 +1093,26 @@ export const ServerSync = {
   ): Promise<AppNotification[] | null> {
     if (!supabase) return null;
     try {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .or(`user_id.eq.${userId},user_id.is.null`)
-        .order('created_at', { ascending: false })
-        .limit(200);
+      const [notifRes, stateRes] = await Promise.all([
+        supabase
+          .from('notifications')
+          .select('*')
+          .or(`user_id.eq.${userId},user_id.is.null`)
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase
+          .from('notification_states')
+          .select('user_id,notification_id,is_read,is_marked,is_deleted')
+          .eq('user_id', userId),
+      ]);
+      const { data, error } = notifRes;
       if (error || !data) return null;
-      return (data as NotificationRow[])
-        .filter((n) => {
-          if (n.user_id) return n.user_id === userId;
-          if (n.recipient_role === 'admin') return isAdmin;
-          return n.recipient_role === 'user' || n.recipient_role === 'all';
-        })
-        .map(rowToNotification);
+      return mapVisibleNotifications(
+        data as NotificationRow[],
+        (stateRes?.data || []) as NotificationStateRow[],
+        userId,
+        isAdmin
+      );
     } catch {
       return null;
     }
@@ -1536,6 +1615,52 @@ function rowToMining(row?: MiningRow): MiningSession {
     ),
     lockedMinedBalance: num(row.locked_mined_balance),
   };
+}
+
+function mapVisibleNotifications(
+  rows: NotificationRow[],
+  states: NotificationStateRow[],
+  userId: string,
+  isAdmin: boolean
+): AppNotification[] {
+  const stateById = new Map(states.map((state) => [state.notification_id, state]));
+  const visible = rows.filter((n) => {
+    if (n.user_id) return n.user_id === userId;
+    if (n.recipient_role === 'admin') return isAdmin;
+    return n.recipient_role === 'user' || n.recipient_role === 'all';
+  });
+  for (const row of visible) knownNotificationIds.add(row.id);
+
+  return visible.flatMap((row) => {
+    const state = stateById.get(row.id);
+    const base = rowToNotification(row);
+    const serverState = {
+      isRead: state ? state.is_read : Boolean(base.isRead),
+      isMarked: state ? state.is_marked : Boolean(base.isMarked),
+      isDeleted: state?.is_deleted ?? false,
+    };
+    syncedNotificationStates.set(row.id, serverState);
+
+    let pending = pendingNotificationStates.get(row.id);
+    if (
+      pending &&
+      pending.isRead === serverState.isRead &&
+      pending.isMarked === serverState.isMarked &&
+      pending.isDeleted === serverState.isDeleted
+    ) {
+      pendingNotificationStates.delete(row.id);
+      pending = undefined;
+    }
+    const isDeleted = pending?.isDeleted ?? serverState.isDeleted;
+    if (isDeleted) return [];
+    return [
+      {
+        ...base,
+        isRead: pending?.isRead ?? serverState.isRead,
+        isMarked: pending?.isMarked ?? serverState.isMarked,
+      },
+    ];
+  });
 }
 
 function rowToNotification(n: NotificationRow): AppNotification {

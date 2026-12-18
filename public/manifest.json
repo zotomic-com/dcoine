@@ -35,7 +35,7 @@
   "background_color": "#020617",
   "theme_color": "#0b0f19",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "categories": ["finance", "crypto", "utilities"],
   "description": "Decentralized blockchain ecosystem with 24h cloud mining, non-custodial multi-chain wallets, P2P escrow trading, DEX swap, crypto news, and a Web3 explorer."
 }

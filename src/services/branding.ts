@@ -13,9 +13,17 @@ function upsertLink(rel: string, href: string, type?: string): void {
   el.href = href;
 }
 
+function shortHash(value: string): string {
+  let hash = 5381;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = ((hash << 5) + hash) ^ value.charCodeAt(i);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 /**
  * Apply the admin-managed brand assets to the document head so the favicon,
- * Apple touch icon and installable web-app icon update without a redeploy.
+ * Apple touch icon and installable manifest update without a redeploy.
  */
 export function applyBranding(branding?: SiteBranding): void {
   if (typeof document === 'undefined') return;
@@ -23,33 +31,27 @@ export function applyBranding(branding?: SiteBranding): void {
   try {
     if (brand.faviconUrl) {
       upsertLink('icon', brand.faviconUrl);
-      upsertLink('apple-touch-icon', brand.faviconUrl);
+    }
+    const touchIcon = brand.pwaIconUrl || brand.faviconUrl;
+    if (touchIcon) {
+      upsertLink('apple-touch-icon', touchIcon);
     }
 
-    if (brand.pwaIconUrl) {
-      const manifest = {
-        name: `${brand.siteName} - ${brand.tagline}`,
-        short_name: brand.siteName,
-        start_url: '/',
-        display: 'standalone',
-        background_color: '#020617',
-        theme_color: '#0f172a',
-        icons: [
-          { src: brand.pwaIconUrl, sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: brand.pwaIconUrl, sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: brand.pwaIconUrl, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-          { src: brand.pwaIconUrl, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      };
-      const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-      if (link) {
-        if (link.href.startsWith('blob:')) URL.revokeObjectURL(link.href);
-        link.href = url;
-      } else {
-        upsertLink('manifest', url);
+    // Point at the live same-origin manifest endpoint instead of a blob URL:
+    // blob manifests cannot reliably resolve relative start_url/icon paths and
+    // break Chromium's installability prompt. The hash busts cache only when a
+    // manifest-visible brand field changes; dev keeps the static manifest.
+    const manifestKey = `${brand.siteName}|${brand.tagline}|${brand.pwaIconUrl || ''}`;
+    const manifestHref = import.meta.env.DEV
+      ? '/manifest.json'
+      : `/api/manifest?v=${shortHash(manifestKey)}`;
+    const link = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (link) {
+      if (link.getAttribute('href') !== manifestHref) {
+        link.setAttribute('href', manifestHref);
       }
+    } else {
+      upsertLink('manifest', manifestHref);
     }
   } catch {
     // Branding is cosmetic; never let it break rendering.

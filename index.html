@@ -68,19 +68,50 @@
       }
     </script>
     <script>
-      // Apply the persisted theme before first paint to avoid a dark flash.
+      // Apply the saved theme, or the device's colour preference, before first
+      // paint so there is no wrong-theme flash and light devices start light.
       (function () {
+        var root = document.documentElement;
         try {
-          var stored = localStorage.getItem('dcoine_theme');
-          var light = stored === 'light';
-          document.documentElement.classList.toggle('light', light);
-          document.documentElement.classList.toggle('dark', !light);
-          document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+          // Only an explicit user choice lives under dcoine_theme_choice; the
+          // legacy dcoine_theme key was auto-written on every load so it can't
+          // tell a manual choice from the old dark default.
+          var stored = localStorage.getItem('dcoine_theme_choice');
+          var prefersLight = !!(
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: light)').matches
+          );
+          var light =
+            stored === 'light' ||
+            (stored !== 'dark' && stored !== 'light' && prefersLight);
+          root.classList.toggle('light', light);
+          root.classList.toggle('dark', !light);
+          root.style.colorScheme = light ? 'light' : 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', light ? '#f8fafc' : '#0b0f19');
         } catch (e) {
-          document.documentElement.classList.add('dark');
+          root.classList.add('dark');
         }
       })();
     </script>
+    <style>
+      html.light body {
+        background: #f1f5f9;
+      }
+      html.light .dcoine-boot-screen {
+        background: radial-gradient(circle at 50% 0%, #ffffff 0%, #f1f5f9 60%) !important;
+        color: #334155 !important;
+      }
+      html.light .dcoine-boot-screen h1 {
+        color: #0f172a !important;
+      }
+      html.light .dcoine-boot-screen p {
+        color: #475569 !important;
+      }
+      html.light .dcoine-boot-screen .dcoine-boot-status {
+        color: #b45309 !important;
+      }
+    </style>
   </head>
   <body>
     <!--
@@ -91,6 +122,7 @@
     -->
     <div id="root">
       <div
+        class="dcoine-boot-screen"
         style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 2rem 1.25rem; box-sizing: border-box; text-align: center; background: radial-gradient(circle at 50% 0%, #1e293b 0%, #020617 60%); color: #e2e8f0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif"
       >
         <img
@@ -107,7 +139,7 @@
           Decentralized coin ecosystem with 24-hour cloud mining, non-custodial multi-chain
           wallets, P2P escrow trading, and token swap.
         </p>
-        <p style="margin: 10px 0 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #f59e0b">
+        <p class="dcoine-boot-status" style="margin: 10px 0 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #f59e0b">
           Loading secure app…
         </p>
       </div>
@@ -146,21 +178,50 @@
         </p>
       </main>
     </noscript>
+    <script>
+      // Capture the install prompt as early as possible (before the app bundle
+      // loads) so the PWA hook never misses it.
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault();
+        window.__dcoineBeforeInstallPrompt = event;
+        try {
+          window.dispatchEvent(new Event('dcoine-beforeinstallprompt'));
+        } catch (e) {}
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      // Clean up any stale service workers or cached pages from previous sessions
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then((registrations) => {
-          for (const registration of registrations) {
-            registration.unregister();
-          }
-        });
-      }
-      if ('caches' in window) {
-        caches.keys().then((keys) => {
-          keys.forEach((key) => caches.delete(key));
-        });
-      }
+      // Register the real installable-app service worker, replacing any legacy
+      // third-party worker previously hosted at /sw.js.
+      (function () {
+        if (!('serviceWorker' in navigator)) return;
+        var registerPwaWorker = function () {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then(function (registrations) {
+              return Promise.all(
+                registrations.map(function (registration) {
+                  var active =
+                    registration.active ||
+                    registration.waiting ||
+                    registration.installing;
+                  var scriptUrl = (active && active.scriptURL) || '';
+                  if (/\/pwa-sw\.js(?:\?|$)/.test(scriptUrl)) return null;
+                  return registration.unregister();
+                })
+              );
+            })
+            .then(function () {
+              return navigator.serviceWorker.register('/pwa-sw.js', {
+                scope: '/',
+                updateViaCache: 'none',
+              });
+            })
+            .catch(function () {});
+        };
+        if (document.readyState === 'complete') registerPwaWorker();
+        else window.addEventListener('load', registerPwaWorker, { once: true });
+      })();
     </script>
   </body>
 </html>
