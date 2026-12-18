@@ -345,7 +345,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
     }
   };
 
-  // Boost Mining bonus: watch 3 short ads (max 3 per rolling 24h) to unlock
+  // Boost Mining bonus: watch 5 short ads (max 5 per rolling 24h) to unlock
   // +1 DC/24h for the current session. Optional: skipping costs no bonus.
   const handleBoost = async () => {
     if (!user) {
@@ -886,7 +886,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
               </>
             )}
 
-            {/* Boost: optional rewarded ads (max 3 per rolling 24h -> +1 DC/24h) */}
+            {/* Boost: optional rewarded ads (max 5 per rolling 24h -> +1 DC/24h) */}
             {user && (
               <div className="space-y-2">
                 <button
