@@ -48,6 +48,7 @@ export const GlobalAdCode: React.FC = () => {
   useEffect(() => {
     let headNodes: HTMLElement[] = [];
     let bodyNodes: HTMLElement[] = [];
+    let lastSignature: string | null = null;
 
     const clearInjected = () => {
       headNodes.forEach((node) => node.remove());
@@ -57,8 +58,23 @@ export const GlobalAdCode: React.FC = () => {
     };
 
     const apply = () => {
-      clearInjected();
       const config = StorageService.getAdsConfig();
+      // Several boot paths (mount, DB pull, BroadcastChannel, admin update)
+      // can fire apply with the same config. Re-injecting identical script tags
+      // would re-run Monetag's global listeners and stack duplicate popunders,
+      // so only rebuild the tags when the injected code actually changes.
+      const signature = config.isPublished
+        ? JSON.stringify([
+            config.rewardedCode || '',
+            config.interstitialCode || '',
+            config.headCode || '',
+            config.bodyCode || '',
+          ])
+        : 'unpublished';
+      if (signature === lastSignature) return;
+      lastSignature = signature;
+
+      clearInjected();
       if (!config.isPublished) return;
       // Click-triggered ad bridges first: they only define globals and must not
       // render anything on their own.
