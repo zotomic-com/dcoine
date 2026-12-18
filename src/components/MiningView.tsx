@@ -875,6 +875,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
                   <>
                     <button
                       onClick={handleClaim}
+                      data-dcoine-ad-trigger="claim"
                       className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
                     >
                       <Award className="w-5 h-5 flex-shrink-0" />
@@ -892,6 +893,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
               <>
                 <button
                   onClick={handleStartMining}
+                  data-dcoine-ad-trigger="start_mining"
                   className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/30 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
                 >
                   <Pickaxe className="w-5 h-5 fill-slate-950 flex-shrink-0" />
@@ -905,6 +907,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
               <div className="space-y-2">
                 <button
                   onClick={handleBoost}
+                  data-dcoine-ad-trigger="boost"
                   disabled={boostBusy || boostClaimed || !miningSession.isActive}
                   aria-disabled={boostBusy || boostClaimed || !miningSession.isActive}
                   className={`w-full py-3 px-6 rounded-2xl font-extrabold text-sm tracking-wide transition transform inline-flex items-center justify-center gap-2.5 text-center ${
