@@ -25,6 +25,7 @@ import {
 import { UserProfile, KycApplication } from '../../types';
 import { StorageService } from '../../services/storage';
 import { ServerSync } from '../../services/serverSync';
+import { MembershipBadge } from '../MembershipBadge';
 
 interface AdminUsersTabProps {
   users: UserProfile[];
@@ -525,8 +526,9 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                             </div>
                           )}
                           <div>
-                            <div className="font-bold text-white flex items-center gap-1.5">
-                              {user.username}
+                            <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
+                              <span>{user.username}</span>
+                              <MembershipBadge slug={user.membershipBadge} size="xs" showIcon={false} />
                               {isNew && (
                                 <span className="text-[10px] bg-blue-500/20 text-blue-300 px-1.5 py-0.2 rounded font-semibold">
                                   New

@@ -24,6 +24,7 @@ import {
   MousePointerClick,
   Store,
   Bot,
+  Crown,
 } from 'lucide-react';
 import { StorageService } from '../services/storage';
 
@@ -43,18 +44,19 @@ export const ADMIN_MENU_ITEMS = [
   { id: 'dashboard', label: '1. Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard, badge: 'Live' },
   { id: 'users', label: '2. Users', shortLabel: 'Users', icon: Users, badge: 'Manage' },
   { id: 'assistant', label: '3. Mining Assistant', shortLabel: 'Assistant', icon: Bot, badge: 'Auto' },
-  { id: 'earnings', label: '4. Earnings/Revenue', shortLabel: 'Earnings', icon: DollarSign, badge: 'USD' },
-  { id: 'p2pads', label: '5. P2P Ads', shortLabel: 'P2P Ads', icon: Megaphone, badge: 'Escrow' },
-  { id: 'merchants', label: '6. Merchants', shortLabel: 'Merchants', icon: Store, badge: 'Review' },
-  { id: 'ads', label: '7. Ads Management', shortLabel: 'Ads', icon: MousePointerClick, badge: 'Mining' },
-  { id: 'transactions', label: '8. Transactions', shortLabel: 'Transactions', icon: Receipt, badge: 'Chains' },
-  { id: 'coin', label: '9. Coin (DC Native)', shortLabel: 'Coin', icon: Coins, badge: 'Native' },
-  { id: 'cms', label: '10. CMS (Content)', shortLabel: 'CMS', icon: FileText, badge: 'Live' },
-  { id: 'staff', label: '11. Staff & Team', shortLabel: 'Staff', icon: Users2, badge: 'Roles' },
-  { id: 'pools', label: '12. Liquidity Pools', shortLabel: 'Pools', icon: Layers, badge: 'Pools' },
-  { id: 'settings', label: '13. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
-  { id: 'integrations', label: '14. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
-  { id: 'profile', label: '15. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
+  { id: 'membership', label: '4. Memberships', shortLabel: 'Membership', icon: Crown, badge: 'Badges' },
+  { id: 'earnings', label: '5. Earnings/Revenue', shortLabel: 'Earnings', icon: DollarSign, badge: 'USD' },
+  { id: 'p2pads', label: '6. P2P Ads', shortLabel: 'P2P Ads', icon: Megaphone, badge: 'Escrow' },
+  { id: 'merchants', label: '7. Merchants', shortLabel: 'Merchants', icon: Store, badge: 'Review' },
+  { id: 'ads', label: '8. Ads Management', shortLabel: 'Ads', icon: MousePointerClick, badge: 'Mining' },
+  { id: 'transactions', label: '9. Transactions', shortLabel: 'Transactions', icon: Receipt, badge: 'Chains' },
+  { id: 'coin', label: '10. Coin (DC Native)', shortLabel: 'Coin', icon: Coins, badge: 'Native' },
+  { id: 'cms', label: '11. CMS (Content)', shortLabel: 'CMS', icon: FileText, badge: 'Live' },
+  { id: 'staff', label: '12. Staff & Team', shortLabel: 'Staff', icon: Users2, badge: 'Roles' },
+  { id: 'pools', label: '13. Liquidity Pools', shortLabel: 'Pools', icon: Layers, badge: 'Pools' },
+  { id: 'settings', label: '14. Settings', shortLabel: 'Settings', icon: Settings, badge: 'Site' },
+  { id: 'integrations', label: '15. Integrations', shortLabel: 'Integrations', icon: Plug, badge: 'API' },
+  { id: 'profile', label: '16. Profile', shortLabel: 'Profile', icon: User, badge: '2FA' },
 ];
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({

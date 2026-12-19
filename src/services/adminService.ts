@@ -58,6 +58,13 @@ const ms = (v: unknown): number => {
 
 export function rowToAdminProfile(row: ProfileRow, dcoinBalance = 0): UserProfile {
   const merchant = Boolean(row.is_merchant);
+  const membershipStartedAt = row.membership_started_at
+    ? Date.parse(String(row.membership_started_at))
+    : NaN;
+  const membershipExpiresAt = row.membership_expires_at
+    ? Date.parse(String(row.membership_expires_at))
+    : NaN;
+  const membershipActive = Number.isFinite(membershipExpiresAt) && membershipExpiresAt > Date.now();
   return {
     id: String(row.id),
     username: String(row.username || ''),
@@ -91,6 +98,10 @@ export function rowToAdminProfile(row: ProfileRow, dcoinBalance = 0): UserProfil
     lockedMinedBalance: num(row.locked_mined_balance),
     status: row.account_status && row.account_status !== 'active' ? 'suspended' : 'active',
     walletBalance: num(dcoinBalance),
+    membershipBadge:
+      membershipActive && row.membership_badge ? String(row.membership_badge) : 'free',
+    membershipStartedAt: Number.isFinite(membershipStartedAt) ? membershipStartedAt : null,
+    membershipExpiresAt: Number.isFinite(membershipExpiresAt) ? membershipExpiresAt : null,
   };
 }
 

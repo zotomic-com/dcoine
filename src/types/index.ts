@@ -135,11 +135,16 @@ export interface MiningSession {
 
 export interface Referee {
   id: string;
+  /** Profile id of the downline member (for notified-state updates). */
+  memberId?: string;
   name: string;
   email: string;
   joinedAt: number;
   status: 'active' | 'idle';
   dcoinEarnedBonus: number;
+  /** True when the signed-in referrer already nudged this member. */
+  notified?: boolean;
+  notifiedAt?: number | null;
 }
 
 /** A downline account with its live mining status. */
@@ -151,6 +156,8 @@ export interface ReferralTeamMember {
   depth: number;
   mining: boolean;
   dcoinEarnedBonus: number;
+  notified?: boolean;
+  notifiedAt?: string | null;
 }
 
 /** One member of the chain that invited the signed-in user (nearest first). */
@@ -190,6 +197,10 @@ export interface UserProfile {
   isLoggedIn?: boolean;
   lastLogin?: number;
   walletBalance?: number;
+  /** Database-backed membership badge (free / vip / platinum / gold / custom). */
+  membershipBadge?: string;
+  membershipStartedAt?: number | null;
+  membershipExpiresAt?: number | null;
 }
 
 export interface P2POrder {
@@ -1263,6 +1274,160 @@ export interface MiningAssistantAdminOverview {
 }
 
 
+
+/* ============================================================================
+   MEMBERSHIP BADGES, PLANS & PURCHASES
+   ========================================================================== */
+
+export type MembershipBillingPeriod = 'monthly' | 'yearly';
+
+export interface MembershipBadgeDefinition {
+  id?: string;
+  slug: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  sort_order?: number;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface MembershipPlan {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  badge_slug: string;
+  badge_name: string;
+  badge_color: string;
+  badge_icon: string;
+  billing_period: MembershipBillingPeriod;
+  duration_days: number;
+  price_usdt: number;
+  compare_at_price_usdt?: number | null;
+  assistant_days: number;
+  badge_text: string;
+  is_featured: boolean;
+  is_active: boolean;
+  sort_order: number;
+  active_purchases?: number;
+  total_purchases?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface MembershipStatus {
+  badge_slug: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  active: boolean;
+  started_at: string | null;
+  expires_at: string | null;
+}
+
+export type MembershipPurchaseStatus =
+  | 'awaiting_payment'
+  | 'verifying'
+  | 'active'
+  | 'expired'
+  | 'rejected'
+  | 'cancelled';
+
+export interface MembershipPurchase {
+  id: string;
+  user_id?: string;
+  plan_id?: string | null;
+  plan_slug?: string;
+  plan_name: string;
+  badge_slug: string;
+  badge_name?: string;
+  badge_color?: string;
+  badge_icon?: string;
+  billing_period: MembershipBillingPeriod;
+  duration_days: number;
+  assistant_days: number;
+  price_usdt: number;
+  amount_received_usdt?: number | null;
+  status: MembershipPurchaseStatus;
+  chain?: string;
+  token_symbol?: string;
+  token_contract?: string;
+  pay_address?: string;
+  payer_address?: string | null;
+  tx_hash?: string | null;
+  block_number?: number | null;
+  confirmations?: number;
+  verified_at?: string | null;
+  verified_by?: string | null;
+  rejection_reason?: string | null;
+  started_at?: string | null;
+  expires_at?: string | null;
+  assistant_until?: string | null;
+  created_at: string;
+  updated_at?: string;
+  username?: string | null;
+  email?: string | null;
+  referral_code?: string | null;
+}
+
+export interface MembershipPaymentRequest {
+  success: boolean;
+  error?: string;
+  purchase_id: string;
+  plan_id: string;
+  plan_slug?: string;
+  plan_name: string;
+  badge_slug: string;
+  badge_name: string;
+  badge_color: string;
+  badge_icon: string;
+  billing_period: MembershipBillingPeriod;
+  duration_days: number;
+  assistant_days: number;
+  price_usdt: number;
+  network: string;
+  network_label: string;
+  token_symbol: string;
+  token_contract: string;
+  token_decimals: number;
+  pay_address: string;
+  min_confirmations: number;
+  existing_tx_hash?: string | null;
+  status?: MembershipPurchaseStatus;
+  /** True when a zero-cost plan (or already-paid plan) activated immediately. */
+  activated?: boolean;
+  /** Present on immediate activations / already-active responses. */
+  started_at?: string | null;
+  expires_at?: string | null;
+  assistant_until?: string | null;
+  already_active?: boolean;
+}
+
+export interface MembershipState {
+  success?: boolean;
+  badges: MembershipBadgeDefinition[];
+  plans: MembershipPlan[];
+  membership: MembershipStatus;
+  history: MembershipPurchase[];
+}
+
+export interface MembershipAdminOverview {
+  badges: MembershipBadgeDefinition[];
+  plans: MembershipPlan[];
+  purchases: MembershipPurchase[];
+  stats: {
+    total_purchases: number;
+    active_members: number;
+    pending_payments: number;
+    revenue_usdt: number;
+    assistant_days_active: number;
+    members_by_badge: Record<string, number>;
+  };
+}
 
 /* ============================================================================
    WALLET LEDGER, FEE TIERS AND LIQUIDITY POOLS

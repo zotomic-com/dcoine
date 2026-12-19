@@ -10,6 +10,7 @@ const TAB_PATHS: Record<NavTab, string> = {
   profile: '/profile',
   mining: '/mining',
   assistant: '/assistant',
+  membership: '/membership',
   wallet: '/wallet',
   pools: '/pools',
   p2p: '/p2p',

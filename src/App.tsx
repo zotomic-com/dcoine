@@ -34,6 +34,7 @@ import { applyBranding } from './services/branding';
 import { DeviceLock } from './services/deviceLock';
 import { SecurityService } from './services/securityService';
 import { MiningAssistantService } from './services/miningAssistant';
+import { MembershipService } from './services/membership';
 import { pathForTab, tabFromPath } from './services/navigation';
 
 // Route-level code splitting: heavy views load on demand so first paint stays light.
@@ -63,6 +64,9 @@ const DashboardView = React.lazy(() =>
 );
 const MiningAssistantView = React.lazy(() =>
   import('./components/MiningAssistantView').then((m) => ({ default: m.MiningAssistantView }))
+);
+const MembershipView = React.lazy(() =>
+  import('./components/MembershipView').then((m) => ({ default: m.MembershipView }))
 );
 const AdminView = React.lazy(() =>
   import('./components/AdminView').then((m) => ({ default: m.AdminView }))
@@ -473,6 +477,18 @@ export default function App() {
       setNotifications(StorageService.getNotifications());
     } catch {}
   }, [user?.id, user?.role, miningSession.isActive]);
+
+  // Warm the membership badge cache from the database so badges rendered in
+  // the header, sidebar and dashboard resolve custom admin colors/icons too.
+  useEffect(() => {
+    let cancelled = false;
+    void MembershipService.getState().then(() => {
+      if (cancelled) return;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   // Paid Mining Assistant: claim + restart mining server-side on every visit
   // (plus a periodic tick). No ads are shown for assistant users.
@@ -953,6 +969,21 @@ export default function App() {
               setAuthModalOpen(true);
             }}
             onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
+          />
+        )}
+
+        {currentTab === 'membership' && (
+          <MembershipView
+            user={user}
+            onOpenAuthModal={(mode) => {
+              setAuthModalInitialMode(mode);
+              setAuthModalOpen(true);
+            }}
+            onNavigateTab={(tab) => handleTabChange(tab as NavTab)}
+            onUserUpdated={(updated) => {
+              setUser(updated);
+              StorageService.saveUser(updated);
+            }}
           />
         )}
 

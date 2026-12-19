@@ -12,6 +12,7 @@ import {
 import { BlockchainNetwork, SiteBranding, SiteNavLink, UserProfile, UserWallet } from '../types';
 import { NETWORKS, StorageService } from '../services/storage';
 import { shortenAddress } from '../utils/crypto';
+import { MembershipBadge } from './MembershipBadge';
 
 interface HeaderProps {
   user: UserProfile | null;
@@ -339,6 +340,12 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden md:inline text-xs font-semibold text-slate-200 max-w-[80px] truncate">
                 {user.username}
               </span>
+              <MembershipBadge
+                slug={user.membershipBadge}
+                size="xs"
+                showIcon={false}
+                className="hidden lg:inline-flex"
+              />
             </button>
           ) : (
             <button

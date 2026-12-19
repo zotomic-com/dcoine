@@ -4,6 +4,7 @@ import {
   Home,
   Pickaxe,
   Bot,
+  Crown,
   Wallet,
   ArrowLeftRight,
   Repeat,
@@ -27,6 +28,7 @@ import { NavTab } from './BottomNav';
 import { UserProfile, UserSecuritySettings } from '../types';
 import { SecurityService } from '../services/securityService';
 import { KycVerificationModal } from './KycVerificationModal';
+import { MembershipBadge } from './MembershipBadge';
 
 interface UserSidebarProps {
   open: boolean;
@@ -81,6 +83,14 @@ const USER_NAV_ITEMS: MenuItem[] = [
     description: 'Automatic daily claims',
     badge: 'Paid',
     badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+  },
+  {
+    id: 'membership',
+    label: 'Membership & Badges',
+    icon: Crown,
+    description: 'VIP, Platinum & Gold plans',
+    badge: 'Plans',
+    badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
   },
   {
     id: 'wallet',
@@ -289,6 +299,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-slate-100 text-sm truncate">{user.username}</span>
+                <MembershipBadge slug={user.membershipBadge} size="xs" showIcon={false} />
                 {user.role === 'admin' && (
                   <span className="px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
                     Admin
@@ -599,7 +610,10 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
               <User className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-200 truncate">{user.username}</div>
+              <div className="text-xs font-bold text-slate-200 truncate flex items-center gap-1.5">
+                {user.username}
+                <MembershipBadge slug={user.membershipBadge} size="xs" showIcon={false} />
+              </div>
               <div className="text-[10px] text-slate-400">Dcoine Member</div>
             </div>
           </div>

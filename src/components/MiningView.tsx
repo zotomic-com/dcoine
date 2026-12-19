@@ -85,6 +85,9 @@ export const MiningView: React.FC<MiningViewProps> = ({
   const [networkPingBusy, setNetworkPingBusy] = useState(false);
   const [networkPingFeedback, setNetworkPingFeedback] = useState<string | null>(null);
   const [teamMining, setTeamMining] = useState<Record<string, boolean>>({});
+  const [teamNotified, setTeamNotified] = useState<Record<string, boolean>>({});
+  const [memberEmailById, setMemberEmailById] = useState<Record<string, string>>({});
+  const [localNotified, setLocalNotified] = useState<Record<string, boolean>>({});
   const branding = StorageService.getSiteBranding();
   const miningCoinImage = branding.miningCoinImageUrl || branding.logoUrl || '/logo.png';
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; progress: number }>({
@@ -159,20 +162,32 @@ export const MiningView: React.FC<MiningViewProps> = ({
 
   // Live mining status for each referee comes from the mining ledger, not from
   // the registration row, so idle invites are not shown as "Mining Now".
+  // Also loads the per-sender notified state so nudged bells stay green.
   useEffect(() => {
+    setLocalNotified({});
     if (!user) {
       setTeamMining({});
+      setTeamNotified({});
+      setMemberEmailById({});
       return;
     }
     let cancelled = false;
     const load = async () => {
       const members = await ServerSync.fetchReferralTeam();
       if (cancelled || members.length === 0) return;
-      const map: Record<string, boolean> = {};
+      const miningMap: Record<string, boolean> = {};
+      const notifiedMap: Record<string, boolean> = {};
+      const emailById: Record<string, string> = {};
       for (const member of members) {
-        if (member?.email) map[member.email.toLowerCase()] = Boolean(member.mining);
+        if (!member?.email) continue;
+        const email = member.email.toLowerCase();
+        miningMap[email] = Boolean(member.mining);
+        notifiedMap[email] = Boolean(member.notified);
+        if (member.id) emailById[String(member.id)] = email;
       }
-      setTeamMining(map);
+      setTeamMining(miningMap);
+      setTeamNotified(notifiedMap);
+      setMemberEmailById(emailById);
     };
     void load();
     const timer = setInterval(() => void load(), 60000);
@@ -212,6 +227,12 @@ export const MiningView: React.FC<MiningViewProps> = ({
     const live = teamMining[(ref.email || '').toLowerCase()];
     if (live !== undefined) return live;
     return ref.status === 'active';
+  };
+  const isRefereeNotified = (ref: Referee): boolean => {
+    const key = (ref.email || '').toLowerCase();
+    if (localNotified[key] !== undefined) return localNotified[key];
+    if (teamNotified[key] !== undefined) return teamNotified[key];
+    return Boolean(ref.notified);
   };
   const activeRefereesCount = referees.filter(isRefereeMining).length;
   const referralBonus24h = activeRefereesCount * refBonusPerRef24h; // Total referral boost per 24 hours
@@ -597,8 +618,10 @@ export const MiningView: React.FC<MiningViewProps> = ({
       `${user.username} invited you back to Dcoine. Start your free 24-hour mining session to keep earning DCOIN.`
     );
     if (result.success) {
+      setLocalNotified((prev) => ({ ...prev, [(ref.email || '').toLowerCase()]: true }));
       setNotifyFeedback(`Reminder sent to ${ref.name}.`);
     } else if (result.reason === 'already_notified_recently') {
+      setLocalNotified((prev) => ({ ...prev, [(ref.email || '').toLowerCase()]: true }));
       setNotifyFeedback(`${ref.name} was already reminded in the last 20 hours.`);
     } else if (result.reason === 'offline' || result.reason === 'network') {
       setNotifyFeedback('You are offline — the reminder was not sent.');
@@ -623,6 +646,16 @@ export const MiningView: React.FC<MiningViewProps> = ({
     const result = await ServerSync.notifyNetworkInactiveMiners();
     if (result.success) {
       const count = result.count || 0;
+      const recipientEmails = (result.recipients || [])
+        .map((id) => memberEmailById[String(id)])
+        .filter(Boolean);
+      if (recipientEmails.length > 0) {
+        setLocalNotified((prev) => {
+          const next = { ...prev };
+          for (const email of recipientEmails) next[email.toLowerCase()] = true;
+          return next;
+        });
+      }
       setNetworkPingFeedback(
         count > 0
           ? `Pinged ${count} inactive miner${count === 1 ? '' : 's'} in your network.`
@@ -1244,13 +1277,30 @@ export const MiningView: React.FC<MiningViewProps> = ({
                           type="button"
                           onClick={() => void handleNotifyReferee(ref)}
                           disabled={notifyBusyId === ref.id}
-                          title={`Send ${ref.name} a mining reminder`}
-                          className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition disabled:opacity-50"
+                          title={
+                            isRefereeNotified(ref)
+                              ? 'You notified this user'
+                              : `Send ${ref.name} a mining reminder`
+                          }
+                          aria-label={
+                            isRefereeNotified(ref)
+                              ? `You notified ${ref.name}`
+                              : `Send ${ref.name} a mining reminder`
+                          }
+                          className={`p-2 rounded-xl border transition disabled:opacity-50 ${
+                            isRefereeNotified(ref)
+                              ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-400'
+                              : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300'
+                          }`}
                         >
                           {notifyBusyId === ref.id ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : (
-                            <BellRing className="w-3.5 h-3.5" />
+                            <BellRing
+                              className={`w-3.5 h-3.5 ${
+                                isRefereeNotified(ref) ? 'text-emerald-400' : ''
+                              }`}
+                            />
                           )}
                         </button>
                       )}

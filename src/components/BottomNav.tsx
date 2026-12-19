@@ -16,6 +16,7 @@ export type NavTab =
   | 'profile'
   | 'mining'
   | 'assistant'
+  | 'membership'
   | 'wallet'
   | 'pools'
   | 'p2p'

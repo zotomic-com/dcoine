@@ -1,12 +1,16 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 /**
- * Mining Assistant payment verification.
+ * Mining Assistant + Membership payment verification.
  *
  * The user sends USDT (BEP20) to the platform address and submits the tx hash.
  * This function reads the transaction receipt from a public BSC RPC, checks a
  * successful USDT Transfer to the configured address for at least the plan
- * price, rejects reused hashes, and activates the subscription server-side.
+ * price, rejects reused hashes, and activates the subscription or membership
+ * server-side.
+ *
+ * Body: { subscriptionId, txHash } for Mining Assistant plans
+ *    or { purchaseId, txHash }     for Membership plans.
  */
 
 const corsHeaders: Record<string, string> = {
@@ -101,7 +105,7 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  let payload: { subscriptionId?: string; txHash?: string } = {};
+  let payload: { subscriptionId?: string; purchaseId?: string; txHash?: string } = {};
   try {
     payload = await req.json();
   } catch {
@@ -109,37 +113,105 @@ Deno.serve(async (req: Request) => {
   }
 
   const subscriptionId = String(payload.subscriptionId || '').trim();
+  const purchaseId = String(payload.purchaseId || '').trim();
   const txHash = String(payload.txHash || '').trim().toLowerCase();
-  if (!subscriptionId || !/^0x[0-9a-f]{64}$/.test(txHash)) {
-    return json({ error: 'invalid_request', message: 'A subscription and a valid transaction hash are required.' }, 400);
+  if ((!subscriptionId && !purchaseId) || (subscriptionId && purchaseId)) {
+    return json(
+      { error: 'invalid_request', message: 'Provide either a subscription or a membership purchase.' },
+      400
+    );
+  }
+  if (!/^0x[0-9a-f]{64}$/.test(txHash)) {
+    return json(
+      { error: 'invalid_request', message: 'A valid transaction hash is required.' },
+      400
+    );
   }
 
-  const { data: subscription, error: subError } = await admin
-    .from('mining_assistant_subscriptions')
-    .select('*')
-    .eq('id', subscriptionId)
-    .maybeSingle();
+  const isMembership = Boolean(purchaseId);
+  let priceUsdt = 0;
 
-  if (subError) return json({ error: 'lookup_failed', message: subError.message }, 500);
-  if (!subscription) return json({ error: 'not_found', message: 'Subscription not found.' }, 404);
-  if (subscription.user_id !== callerData.user.id) {
-    return json({ error: 'forbidden', message: 'This subscription belongs to another account.' }, 403);
-  }
-  if (subscription.status === 'active') {
-    return json({ status: 'active', alreadyActive: true, expiresAt: subscription.expires_at });
-  }
-  if (!['awaiting_payment', 'verifying', 'rejected'].includes(subscription.status)) {
-    return json({ error: 'invalid_status', message: 'This subscription can no longer be paid.' }, 409);
-  }
+  if (!isMembership) {
+    const { data: subscription, error: subError } = await admin
+      .from('mining_assistant_subscriptions')
+      .select('*')
+      .eq('id', subscriptionId)
+      .maybeSingle();
 
-  const { data: usedBy } = await admin
-    .from('mining_assistant_subscriptions')
-    .select('id')
-    .eq('tx_hash', txHash)
-    .neq('id', subscriptionId)
-    .maybeSingle();
-  if (usedBy) {
-    return json({ error: 'tx_reused', message: 'That transaction hash was already used for another activation.' }, 409);
+    if (subError) return json({ error: 'lookup_failed', message: subError.message }, 500);
+    if (!subscription) return json({ error: 'not_found', message: 'Subscription not found.' }, 404);
+    if (subscription.user_id !== callerData.user.id) {
+      return json({ error: 'forbidden', message: 'This subscription belongs to another account.' }, 403);
+    }
+    if (subscription.status === 'active') {
+      return json({ status: 'active', alreadyActive: true, expiresAt: subscription.expires_at });
+    }
+    if (!['awaiting_payment', 'verifying', 'rejected'].includes(subscription.status)) {
+      return json(
+        { error: 'invalid_status', message: 'This subscription can no longer be paid.' },
+        409
+      );
+    }
+
+    const [{ data: usedBySub }, { data: usedByMembership }] = await Promise.all([
+      admin
+        .from('mining_assistant_subscriptions')
+        .select('id')
+        .eq('tx_hash', txHash)
+        .neq('id', subscriptionId)
+        .maybeSingle(),
+      admin.from('membership_purchases').select('id').eq('tx_hash', txHash).maybeSingle(),
+    ]);
+    if (usedBySub || usedByMembership) {
+      return json(
+        { error: 'tx_reused', message: 'That transaction hash was already used for another activation.' },
+        409
+      );
+    }
+    priceUsdt = Number(subscription.price_usdt || 0);
+  } else {
+    const { data: purchase, error: purchaseError } = await admin
+      .from('membership_purchases')
+      .select('*')
+      .eq('id', purchaseId)
+      .maybeSingle();
+
+    if (purchaseError) return json({ error: 'lookup_failed', message: purchaseError.message }, 500);
+    if (!purchase) return json({ error: 'not_found', message: 'Membership purchase not found.' }, 404);
+    if (purchase.user_id !== callerData.user.id) {
+      return json({ error: 'forbidden', message: 'This membership belongs to another account.' }, 403);
+    }
+    if (purchase.status === 'active') {
+      return json({
+        status: 'active',
+        alreadyActive: true,
+        expiresAt: purchase.expires_at,
+        assistantUntil: purchase.assistant_until,
+      });
+    }
+    if (!['awaiting_payment', 'verifying', 'rejected'].includes(purchase.status)) {
+      return json(
+        { error: 'invalid_status', message: 'This membership purchase can no longer be paid.' },
+        409
+      );
+    }
+
+    const [{ data: usedByPurchase }, { data: usedBySub }] = await Promise.all([
+      admin
+        .from('membership_purchases')
+        .select('id')
+        .eq('tx_hash', txHash)
+        .neq('id', purchaseId)
+        .maybeSingle(),
+      admin.from('mining_assistant_subscriptions').select('id').eq('tx_hash', txHash).maybeSingle(),
+    ]);
+    if (usedByPurchase || usedBySub) {
+      return json(
+        { error: 'tx_reused', message: 'That transaction hash was already used for another activation.' },
+        409
+      );
+    }
+    priceUsdt = Number(purchase.price_usdt || 0);
   }
 
   const { data: settingsRow } = await admin
@@ -155,7 +227,15 @@ Deno.serve(async (req: Request) => {
   const minConfirmations = Math.max(1, Number(settings.minConfirmations ?? 1));
 
   if (!/^0x[0-9a-f]{40}$/.test(payAddress) || !/^0x[0-9a-f]{40}$/.test(tokenContract)) {
-    return json({ error: 'not_configured', message: 'Assistant payments are not configured yet.' }, 503);
+    return json(
+      {
+        error: 'not_configured',
+        message: isMembership
+          ? 'Membership payments are not configured yet.'
+          : 'Assistant payments are not configured yet.',
+      },
+      503
+    );
   }
 
   // Give a fresh transaction a few seconds to be mined before reporting pending.
@@ -195,7 +275,8 @@ Deno.serve(async (req: Request) => {
     payer = payer || topicToAddress(topics[1]);
   }
 
-  const required = BigInt(Math.round(Number(subscription.price_usdt) * 1_000_000)) * 10n ** BigInt(decimals) / 1_000_000n;
+  const required =
+    (BigInt(Math.round(Number(priceUsdt) * 1_000_000)) * 10n ** BigInt(decimals)) / 1_000_000n;
 
   if (received <= 0n) {
     return json({
@@ -206,7 +287,7 @@ Deno.serve(async (req: Request) => {
   if (received < required) {
     return json({
       status: 'underpaid',
-      message: `Underpaid: the transaction transferred ${Number(received) / 10 ** decimals} USDT but the plan costs ${subscription.price_usdt} USDT.`,
+      message: `Underpaid: the transaction transferred ${Number(received) / 10 ** decimals} USDT but the plan costs ${priceUsdt} USDT.`,
     });
   }
 
@@ -227,8 +308,37 @@ Deno.serve(async (req: Request) => {
 
   const amount = Number(received) / 10 ** decimals;
 
-  const { data: settled, error: settleError } = await admin.rpc('settle_mining_assistant_payment', {
-    p_subscription_id: subscriptionId,
+  if (!isMembership) {
+    const { data: settled, error: settleError } = await admin.rpc('settle_mining_assistant_payment', {
+      p_subscription_id: subscriptionId,
+      p_tx_hash: txHash,
+      p_amount: amount,
+      p_payer: payer || null,
+      p_block: Number(hexToBigInt(receipt.blockNumber)),
+    });
+
+    if (settleError) {
+      return json({ error: 'activation_failed', message: settleError.message }, 500);
+    }
+    if (!settled?.success) {
+      return json(
+        { error: 'activation_failed', message: settled?.error || 'Could not activate the assistant.' },
+        400
+      );
+    }
+
+    return json({
+      status: 'active',
+      subscriptionId,
+      txHash,
+      amountUsdt: amount,
+      expiresAt: settled.expires_at,
+      startedAt: settled.started_at,
+    });
+  }
+
+  const { data: settled, error: settleError } = await admin.rpc('settle_membership_payment', {
+    p_purchase_id: purchaseId,
     p_tx_hash: txHash,
     p_amount: amount,
     p_payer: payer || null,
@@ -239,15 +349,20 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'activation_failed', message: settleError.message }, 500);
   }
   if (!settled?.success) {
-    return json({ error: 'activation_failed', message: settled?.error || 'Could not activate the assistant.' }, 400);
+    return json(
+      { error: 'activation_failed', message: settled?.error || 'Could not activate the membership.' },
+      400
+    );
   }
 
   return json({
     status: 'active',
-    subscriptionId,
+    purchaseId,
     txHash,
     amountUsdt: amount,
     expiresAt: settled.expires_at,
     startedAt: settled.started_at,
+    assistantUntil: settled.assistant_until,
+    badgeSlug: settled.badge_slug,
   });
 });

@@ -41,6 +41,7 @@ import { verifyTwoFactorCode, generateTwoFactorSecret } from '../utils/twoFactor
 import { friendlyError } from '../utils/friendlyError';
 import { TwoFactorQr } from './TwoFactorQr';
 import { CoinIcon } from './CoinIcon';
+import { MembershipBadge } from './MembershipBadge';
 import confetti from 'canvas-confetti';
 
 interface DashboardViewProps {
@@ -272,8 +273,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <User className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base sm:text-lg font-bold text-white">{user.username}</h1>
+                <MembershipBadge slug={user.membershipBadge} size="sm" />
                 <span className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
                   Verified Tier-2
                 </span>

@@ -76,6 +76,9 @@ interface ProfileRow {
   preferred_currency: string | null;
   locked_mined_balance: number;
   created_at: string;
+  membership_badge?: string | null;
+  membership_started_at?: string | null;
+  membership_expires_at?: string | null;
 }
 
 interface WalletRow {
@@ -431,16 +434,18 @@ export const ServerSync = {
    */
   async notifyNetworkInactiveMiners(
     message?: string
-  ): Promise<{ success: boolean; count?: number; reason?: string }> {
+  ): Promise<{ success: boolean; count?: number; recipients?: string[]; reason?: string }> {
     if (!supabase) return { success: false, reason: 'offline' };
     try {
       const { data, error } = await supabase.rpc('notify_network_inactive_miners', {
         p_message: message || null,
       });
       if (error) return { success: false, reason: error.message };
-      return (data as { success: boolean; count?: number; reason?: string }) || {
-        success: false,
-      };
+      return (
+        (data as { success: boolean; count?: number; recipients?: string[]; reason?: string }) || {
+          success: false,
+        }
+      );
     } catch {
       return { success: false, reason: 'network' };
     }
@@ -1006,12 +1011,21 @@ export const ServerSync = {
           supabase.rpc('get_referral_team'),
         ]);
 
-      // Live mining status per downline account (from mining_sessions), so an
-      // idle referee is never shown as "Mining Now".
-      const teamMining = new Map<string, boolean>();
+      // Live mining status + per-sender notified state per downline account
+      // (from mining_sessions / mining_pings), so an idle referee is never
+      // shown as "Mining Now" and a nudged member keeps a green bell.
+      const teamInfo = new Map<
+        string,
+        { id: string; mining: boolean; notified: boolean; notifiedAt: number | null }
+      >();
       for (const member of ((teamRes?.data || []) as ReferralTeamMember[])) {
         if (member && typeof member.email === 'string') {
-          teamMining.set(member.email.toLowerCase(), Boolean(member.mining));
+          teamInfo.set(member.email.toLowerCase(), {
+            id: String(member.id || ''),
+            mining: Boolean(member.mining),
+            notified: Boolean(member.notified),
+            notifiedAt: fromIso(member.notifiedAt) ?? null,
+          });
         }
       }
 
@@ -1025,14 +1039,18 @@ export const ServerSync = {
           );
         })
         .map((r) => {
-          const mining = teamMining.get((r.email || '').toLowerCase()) ?? false;
+          const info = teamInfo.get((r.email || '').toLowerCase());
+          const mining = info?.mining ?? false;
           return {
             id: r.id,
+            memberId: info?.id || undefined,
             name: r.name,
             email: r.email,
             joinedAt: fromIso(r.joined_at) || Date.now(),
             status: mining ? 'active' : 'idle',
             dcoinEarnedBonus: num(r.dcoin_earned_bonus),
+            notified: Boolean(info?.notified),
+            notifiedAt: info?.notifiedAt ?? null,
           } as Referee;
         });
 
@@ -1168,7 +1186,13 @@ export const ServerSync = {
     referralId: string,
     title: string,
     message: string
-  ): Promise<{ success: boolean; reason?: string }> {
+  ): Promise<{
+    success: boolean;
+    reason?: string;
+    recipient_id?: string;
+    notified?: boolean;
+    notified_at?: string;
+  }> {
     if (!supabase) return { success: false, reason: 'offline' };
     try {
       const { data, error } = await supabase.rpc('notify_referral', {
@@ -1177,7 +1201,15 @@ export const ServerSync = {
         p_message: message,
       });
       if (error) return { success: false, reason: error.message };
-      return (data as { success: boolean; reason?: string }) || { success: false };
+      return (
+        (data as {
+          success: boolean;
+          reason?: string;
+          recipient_id?: string;
+          notified?: boolean;
+          notified_at?: string;
+        }) || { success: false }
+      );
     } catch {
       return { success: false, reason: 'network' };
     }
@@ -1489,6 +1521,11 @@ function rowToMerchantApplication(row: MerchantApplicationRow): MerchantApplicat
 }
 
 function rowToProfile(row: ProfileRow, referees: Referee[]): UserProfile {
+  const membershipStartedAt = fromIso(row.membership_started_at) ?? null;
+  const membershipExpiresAt = fromIso(row.membership_expires_at) ?? null;
+  const membershipActive = Boolean(
+    membershipExpiresAt && membershipExpiresAt > Date.now()
+  );
   return {
     id: row.id,
     username: row.username,
@@ -1511,6 +1548,10 @@ function rowToProfile(row: ProfileRow, referees: Referee[]): UserProfile {
     lockedMinedBalance: num(row.locked_mined_balance),
     referees,
     status: row.account_status === 'active' ? 'active' : 'suspended',
+    membershipBadge:
+      membershipActive && row.membership_badge ? String(row.membership_badge) : 'free',
+    membershipStartedAt,
+    membershipExpiresAt,
   };
 }
 
