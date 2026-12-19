@@ -1415,6 +1415,24 @@ export interface MembershipState {
   history: MembershipPurchase[];
 }
 
+export interface AdminUserMembershipState {
+  success: boolean;
+  error?: string;
+  user_id?: string;
+  badge_slug?: string;
+  stored_badge_slug?: string;
+  badge_name?: string;
+  badge_color?: string;
+  badge_icon?: string;
+  active?: boolean;
+  started_at?: string | null;
+  expires_at?: string | null;
+  assistant_active?: boolean;
+  assistant_plan_name?: string | null;
+  assistant_expires_at?: string | null;
+  badges?: MembershipBadgeDefinition[];
+}
+
 export interface MembershipAdminOverview {
   badges: MembershipBadgeDefinition[];
   plans: MembershipPlan[];

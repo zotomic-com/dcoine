@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import type {
+  AdminUserMembershipState,
   MembershipAdminOverview,
   MembershipBadgeDefinition,
   MembershipPaymentRequest,
@@ -260,5 +261,41 @@ export const MembershipService = {
       { p_id: id, p_status: status, p_reason: reason || null }
     );
     return result || { success: false, error: 'Could not update the membership purchase.' };
+  },
+
+  async adminGetUserMembership(userId: string): Promise<AdminUserMembershipState> {
+    const result = await call<AdminUserMembershipState>('admin_get_user_membership', {
+      p_user_id: userId,
+    });
+    if (result?.badges?.length) cacheMembershipBadges(result.badges);
+    return (
+      result || {
+        success: false,
+        error: 'Could not load this member\'s membership details.',
+      }
+    );
+  },
+
+  async adminAssignUserMembership(input: {
+    userId: string;
+    badgeSlug?: string | null;
+    days?: number | null;
+    assistantDays?: number;
+    revokeAssistant?: boolean;
+  }): Promise<AdminUserMembershipState> {
+    const result = await call<AdminUserMembershipState>('admin_assign_user_membership', {
+      p_user_id: input.userId,
+      p_badge_slug: input.badgeSlug ?? null,
+      p_days: input.days ?? null,
+      p_assistant_days: input.assistantDays ?? 0,
+      p_revoke_assistant: Boolean(input.revokeAssistant),
+    });
+    if (result?.badges?.length) cacheMembershipBadges(result.badges);
+    return (
+      result || {
+        success: false,
+        error: 'Could not update this member\'s membership.',
+      }
+    );
   },
 };

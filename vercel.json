@@ -80,6 +80,7 @@
     { "source": "/mining", "destination": "/index.html" },
     { "source": "/profile", "destination": "/index.html" },
     { "source": "/assistant", "destination": "/index.html" },
+    { "source": "/membership", "destination": "/index.html" },
     { "source": "/wallet", "destination": "/index.html" },
     { "source": "/pools", "destination": "/index.html" },
     { "source": "/liquidity", "destination": "/index.html" },

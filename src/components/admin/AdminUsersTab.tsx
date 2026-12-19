@@ -21,11 +21,29 @@ import {
   MailCheck,
   Eye,
   EyeOff,
+  Crown,
+  Bot,
+  Loader2,
+  CalendarClock,
 } from 'lucide-react';
-import { UserProfile, KycApplication } from '../../types';
+import { UserProfile, KycApplication, AdminUserMembershipState } from '../../types';
 import { StorageService } from '../../services/storage';
 import { ServerSync } from '../../services/serverSync';
+import { MembershipService, getCachedMembershipBadges } from '../../services/membership';
 import { MembershipBadge } from '../MembershipBadge';
+
+const fmtMembershipDate = (iso?: string | null) => {
+  if (!iso) return '-';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '-';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 interface AdminUsersTabProps {
   users: UserProfile[];
@@ -60,6 +78,12 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [membershipState, setMembershipState] = useState<AdminUserMembershipState | null>(null);
+  const [membershipLoading, setMembershipLoading] = useState(false);
+  const [membershipBadgeSlug, setMembershipBadgeSlug] = useState('free');
+  const [membershipDays, setMembershipDays] = useState('30');
+  const [assistantDays, setAssistantDays] = useState('0');
+  const [revokeAssistant, setRevokeAssistant] = useState(false);
   const [kycApplications, setKycApplications] = useState<KycApplication[]>(() =>
     StorageService.getKycApplications()
   );
@@ -81,6 +105,35 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     };
   }, []);
 
+  // Load the selected member's database-backed membership badge and Mining
+  // Assistant access whenever the edit modal opens.
+  useEffect(() => {
+    if (!editingUser) {
+      setMembershipState(null);
+      setMembershipLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setMembershipState(null);
+    setMembershipLoading(true);
+    setMembershipBadgeSlug(editingUser.membershipBadge || 'free');
+    setMembershipDays('30');
+    setAssistantDays('0');
+    setRevokeAssistant(false);
+    void MembershipService.adminGetUserMembership(editingUser.id).then((result) => {
+      if (cancelled) return;
+      setMembershipLoading(false);
+      if (!result.success) return;
+      setMembershipState(result);
+      setMembershipBadgeSlug(result.badge_slug || 'free');
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Only refetch when a different member is opened, not on every field edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingUser?.id]);
+
   const pendingKyc = kycApplications.filter((app) => app.status === 'pending');
 
   // New user form state
@@ -95,6 +148,10 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     kycStatus: 'unverified' as 'verified' | 'pending' | 'unverified' | 'rejected',
     status: 'active' as 'active' | 'suspended',
   });
+
+  const membershipBadgeOptions = membershipState?.badges?.length
+    ? membershipState.badges
+    : getCachedMembershipBadges();
 
   // Calculate user counts
   const oneDayMs = 24 * 3600 * 1000;
@@ -231,12 +288,68 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
     if (!editingUser || savingEdit) return;
     setSavingEdit(true);
     setEditError(null);
+
+    const assistantDaysNum = Math.min(
+      7300,
+      Math.max(0, Math.floor(Number(assistantDays) || 0))
+    );
+    const wantsRevokeAssistant = revokeAssistant && Boolean(membershipState?.assistant_active);
+    const currentBadge = membershipState?.badge_slug || editingUser.membershipBadge || 'free';
+    const badgeChanged = membershipBadgeSlug !== currentBadge;
+    const wantsMembershipUpdate = badgeChanged || assistantDaysNum > 0 || wantsRevokeAssistant;
+
+    if (assistantDaysNum > 0 && wantsRevokeAssistant) {
+      setEditError('Choose either to add Mining Assistant days or to remove access, not both.');
+      setSavingEdit(false);
+      return;
+    }
+
     try {
       const result = await onUpdateUser(editingUser, adminPassword);
       if (!result.ok) {
         setEditError(result.error || 'Could not save the changes.');
         return;
       }
+
+      if (wantsMembershipUpdate) {
+        const daysNum = Math.min(7300, Math.max(1, Math.floor(Number(membershipDays) || 30)));
+        const membershipResult = await MembershipService.adminAssignUserMembership({
+          userId: editingUser.id,
+          badgeSlug: badgeChanged ? membershipBadgeSlug : null,
+          days: badgeChanged && membershipBadgeSlug !== 'free' ? daysNum : null,
+          assistantDays: assistantDaysNum,
+          revokeAssistant: wantsRevokeAssistant,
+        });
+        if (!membershipResult.success) {
+          setEditError(
+            membershipResult.error ||
+              'Profile details were saved, but the membership update failed.'
+          );
+          return;
+        }
+        setMembershipState(membershipResult);
+        const nextExpiry = membershipResult.expires_at
+          ? Date.parse(membershipResult.expires_at)
+          : NaN;
+        const nextStart = membershipResult.started_at
+          ? Date.parse(membershipResult.started_at)
+          : NaN;
+        const updatedUser: UserProfile = {
+          ...editingUser,
+          membershipBadge: membershipResult.badge_slug || 'free',
+          membershipStartedAt: Number.isFinite(nextStart) ? nextStart : null,
+          membershipExpiresAt: Number.isFinite(nextExpiry) ? nextExpiry : null,
+        };
+        // Keep the local member row in sync so the new badge appears right away.
+        const syncResult = await onUpdateUser(updatedUser, adminPassword);
+        if (!syncResult.ok) {
+          setEditError(
+            syncResult.error || 'Membership updated, but the user list could not refresh.'
+          );
+          return;
+        }
+      }
+
       setEditingUser(null);
       setAdminPassword('');
     } finally {
@@ -683,7 +796,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       {/* ========================================================================= */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 text-white shadow-2xl">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-blue-400" /> Add New Platform User
@@ -808,7 +921,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
       {/* ========================================================================= */}
       {editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 text-white shadow-2xl">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Edit2 className="w-4 h-4 text-amber-400" /> Edit User: {editingUser.username}
@@ -912,6 +1025,116 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                     className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none font-mono"
                   />
                 </div>
+              </div>
+
+              {/* Membership badge & Mining Assistant (database-backed) */}
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    <Crown className="w-3.5 h-3.5" />
+                    Membership Badge &amp; Mining Assistant
+                  </div>
+                  {membershipLoading && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                  )}
+                </div>
+
+                {membershipState?.success && (
+                  <div className="flex flex-col gap-1.5 rounded-lg bg-slate-950/70 border border-slate-800 p-2.5 text-[10px] text-slate-400">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <MembershipBadge slug={membershipState.badge_slug} size="xs" />
+                      <span>
+                        {membershipState.active
+                          ? `Expires ${fmtMembershipDate(membershipState.expires_at)}`
+                          : 'No active paid membership'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-purple-300">
+                      <Bot className="w-3 h-3" />
+                      {membershipState.assistant_active ? (
+                        <span>
+                          Mining Assistant active until{' '}
+                          {fmtMembershipDate(membershipState.assistant_expires_at)}
+                        </span>
+                      ) : (
+                        <span>Mining Assistant is not active</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-slate-400 font-medium">Membership badge</label>
+                    <select
+                      value={membershipBadgeSlug}
+                      onChange={(e) => setMembershipBadgeSlug(e.target.value)}
+                      className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    >
+                      {membershipBadgeOptions.map((badge) => (
+                        <option key={badge.slug} value={badge.slug}>
+                          {badge.name} ({badge.slug})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-slate-400 font-medium">
+                      Membership duration (days)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={7300}
+                      value={membershipDays}
+                      disabled={membershipBadgeSlug === 'free'}
+                      onChange={(e) => setMembershipDays(e.target.value)}
+                      className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 font-mono disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-400 font-medium flex items-center gap-1">
+                      <Bot className="w-3 h-3 text-purple-300" />
+                      Add Mining Assistant days
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={7300}
+                      value={assistantDays}
+                      disabled={revokeAssistant}
+                      onChange={(e) => setAssistantDays(e.target.value)}
+                      className="w-full mt-1 p-2.5 bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 font-mono disabled:opacity-50"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <label
+                      className={`flex items-center gap-2 text-[11px] ${
+                        membershipState?.assistant_active
+                          ? 'text-slate-300'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={revokeAssistant}
+                        disabled={!membershipState?.assistant_active}
+                        onChange={(e) => setRevokeAssistant(e.target.checked)}
+                        className="w-4 h-4 accent-rose-500"
+                      />
+                      Remove current Mining Assistant access
+                    </label>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-500 leading-relaxed flex items-start gap-1.5">
+                  <CalendarClock className="w-3 h-3 mt-0.5 flex-shrink-0" />
+                  <span>
+                    Badge and Assistant changes are saved to the database immediately. Membership
+                    days extend any active membership, and Assistant days extend any active
+                    access. Selecting Free clears the paid badge.
+                  </span>
+                </p>
               </div>
 
               <div>

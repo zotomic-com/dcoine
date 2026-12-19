@@ -91,7 +91,7 @@ export const MembershipView: React.FC<MembershipViewProps> = ({
   const [copied, setCopied] = useState<string | null>(null);
   const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
-  const [periodFilter, setPeriodFilter] = useState<'all' | MembershipBillingPeriod>('all');
+  const [periodFilter, setPeriodFilter] = useState<MembershipBillingPeriod>('monthly');
   const [authAction, setAuthAction] = useState<{ label: string; run: () => void } | null>(null);
   const paymentPanelRef = useRef<HTMLDivElement | null>(null);
 
@@ -302,12 +302,22 @@ export const MembershipView: React.FC<MembershipViewProps> = ({
   const plans = state?.plans || [];
   const history = state?.history || [];
   const filteredPlans = useMemo(
-    () =>
-      periodFilter === 'all'
-        ? plans
-        : plans.filter((plan) => plan.billing_period === periodFilter),
+    () => plans.filter((plan) => plan.billing_period === periodFilter),
     [plans, periodFilter]
   );
+
+  // Default to a billing period that actually has plans, but keep the user's
+  // selected period once they switch tabs.
+  useEffect(() => {
+    if (plans.length === 0) return;
+    const hasMonthly = plans.some((plan) => plan.billing_period === 'monthly');
+    const hasYearly = plans.some((plan) => plan.billing_period === 'yearly');
+    if (periodFilter === 'monthly' && !hasMonthly && hasYearly) {
+      setPeriodFilter('yearly');
+    } else if (periodFilter === 'yearly' && !hasYearly && hasMonthly) {
+      setPeriodFilter('monthly');
+    }
+  }, [plans, periodFilter]);
 
   const fallbackBadge = resolveMembershipBadge(user?.membershipBadge);
   const membership: MembershipStatus =
@@ -330,9 +340,6 @@ export const MembershipView: React.FC<MembershipViewProps> = ({
         ? new Date(user.membershipExpiresAt).toISOString()
         : null,
     } as MembershipStatus);
-
-  const monthlyCount = plans.filter((p) => p.billing_period === 'monthly').length;
-  const yearlyCount = plans.filter((p) => p.billing_period === 'yearly').length;
 
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-24 space-y-5">
@@ -501,9 +508,8 @@ export const MembershipView: React.FC<MembershipViewProps> = ({
           <div className="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 self-start">
             {(
               [
-                { id: 'all', label: `All (${plans.length})` },
-                { id: 'monthly', label: `Monthly (${monthlyCount})` },
-                { id: 'yearly', label: `Yearly (${yearlyCount})` },
+                { id: 'monthly', label: 'Monthly' },
+                { id: 'yearly', label: 'Yearly' },
               ] as const
             ).map((tab) => (
               <button
@@ -529,7 +535,9 @@ export const MembershipView: React.FC<MembershipViewProps> = ({
           </div>
         ) : filteredPlans.length === 0 ? (
           <div className="rounded-2xl bg-slate-900 border border-slate-800 p-8 text-center text-xs text-slate-400">
-            No membership plans are available right now. Please check back soon.
+            {plans.length === 0
+              ? 'No membership plans are available right now. Please check back soon.'
+              : `No ${periodFilter} membership plans are available right now. Please check the other billing option.`}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
