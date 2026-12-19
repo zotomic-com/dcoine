@@ -424,7 +424,7 @@ export const AdminAdsTab: React.FC = () => {
               className="w-full h-44 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-fuchsia-200 focus:outline-none focus:border-purple-500 resize-y"
             />
             <p className="text-[10px] text-slate-500">
-              Max <strong className="text-slate-300">5 completed ads per rolling 24h</strong> →
+              Max <strong className="text-slate-300">3 completed ads per rolling 24h</strong> →
               +1 DC/24h for that session. Reward is confirmed server-side; skipping costs nothing.
             </p>
           </div>

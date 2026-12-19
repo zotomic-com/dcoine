@@ -345,7 +345,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
     }
   };
 
-  // Boost Mining bonus: watch 5 short ads (max 5 per rolling 24h) to unlock
+  // Boost Mining bonus: watch 3 short ads (max 3 per rolling 24h) to unlock
   // +1 DC/24h for the current session. Optional: skipping costs no bonus.
   const handleBoost = async () => {
     if (!user) {
@@ -358,30 +358,16 @@ export const MiningView: React.FC<MiningViewProps> = ({
       return;
     }
 
-    if (boostStatus?.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
+    const status = boostStatus ?? (await AdGateService.getStatus('boost_mining', user.id));
+    if (status.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
       setBoostNotice('Bonus already claimed for this 24h window.');
-      return;
-    }
-
-    if (!AdBridge.hasRewarded()) {
-      setBoostNotice('No ad available right now. You can try again later.');
       return;
     }
 
     setBoostBusy(true);
     setBoostNotice(null);
-    // Call the rewarded bridge synchronously inside the click gesture so
-    // popup-based bridges (e.g. Monetag Direct link) open before the async
-    // Supabase gates below.
-    const adPromise = AdBridge.showRewarded();
     let eventId: string | undefined;
     try {
-      const status = boostStatus ?? (await AdGateService.getStatus('boost_mining', user.id));
-      if (status.rewardClaimed || boostClicks >= MAX_BOOST_CLICKS) {
-        setBoostNotice('Bonus already claimed for this 24h window.');
-        return;
-      }
-
       const begun = await AdGateService.begin('boost_mining', user.id);
       if (begun.status !== 'ok' || !begun.eventId) {
         setBoostNotice(
@@ -400,7 +386,7 @@ export const MiningView: React.FC<MiningViewProps> = ({
       }
       eventId = begun.eventId;
 
-      const outcome = await adPromise;
+      const outcome = await AdBridge.showRewarded();
       if (outcome !== 'rewarded') {
         await AdGateService.cancel(eventId, user.id);
         setBoostNotice(
@@ -875,7 +861,6 @@ export const MiningView: React.FC<MiningViewProps> = ({
                   <>
                     <button
                       onClick={handleClaim}
-                      data-dcoine-ad-trigger="claim"
                       className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
                     >
                       <Award className="w-5 h-5 flex-shrink-0" />
@@ -893,7 +878,6 @@ export const MiningView: React.FC<MiningViewProps> = ({
               <>
                 <button
                   onClick={handleStartMining}
-                  data-dcoine-ad-trigger="start_mining"
                   className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/30 transition transform active:scale-98 inline-flex items-center justify-center gap-2.5 text-center cursor-pointer"
                 >
                   <Pickaxe className="w-5 h-5 fill-slate-950 flex-shrink-0" />
@@ -902,12 +886,11 @@ export const MiningView: React.FC<MiningViewProps> = ({
               </>
             )}
 
-            {/* Boost: optional rewarded ads (max 5 per rolling 24h -> +1 DC/24h) */}
+            {/* Boost: optional rewarded ads (max 3 per rolling 24h -> +1 DC/24h) */}
             {user && (
               <div className="space-y-2">
                 <button
                   onClick={handleBoost}
-                  data-dcoine-ad-trigger="boost"
                   disabled={boostBusy || boostClaimed || !miningSession.isActive}
                   aria-disabled={boostBusy || boostClaimed || !miningSession.isActive}
                   className={`w-full py-3 px-6 rounded-2xl font-extrabold text-sm tracking-wide transition transform inline-flex items-center justify-center gap-2.5 text-center ${

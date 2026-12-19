@@ -38,7 +38,7 @@ export interface AdGateComplete {
 }
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
-const REQUIRED_BOOST_ADS = 5;
+const REQUIRED_BOOST_ADS = 3;
 const LOCAL_EVENTS_KEY = 'dcoine_ad_events_v1';
 const DEVICE_KEY = 'dcoine_device_id';
 const LOCAL_DEVICE_DAILY_CAP = 15;
